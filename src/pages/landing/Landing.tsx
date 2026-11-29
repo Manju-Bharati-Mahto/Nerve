@@ -159,12 +159,58 @@ const DIFFERENTIATORS = [
 ]
 
 const WALK = [
-  { k: 'reports', name: 'Reports & KRA', head: 'File your day, score what matters.', body: 'A two-minute daily report with a built-in timer, team dashboards, and KRA scoring across self, peer and admin — ending in a single published result.', icon: ClipboardList },
-  { k: 'branding', name: 'Branding & BrandOps', head: 'One ledger for every asset and ask.', body: 'Frame inventory, allocation and returns, branding requests and quotations — the whole BrandOps pipeline tracked end to end with a clean audit trail.', icon: Boxes },
-  { k: 'design', name: 'Design Studio', head: 'A shared gallery and a board that moves.', body: 'Browse the design gallery, run work across a Kanban, and hand projects to designers so they land straight in the right daily report.', icon: Images },
-  { k: 'outreach', name: 'Outreach', head: 'From creator campaigns to governed publishing.', body: 'Plan influencer campaigns, run the video workflow, review submissions against their publishing page, and release through a controlled queue — scoped to each state.', icon: Megaphone },
-  { k: 'ai', name: 'Ask AI', head: 'A knowledge hub that answers from your own documents.', body: 'Ask questions and get answers grounded in your uploaded files, with the exact source cited — plus one-click newsletters built from the knowledge base.', icon: Sparkles },
+  { k: 'reports', name: 'Reports & KRA', head: 'File your day, score what matters.', body: 'A two-minute daily report with a built-in timer, team dashboards, and KRA scoring across self, peer and admin — ending in a single published result.', icon: ClipboardList, nodes: ['DAILY REPORT', 'HOURS', 'KRA SCORE', 'TEAM'] },
+  { k: 'branding', name: 'Branding & BrandOps', head: 'One ledger for every asset and ask.', body: 'Frame inventory, allocation and returns, branding requests and quotations — the whole BrandOps pipeline tracked end to end with a clean audit trail.', icon: Boxes, nodes: ['INVENTORY', 'REQUESTS', 'QUOTATIONS', 'RETURNS'] },
+  { k: 'design', name: 'Design Studio', head: 'A shared gallery and a board that moves.', body: 'Browse the design gallery, run work across a Kanban, and hand projects to designers so they land straight in the right daily report.', icon: Images, nodes: ['GALLERY', 'KANBAN', 'BRIEFS', 'REVIEW'] },
+  { k: 'outreach', name: 'Outreach', head: 'From creator campaigns to governed publishing.', body: 'Plan influencer campaigns, run the video workflow, review submissions against their publishing page, and release through a controlled queue — scoped to each state.', icon: Megaphone, nodes: ['CAMPAIGNS', 'PAGES', 'QUEUE', 'STATES'] },
+  { k: 'ai', name: 'Ask AI', head: 'A knowledge hub that answers from your own documents.', body: 'Ask questions and get answers grounded in your uploaded files, with the exact source cited — plus one-click newsletters built from the knowledge base.', icon: Sparkles, nodes: ['DOCUMENTS', 'ANSWERS', 'SOURCES', 'NEWSLETTERS'] },
 ]
+
+const PILLARS = [
+  ['File the work', 'Daily reports, KRAs and tasks captured where the work happens — with a timer, not a spreadsheet.'],
+  ['Unify the data', 'Every department’s records — assets, campaigns, designs, documents — in one adaptive workspace.'],
+  ['Govern & approve', 'Roles, per-tab capabilities, approvals and an audit trail, enforced on every action.'],
+]
+
+const SHEET = [
+  ['NRV-1042', 'Brochure — Conference', 'Design', 'Design team', 'In review', 'amber', '—'],
+  ['NRV-1043', 'Frame · F-220', 'Branding', 'Inventory', 'Allocated', 'blue', '1'],
+  ['NRV-1044', 'Reel · ICCSUMIT', 'Outreach', 'Editor', 'Pending', 'grey', '—'],
+  ['NRV-1045', 'Quotation · Q-88', 'BrandOps', 'Manager', 'Approved', 'green', '₹42,000'],
+  ['NRV-1046', 'Daily report', 'Content', 'J.P.', 'Filed', 'green', '2.5 h'],
+  ['NRV-1047', 'Campaign · CRITICONN', 'Outreach', 'Publisher', 'Queued', 'blue', '12'],
+  ['NRV-1048', 'Newsletter · July', 'Media', 'Media team', 'Draft', 'grey', '—'],
+] as const
+
+/* Isometric orbit visual for the sticky walkthrough — swaps per active module. */
+function OrbitVisual({ step }: { step: number }) {
+  const w = WALK[step]
+  const ring = [[210, 86], [334, 210], [210, 334], [86, 210]]
+  return (
+    <svg key={step} viewBox="0 0 420 420" width="100%" height="100%" aria-hidden="true" className="nrv-fade" style={{ overflow: 'visible' }}>
+      <circle cx="210" cy="210" r="150" className="nrv-wire nrv-spin-slow" strokeWidth="1" opacity="0.35" style={{ transformOrigin: '210px 210px' }} strokeDasharray="4 10" />
+      <ellipse cx="210" cy="210" rx="150" ry="58" className="nrv-wire" strokeWidth="1" opacity="0.3" />
+      {ring.map((p, i) => (
+        <line key={i} x1="210" y1="210" x2={p[0]} y2={p[1]} className="nrv-wire nrv-dashflow" strokeWidth="1" opacity="0.4" />
+      ))}
+      {ring.map((p, i) => (
+        <g key={`n${i}`} transform={`translate(${p[0] - 24},${p[1] - 14})`}>
+          <path d="M0,14 L24,0 L48,14 L24,28 Z" className="nrv-wire" strokeWidth="1.2" />
+          <path d="M0,14 L0,31 L24,45 L24,28 Z" className="nrv-wire" strokeWidth="1.2" opacity="0.7" />
+          <path d="M48,14 L48,31 L24,45 L24,28 Z" className="nrv-wire" strokeWidth="1.2" opacity="0.5" />
+          <text x="24" y="19" textAnchor="middle" className="nrv-mono" style={{ fontSize: 6.5, fill: 'var(--mut-d)', letterSpacing: '0.04em' }}>{w.nodes[i]}</text>
+        </g>
+      ))}
+      {/* centre glowing cube */}
+      <g className="nrv-float" transform="translate(172,170)">
+        <path d="M0,22 L38,0 L76,22 L38,44 Z" className="nrv-wire-accent" strokeWidth="1.6" />
+        <path d="M0,22 L0,62 L38,84 L38,44 Z" className="nrv-wire-accent" strokeWidth="1.6" opacity="0.8" />
+        <path d="M76,22 L76,62 L38,84 L38,44 Z" className="nrv-wire-accent" strokeWidth="1.6" opacity="0.6" />
+      </g>
+      <text x="210" y="408" textAnchor="middle" className="nrv-mono" style={{ fontSize: 11, fill: 'var(--accent)', letterSpacing: '0.14em' }}>{String(step + 1).padStart(2, '0')} · {w.name}</text>
+    </svg>
+  )
+}
 
 const MODULES = [
   ['Daily Reports', ClipboardList], ['KRA Management', Award], ['Frame Inventory', Boxes],
@@ -307,6 +353,57 @@ export default function Landing() {
         </div>
       </section>
 
+      {/* ── Pinned capability bar + data sheet that fills in (light) ────── */}
+      <section className="nrv-light">
+        <div className="nrv-pinbar">
+          <div className="nrv-wrap" style={{ paddingInline: 0 }}>
+            <div className="nrv-pinbar-track nrv-cap-grid">
+              {CAPABILITIES.map(([a, b], i) => (
+                <div key={i}>
+                  <div className="nrv-display" style={{ fontSize: 12, fontWeight: 600 }}>{a}</div>
+                  <div className="nrv-mono" style={{ fontSize: 8.5, color: 'var(--mut-l)', marginTop: 2 }}>{b}</div>
+                </div>
+              ))}
+            </div>
+          </div>
+        </div>
+
+        <div className="nrv-wrap" style={{ paddingBlock: 'clamp(56px,9vh,110px)' }}>
+          <div data-reveal className="nrv-eyebrow" style={{ marginBottom: 16 }}>One workspace, every record</div>
+          <h2 data-reveal data-delay="1" className="nrv-display" style={{ fontSize: 'clamp(24px,3.4vw,44px)', fontWeight: 500, maxWidth: 720, marginBottom: 'clamp(28px,4vh,48px)' }}>
+            Watch your operations assemble in one place.
+          </h2>
+
+          <div data-reveal className="nrv-sheet nrv-sheet-wrap" style={{ border: '1px solid var(--line-l2)', background: 'var(--paper)', overflow: 'hidden' }}>
+            {/* toolbar */}
+            <div style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '14px 18px', borderBottom: '1px solid var(--line-l2)' }}>
+              <span className="nrv-mono" style={{ fontSize: 11, color: 'var(--fg-l)' }}>All records</span>
+              <span style={{ flex: 1 }} />
+              {['Search', 'Filter', 'View'].map(t => (
+                <span key={t} className="nrv-mono" style={{ fontSize: 10, color: 'var(--mut-l)', border: '1px solid var(--line-l2)', padding: '5px 10px', borderRadius: 2 }}>{t}</span>
+              ))}
+            </div>
+            {/* header row */}
+            <div className="nrv-sheet-head" style={{ display: 'grid', gridTemplateColumns: '0.9fr 1.6fr 1fr 1fr 1fr 0.8fr', padding: '10px 18px', borderBottom: '1px solid var(--line-l2)', background: 'var(--paper-2)' }}>
+              {['Ref', 'Item', 'Department', 'Owner', 'Status', 'Value'].map(h => (
+                <span key={h} className="nrv-mono" style={{ fontSize: 9.5, color: 'var(--mut-l)' }}>{h}</span>
+              ))}
+            </div>
+            {/* rows (progressive fill) */}
+            {SHEET.map((r, i) => (
+              <div key={i} className="nrv-sheet-row" style={{ display: 'grid', gridTemplateColumns: '0.9fr 1.6fr 1fr 1fr 1fr 0.8fr', alignItems: 'center', padding: '13px 18px', borderBottom: i < SHEET.length - 1 ? '1px solid var(--line-l)' : 'none', transitionDelay: `${0.12 + i * 0.1}s` }}>
+                <span className="nrv-mono" style={{ fontSize: 11, color: 'var(--mut-l)' }}>{r[0]}</span>
+                <span className="nrv-display" style={{ fontSize: 13.5, fontWeight: 500 }}>{r[1]}</span>
+                <span className="nrv-cell-val" style={{ fontSize: 13, color: 'var(--mut-l)', transitionDelay: `${0.3 + i * 0.1}s` }}>{r[2]}</span>
+                <span className="nrv-cell-val" style={{ fontSize: 13, color: 'var(--mut-l)', transitionDelay: `${0.36 + i * 0.1}s` }}>{r[3]}</span>
+                <span className="nrv-cell-val" style={{ transitionDelay: `${0.42 + i * 0.1}s` }}><span className={`nrv-pill nrv-pill-${r[5]}`}>{r[4]}</span></span>
+                <span className="nrv-cell-val nrv-mono" style={{ fontSize: 12, color: 'var(--fg-l)', transitionDelay: `${0.48 + i * 0.1}s` }}>{r[6]}</span>
+              </div>
+            ))}
+          </div>
+        </div>
+      </section>
+
       {/* ── Editorial band (light) ──────────────────────────────────────── */}
       <section className="nrv-light" style={{ paddingBlock: 'clamp(70px,12vh,150px)' }}>
         <div className="nrv-wrap">
@@ -358,12 +455,31 @@ export default function Landing() {
       <section className="nrv-dark-2 nrv-grid-bg-d" style={{ paddingBlock: 'clamp(70px,11vh,140px)' }}>
         <div className="nrv-wrap">
           <div data-reveal className="nrv-eyebrow" style={{ marginBottom: 20 }}>The platform</div>
-          <h2 data-reveal data-delay="1" className="nrv-display" style={{ fontSize: 'clamp(28px,4vw,52px)', fontWeight: 500, maxWidth: 820, marginBottom: 'clamp(40px,6vh,72px)' }}>
+          <h2 data-reveal data-delay="1" className="nrv-display" style={{ fontSize: 'clamp(28px,4vw,52px)', fontWeight: 500, maxWidth: 820, marginBottom: 'clamp(30px,5vh,52px)' }}>
             Streamline every department from one workspace.
           </h2>
-          <div className="nrv-walk" style={{ display: 'grid', gridTemplateColumns: '300px 1fr', gap: 'clamp(24px,5vw,72px)', alignItems: 'start' }}>
+
+          {/* three numbered isometric pillars */}
+          <div className="nrv-pillar-grid" style={{ display: 'grid', gridTemplateColumns: 'repeat(3,1fr)', gap: 'clamp(20px,3vw,44px)', marginBottom: 'clamp(50px,8vh,96px)' }}>
+            {PILLARS.map(([h, b], i) => (
+              <div key={i} data-reveal data-delay={String(i + 1)} className="nrv-pillar">
+                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 20 }}>
+                  <span className="nrv-mono" style={{ fontSize: 11, color: 'var(--accent)' }}>{String(i + 1).padStart(2, '0')}</span>
+                  <svg width="48" height="40" viewBox="0 0 76 64" aria-hidden="true">
+                    <path d="M0,22 L38,0 L76,22 L38,44 Z" className={i === 1 ? 'nrv-wire-accent' : 'nrv-wire'} strokeWidth="1.4" />
+                    <path d="M0,22 L0,42 L38,64 L38,44 Z" className={i === 1 ? 'nrv-wire-accent' : 'nrv-wire'} strokeWidth="1.4" opacity="0.75" />
+                    <path d="M76,22 L76,42 L38,64 L38,44 Z" className={i === 1 ? 'nrv-wire-accent' : 'nrv-wire'} strokeWidth="1.4" opacity="0.55" />
+                  </svg>
+                </div>
+                <h3 className="nrv-display" style={{ fontSize: 'clamp(18px,1.7vw,23px)', fontWeight: 600, marginBottom: 12 }}>{h}</h3>
+                <p style={{ color: 'var(--mut-d)', fontSize: 14.5, lineHeight: 1.6 }}>{b}</p>
+              </div>
+            ))}
+          </div>
+
+          <div className="nrv-walk" style={{ display: 'grid', gridTemplateColumns: '240px 1fr 360px', gap: 'clamp(20px,3.5vw,56px)', alignItems: 'start' }}>
             {/* sticky index */}
-            <nav className="nrv-walk-nav" style={{ position: 'sticky', top: 120, display: 'flex', flexDirection: 'column', gap: 4 }}>
+            <nav className="nrv-walk-nav" style={{ position: 'sticky', top: 128, display: 'flex', flexDirection: 'column', gap: 4 }}>
               {WALK.map((w, i) => (
                 <a key={w.k} href={`#step-${i}`} className={`nrv-step-link ${activeStep === i ? 'active' : ''}`}
                   style={{ padding: '12px 0 12px 16px', display: 'flex', alignItems: 'center', gap: 10, textDecoration: 'none' }}>
@@ -384,6 +500,10 @@ export default function Landing() {
                   </div>
                 </div>
               ))}
+            </div>
+            {/* sticky per-module isometric visual */}
+            <div className="nrv-walk-visual nrv-visual-sticky" style={{ aspectRatio: '1 / 1' }}>
+              <OrbitVisual step={activeStep} />
             </div>
           </div>
         </div>
@@ -475,6 +595,25 @@ export default function Landing() {
                 </div>
               ))}
             </div>
+          </div>
+        </div>
+      </section>
+
+      {/* ── Brand outro (dark, textured) ────────────────────────────────── */}
+      <section className="nrv-outro" style={{ minHeight: '68vh', display: 'flex', alignItems: 'center', justifyContent: 'center', textAlign: 'center' }}>
+        <div className="nrv-outro-bands">
+          <div className="nrv-outro-band" style={{ bottom: '12%' }} />
+          <div className="nrv-outro-band" style={{ bottom: '26%', opacity: 0.6 }} />
+        </div>
+        <div className="nrv-wrap" data-reveal style={{ position: 'relative' }}>
+          <svg width="72" height="72" viewBox="0 0 20 20" aria-hidden="true" style={{ margin: '0 auto 22px' }}>
+            <path d="M3 13 L10 3 L13 3 L6 13 Z" fill="var(--accent)" />
+            <path d="M8 17 L15 7 L18 7 L11 17 Z" fill="rgba(244,241,235,.9)" />
+          </svg>
+          <div className="nrv-display" style={{ fontSize: 'clamp(48px,10vw,120px)', fontWeight: 700, letterSpacing: '-0.03em', lineHeight: 1 }}>NERVE</div>
+          <div className="nrv-mono" style={{ fontSize: 13, color: 'var(--mut-d)', marginTop: 18 }}>Adaptive operations</div>
+          <div style={{ marginTop: 34 }}>
+            <Link to="/contact" className="nrv-btn nrv-btn-primary">Request access <ArrowRight size={14} /></Link>
           </div>
         </div>
       </section>
