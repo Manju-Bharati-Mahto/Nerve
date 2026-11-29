@@ -1,4 +1,4 @@
-import { test, expect } from '@playwright/test'
+import { test, expect, type Page } from '@playwright/test'
 import { readFileSync } from 'node:fs'
 import { extname, resolve, sep } from 'node:path'
 
@@ -16,9 +16,31 @@ test.beforeEach(async ({ page }) => {
   })
 })
 
+async function gotoLanding(page: Page, url = origin) {
+  await page.goto(url)
+  await expect(page.getByRole('heading', { level: 1 })).toBeVisible()
+  await page.evaluate(() => document.fonts.ready)
+  await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))))
+}
+
+async function scrollWorkflow(page: Page, timeline: number, wait = true) {
+  await page.locator('#workflows').evaluate((element, value) => {
+    const header = document.querySelector('.nvop-header')!.getBoundingClientRect().height
+    const pin = element.querySelector('.nvop-operations-pin')!.getBoundingClientRect().height
+    window.scrollTo({ top: element.getBoundingClientRect().top + scrollY - header + (element.clientHeight - pin) * value / 4, behavior: 'instant' })
+  }, timeline)
+  await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))))
+  if (wait) await expect.poll(async () => Number(await page.locator('#workflows').getAttribute('data-story-timeline'))).toBeCloseTo(timeline, 2)
+}
+
+async function scrollEntry(page: Page, selector: string, progress: number) {
+  await page.locator(selector).evaluate((element, value) => window.scrollTo({ top: element.getBoundingClientRect().top + scrollY - innerHeight * (.8 - .6 * value), behavior: 'instant' }), progress)
+  await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))))
+}
+
 test('mobile navigation and department keyboard controls preserve internal access', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 })
-  await page.goto(origin)
+  await gotoLanding(page)
   await page.getByRole('button', { name: 'Open menu', exact: true }).click()
   await expect(page.getByRole('navigation', { name: 'Main navigation' }).getByRole('link', { name: 'Platform', exact: true })).toBeFocused()
   await page.keyboard.press('Escape')
@@ -42,7 +64,7 @@ test('mobile navigation and department keyboard controls preserve internal acces
 
 test('scrolling expands the illustrative sheet and advances the pinned workflow', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 1000 })
-  await page.goto(origin)
+  await gotoLanding(page)
   await page.locator('.nvop-sheet-scroll').evaluate(element => window.scrollTo(0, element.getBoundingClientRect().top + scrollY - innerHeight * .5))
   const sheet = page.locator('.nvop-sheet')
   const initial = await sheet.boundingBox()
@@ -61,7 +83,7 @@ test('scrolling expands the illustrative sheet and advances the pinned workflow'
 test('reduced motion keeps each chosen workflow aligned and stops decorative motion', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 1200 })
   await page.emulateMedia({ reducedMotion: 'reduce' })
-  await page.goto(origin)
+  await gotoLanding(page)
   await expect(page.getByRole('button', { name: 'Animations disabled by reduced motion preference' })).toBeDisabled()
   const rail = page.getByRole('navigation', { name: 'Platform walkthrough' })
   await rail.locator('a[href="#workflow-0"]').click()
@@ -85,7 +107,7 @@ test('diagrams render without WebGL and keep all content available', async ({ pa
     } })
   })
   await page.setViewportSize({ width: 320, height: 700 })
-  await page.goto(origin)
+  await gotoLanding(page)
   await expect(page.locator('.nvop-hero-art .nvop-scene-svg')).toBeVisible()
   await expect(page.getByRole('heading', { level: 1 })).toContainText('One Nerve')
   await page.getByRole('tab', { name: 'Media', exact: true }).click()
@@ -93,55 +115,58 @@ test('diagrams render without WebGL and keep all content available', async ({ pa
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320)
 })
 
-test('hero follows globe, orbit and layered states, and pause freezes the diagrams', async ({ page }) => {
+test('hero frames follow scroll, reverse exactly and freeze when paused', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 1000 })
-  await page.goto(origin)
+  await gotoLanding(page)
   const scene = page.locator('.nvop-hero-art .nvop-scene-svg')
-  await expect(scene).toBeVisible()
+  const scroll = async (progress: number) => page.locator('.nvop-hero').evaluate((element, value) => {
+    const header = document.querySelector('.nvop-header')!.getBoundingClientRect().height
+    window.scrollTo(0, element.getBoundingClientRect().top + scrollY - header + element.clientHeight * .55 * value)
+  }, progress)
   await expect(scene).toHaveAttribute('data-motion-phase', 'globe')
-  await expect(scene).toHaveAttribute('data-motion-phase', 'orbit', { timeout: 5000 })
-  await expect(scene).toHaveAttribute('data-motion-phase', 'layers', { timeout: 5000 })
+  await scroll(.5)
+  await expect(scene).toHaveAttribute('data-motion-phase', 'orbit')
+  const middle = await scene.innerHTML()
+  await page.waitForTimeout(200)
+  expect(await scene.innerHTML()).toBe(middle)
+  await scroll(1)
+  await expect(scene).toHaveAttribute('data-motion-phase', 'layers')
+  await scroll(.5)
+  await expect(scene).toHaveAttribute('data-motion-phase', 'orbit')
+  expect(await scene.innerHTML()).toBe(middle)
   await page.getByRole('button', { name: 'Pause animations', exact: true }).click()
-  expect(await page.locator('[data-reveal]').evaluateAll(elements => elements.flatMap(element => element.getAnimations()).filter(animation => animation.playState === 'running').length)).toBe(0)
-  const stopped = await scene.innerHTML()
-  await page.waitForTimeout(250)
-  expect(await scene.innerHTML()).toBe(stopped)
+  await scroll(.2)
+  await page.waitForTimeout(100)
+  expect(await scene.innerHTML()).toBe(middle)
   await page.getByRole('button', { name: 'Play animations', exact: true }).click()
-  await expect.poll(() => scene.innerHTML()).not.toBe(stopped)
+  await expect(scene).toHaveAttribute('data-motion-phase', 'wireframes')
 })
 
-test('department changes clear and reassemble the blocks while retaining their platform', async ({ page }) => {
+test('department blocks assemble with scroll and retain manual tab access', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 1000 })
-  await page.goto(origin)
-  await page.getByRole('tab', { name: 'Branding', exact: true }).click()
+  await gotoLanding(page)
   const scene = page.locator('.nvop-department-art .nvop-scene-svg')
+  await scrollEntry(page, '.nvop-department-art', .1)
+  await expect(scene).toHaveAttribute('data-motion-phase', 'platform')
+  expect(await scene.locator('[data-block-label]').evaluateAll(elements => elements.every(element => element.getAttribute('opacity') === '0'))).toBe(true)
+  await scrollEntry(page, '.nvop-department-art', .5)
+  await expect(scene).toHaveAttribute('data-motion-phase', 'incoming')
+  const middle = await scene.innerHTML()
+  await page.waitForTimeout(200)
+  expect(await scene.innerHTML()).toBe(middle)
+  await scrollEntry(page, '.nvop-department-art', .95)
   await expect(scene).toHaveAttribute('data-motion-phase', 'assembled')
-  const before = await scene.innerHTML()
-  await scene.evaluate(element => {
-    element.setAttribute('data-observed-phases', '')
-    new MutationObserver(() => {
-      const phase = element.getAttribute('data-motion-phase') || ''
-      const phases = (element.getAttribute('data-observed-phases') || '').split(',')
-      if (!phases.includes(phase)) element.setAttribute('data-observed-phases', [...phases, phase].join(','))
-      if (phase === 'platform') {
-        const visibleBlocks = [...element.querySelectorAll('[data-block-label]')].filter(block => Number(block.getAttribute('opacity')) > .01).length
-        element.setAttribute('data-platform-visible-blocks', String(visibleBlocks))
-      }
-    }).observe(element, { attributes: true, attributeFilter: ['data-motion-phase'] })
-  })
+  await scrollEntry(page, '.nvop-department-art', .5)
+  await expect(scene).toHaveAttribute('data-motion-phase', 'incoming')
+  expect(await scene.innerHTML()).toBe(middle)
   await page.getByRole('tab', { name: 'Design', exact: true }).click()
-  await expect(scene).toHaveAttribute('data-motion-phase', 'outgoing')
-  await expect(scene).toHaveAttribute('data-motion-phase', 'assembled')
-  await expect(scene).toHaveAttribute('data-observed-phases', /outgoing,platform,incoming,assembled/)
-  await expect(scene).toHaveAttribute('data-platform-visible-blocks', '0')
   await expect(scene).toContainText('Briefs')
-  expect(await scene.innerHTML()).not.toBe(before)
   await expect(page.getByRole('tab', { name: 'Design', exact: true })).toBeFocused()
 })
 
 test('the full-width brand finish reveals on entry and stays legible', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 1000 })
-  await page.goto(origin)
+  await gotoLanding(page)
   const outro = page.locator('.nvop-outro')
   const mark = page.locator('.nvop-outro-mark')
   await outro.evaluate(element => window.scrollTo(0, element.getBoundingClientRect().top + scrollY - innerHeight * .6))
@@ -159,27 +184,26 @@ test('the full-width brand finish reveals on entry and stays legible', async ({ 
   await expect(mark).toHaveCSS('opacity', '1')
 })
 
-test('paused and rapid department selection show the newly selected blocks', async ({ page }) => {
+test('paused and rapid department selection immediately show the chosen blocks', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 1000 })
-  await page.goto(origin)
-  await page.getByRole('button', { name: 'Pause animations', exact: true }).click()
-  await page.getByRole('tab', { name: 'Design', exact: true }).click()
+  await gotoLanding(page)
+  await scrollEntry(page, '.nvop-department-art', .95)
   const scene = page.locator('.nvop-department-art .nvop-scene-svg')
   await expect(scene).toHaveAttribute('data-motion-phase', 'assembled')
+  await page.getByRole('button', { name: 'Pause animations', exact: true }).click()
+  await page.getByRole('tab', { name: 'Design', exact: true }).click()
   await expect(scene.locator('[data-block-label="Briefs"]')).toHaveAttribute('opacity', '1')
-  await page.getByRole('button', { name: 'Play animations', exact: true }).click()
   await page.getByRole('tab', { name: 'Outreach', exact: true }).click()
-  await expect(scene).toHaveAttribute('data-motion-phase', 'outgoing')
   await page.getByRole('tab', { name: 'Media', exact: true }).click()
-  await expect(scene).toHaveAttribute('data-motion-phase', 'assembled')
   await expect(scene.locator('[data-block-label="Shoots"]')).toHaveAttribute('opacity', '1')
   await expect(scene.locator('[data-block-set="outgoing"]')).toHaveCount(0)
+  await expect(scene.locator('[data-block-label]')).toHaveCount(3)
 })
 
 test('black canvas reaches every viewport edge', async ({ page }) => {
   for (const width of [320, 390, 1440, 1920]) {
     await page.setViewportSize({ width, height: 1000 })
-    await page.goto(origin)
+    await gotoLanding(page)
     await expect(page.getByRole('heading', { level: 1 })).toBeVisible()
     const stage = await page.locator('.nvop-stage').boundingBox()
     expect(stage!.x).toBe(0)
@@ -191,24 +215,16 @@ test('black canvas reaches every viewport edge', async ({ page }) => {
   }
 })
 
-test('operations title, copy and one continuously animated diagram stay in the same pinned stage', async ({ page }) => {
+test('operations copy and the persistent scroll-scrubbed diagram stay in the pinned stage', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 1000 })
-  await page.goto(origin)
-  const story = page.locator('#workflows')
-  const visual = page.locator('.nvop-workflow-visual')
-  const svg = visual.locator('.nvop-scene-svg')
-  const scroll = async (position: number) => story.evaluate((element, value) => {
-    const header = document.querySelector('.nvop-header')!.getBoundingClientRect().height
-    const pin = element.querySelector('.nvop-operations-pin')!.getBoundingClientRect().height
-    window.scrollTo(0, element.getBoundingClientRect().top + scrollY - header + (element.clientHeight - pin) * value / 3)
-  }, position)
-  await scroll(0)
+  await gotoLanding(page)
+  const svg = page.locator('.nvop-workflow-visual .nvop-scene-svg')
+  await scrollWorkflow(page, .2)
   await expect(svg).toBeVisible()
   await svg.evaluate(element => element.setAttribute('data-test-identity', 'same-svg'))
   const titleTop = (await page.locator('.nvop-operations-heading').boundingBox())!.y
-  for (const position of [0, .7, 1.35, 2.2, 3]) {
-    await scroll(position)
-    await expect.poll(async () => Number(await story.getAttribute('data-story-position'))).toBeCloseTo(position, 1)
+  for (const timeline of [.36, .75, .89, 1.36, 1.75, 1.89, 2.36, 2.75, 2.89, 3.36, 3.75]) {
+    await scrollWorkflow(page, timeline)
     await expect(svg).toHaveAttribute('data-test-identity', 'same-svg')
     const title = await page.locator('.nvop-operations-heading').boundingBox()
     expect(Math.abs(title!.y - titleTop)).toBeLessThanOrEqual(1)
@@ -218,16 +234,17 @@ test('operations title, copy and one continuously animated diagram stay in the s
       expect(box!.y + box!.height).toBeLessThanOrEqual(1000)
     }
   }
-  await scroll(1.35)
+  await scrollWorkflow(page, 1.89)
   await expect(svg.locator('[data-sequence-mode]')).toHaveCount(2)
-  const moving = await svg.innerHTML()
-  await expect.poll(() => svg.innerHTML()).not.toBe(moving)
+  const frame = await svg.innerHTML()
+  await page.waitForTimeout(200)
+  expect(await svg.innerHTML()).toBe(frame)
 })
 
 test('manual operations navigation keeps copy and diagram grouped on mobile and short screens', async ({ page }) => {
   for (const [width, height] of [[390, 844], [844, 390]]) {
     await page.setViewportSize({ width, height })
-    await page.goto(origin)
+    await gotoLanding(page)
     const story = page.locator('#workflows')
     await expect(story).not.toHaveClass(/is-scroll-story/)
     const rail = page.getByRole('navigation', { name: 'Platform walkthrough' })
@@ -245,7 +262,7 @@ test('manual operations navigation keeps copy and diagram grouped on mobile and 
 
 test('workflow deep links work without resize or motion settings pulling the visitor back', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 1000 })
-  await page.goto(`${origin}/#workflow-2`)
+  await gotoLanding(page, `${origin}/#workflow-2`)
   await expect(page.locator('.nvop-workflow-copy.is-active')).toHaveAttribute('data-workflow', '2')
   await expect(page.locator('.nvop-workflow-visual')).toHaveAttribute('aria-label', /Insights/)
   await page.evaluate(() => window.scrollTo({ top: 0, behavior: 'instant' }))
@@ -261,7 +278,7 @@ test('workflow deep links work without resize or motion settings pulling the vis
 test('wider page proportions reduce gutters and keep structured hero departments visible', async ({ page }) => {
   for (const width of [1440, 1920]) {
     await page.setViewportSize({ width, height: 1000 })
-    await page.goto(origin)
+    await gotoLanding(page)
     const wrap = await page.locator('.nvop-header-inner').boundingBox()
     expect(wrap!.x).toBeLessThan(width * .05)
     expect(wrap!.width).toBeGreaterThan(width * .9)
@@ -283,7 +300,7 @@ test('wider page proportions reduce gutters and keep structured hero departments
 test('reference sequence uses open orbital, layered, extruding and stacked Nerve drawings', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 1000 })
   await page.emulateMedia({ reducedMotion: 'reduce' })
-  await page.goto(origin)
+  await gotoLanding(page)
   const rail = page.getByRole('navigation', { name: 'Platform walkthrough' })
   const visual = page.locator('.nvop-workflow-visual')
   const views = [
@@ -316,7 +333,7 @@ test('reference sequence uses open orbital, layered, extruding and stacked Nerve
 test('operations opening and closing reproduce the wireframe compositions with working Nerve access', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 1000 })
   await page.emulateMedia({ reducedMotion: 'reduce' })
-  await page.goto(origin)
+  await gotoLanding(page)
   const opening = page.locator('.nvop-operations-intro')
   await opening.scrollIntoViewIfNeeded()
   await expect(opening.getByRole('heading', { level: 2 })).toHaveText('Streamline your operations.')
@@ -339,49 +356,43 @@ test('operations opening and closing reproduce the wireframe compositions with w
   await expect(page).toHaveURL(`${origin}/login`)
 })
 
-test('reference cube transforms on entry and pause freezes it while navigation remains usable', async ({ page }) => {
+test('every operations construction holds, reverses exactly and respects pause', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 1000 })
-  await page.goto(`${origin}/#workflow-0`)
-  const visual = page.locator('.nvop-workflow-visual')
-  const scene = visual.locator('.nvop-scene-svg')
-  await expect(scene).toHaveAttribute('data-motion-phase', 'wireframe')
-  const cube = scene.locator('[data-reference-view="orbit"] > [data-reference-cube]')
-  const initialCube = await cube.boundingBox()
-  await expect(scene).toHaveAttribute('data-motion-phase', 'transforming')
-  await expect(scene).toHaveAttribute('data-motion-phase', 'assembled')
-  expect((await cube.boundingBox())!.height).toBeLessThan(initialCube!.height * .6)
-  const before = await scene.innerHTML()
-  await expect.poll(() => scene.innerHTML()).not.toBe(before)
+  await gotoLanding(page)
+  const svg = page.locator('.nvop-workflow-visual .nvop-scene-svg')
+  for (const [index, mode] of ['workspace', 'knowledge', 'insights', 'automation'].entries()) {
+    await scrollWorkflow(page, index + .36)
+    await expect(svg).toHaveAttribute('data-scene-mode', mode)
+    await expect(svg).toHaveAttribute('data-motion-phase', 'transforming')
+    const middle = await svg.innerHTML()
+    await page.waitForTimeout(150)
+    expect(await svg.innerHTML()).toBe(middle)
+    await scrollWorkflow(page, index + .75)
+    await expect(svg).toHaveAttribute('data-motion-phase', 'assembled')
+    expect(await svg.innerHTML()).not.toBe(middle)
+    await scrollWorkflow(page, index + .36)
+    await expect(svg).toHaveAttribute('data-motion-phase', 'transforming')
+    expect(await svg.innerHTML()).toBe(middle)
+  }
   await page.getByRole('button', { name: 'Pause animations', exact: true }).click()
-  const frozen = await scene.innerHTML()
-  await page.waitForTimeout(200)
-  expect(await scene.innerHTML()).toBe(frozen)
-  await page.locator('.nvop-workflow-rail a[href="#workflow-1"]').click()
-  await expect(scene).toHaveAttribute('data-scene-mode', 'knowledge')
-  await expect(scene).toHaveAttribute('data-motion-phase', 'assembled')
-  await expect(scene.locator('[data-data-planes]')).toBeVisible()
-  await page.getByRole('button', { name: 'Play animations', exact: true }).click()
+  const frozen = await svg.innerHTML()
+  await scrollWorkflow(page, 3.6, false)
+  await page.waitForTimeout(150)
+  expect(await svg.innerHTML()).toBe(frozen)
   await page.locator('.nvop-workflow-rail a[href="#workflow-2"]').click()
-  await expect(scene).toHaveAttribute('data-scene-mode', 'insights')
-  await expect(scene).toHaveAttribute('data-motion-phase', 'assembled')
-  await expect(scene.locator('[data-wire-columns]')).toBeVisible()
-  await expect(scene.locator('[data-insight-trail]')).toHaveAttribute('opacity', '1')
+  await expect(svg).toHaveAttribute('data-scene-mode', 'insights')
+  await expect(svg).toHaveAttribute('data-motion-phase', 'assembled')
+  await page.getByRole('button', { name: 'Play animations', exact: true }).click()
+  await scrollWorkflow(page, 2.36)
+  await expect(svg).toHaveAttribute('data-motion-phase', 'transforming')
 })
-
 
 test('scrolling keeps adjacent drawings in separate clipped lanes in both directions', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 1000 })
-  await page.goto(origin)
-  await page.getByRole('button', { name: 'Pause animations', exact: true }).click()
-  const story = page.locator('#workflows')
+  await gotoLanding(page)
   const svg = page.locator('.nvop-workflow-visual .nvop-scene-svg')
-  for (const position of [.2, .5, .8, 1.2, 1.5, 1.8, 2.2, 2.5, 2.8, 2.5, 1.5, .5]) {
-    await story.evaluate((element, value) => {
-      const header = document.querySelector('.nvop-header')!.getBoundingClientRect().height
-      const height = element.querySelector('.nvop-operations-pin')!.getBoundingClientRect().height
-      window.scrollTo(0, element.getBoundingClientRect().top + scrollY - header + (element.clientHeight - height) * value / 3)
-    }, position)
-    await expect.poll(async () => Number(await story.getAttribute('data-story-position'))).toBeCloseTo(position, 1)
+  for (const timeline of [.82, .89, .96, 1.82, 1.89, 1.96, 2.82, 2.89, 2.96, 2.89, 1.89, .89]) {
+    await scrollWorkflow(page, timeline)
     await expect(svg.locator('[data-sequence-mode]')).toHaveCount(2)
     const lanes = await svg.locator('[data-sequence-mode]').evaluateAll(elements => elements.map(element => {
       const group = element as SVGGraphicsElement
@@ -401,7 +412,7 @@ test('scrolling keeps adjacent drawings in separate clipped lanes in both direct
 
 test('streamline cubes converge from different directions with reversible scroll and frozen pause', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 1000 })
-  await page.goto(origin)
+  await gotoLanding(page)
   const opening = page.locator('.nvop-operations-intro')
   const svg = opening.locator('.nvop-scene-svg')
   const cubes = svg.locator('[data-overview-cube] > g:first-child')
@@ -437,42 +448,66 @@ test('streamline cubes converge from different directions with reversible scroll
   await expect(svg).toHaveAttribute('data-motion-phase', 'aligned')
 })
 
-test('INS travels over stepped wires without restarting at the selected-copy boundary', async ({ page }) => {
+test('INS fills both sides to the same base and restores intermediate 3D frames', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 1000 })
-  await page.goto(`${origin}/#workflow-1`)
-  const story = page.locator('#workflows')
-  const scroll = async (position: number) => story.evaluate((element, value) => {
-    const header = document.querySelector('.nvop-header')!.getBoundingClientRect().height
-    const height = element.querySelector('.nvop-operations-pin')!.getBoundingClientRect().height
-    window.scrollTo(0, element.getBoundingClientRect().top + scrollY - header + (element.clientHeight - height) * value / 3)
-  }, position)
-  await scroll(1.4)
+  await gotoLanding(page, `${origin}/#workflow-2`)
   const scene = page.locator('.nvop-workflow-visual .nvop-scene-svg')
   const insights = scene.locator('[data-reference-view="extrusion"]')
-  const cube = insights.locator('[data-insight-column] > [data-reference-cube]')
-  await expect(insights).toHaveAttribute('data-insight-phase', 'filling')
-  const initial = await cube.evaluate(element => {
-    const { x, y, width, height } = (element as SVGGraphicsElement).getBBox()
-    return { x, y, width, height }
-  })
-  await scroll(1.6)
-  await expect(scene).toHaveAttribute('data-scene-mode', 'insights')
-  await expect(insights).not.toHaveAttribute('data-insight-phase', 'wireframe')
-  await scroll(2)
   await expect(insights).toHaveAttribute('data-insight-phase', 'complete')
-  await expect(insights.locator('[data-wire-columns] > [data-reference-cube]')).toHaveCount(7)
-  const final = await cube.evaluate(element => {
-    const { x, y, width, height } = (element as SVGGraphicsElement).getBBox()
-    return { x, y, width, height }
+  const faces = insights.locator('[data-insight-column] [data-reference-cube] > g:has(> polygon[fill="#221dff"])')
+  await expect(faces).toHaveAttribute('opacity', '1')
+  const geometry = await faces.locator('polygon[fill="#221dff"]').evaluateAll(elements => {
+    const [left, right] = elements as SVGPolygonElement[]
+    return {
+      leftHeight: left.points.getItem(3).y - left.points.getItem(0).y,
+      rightHeight: right.points.getItem(2).y - right.points.getItem(1).y,
+    }
   })
-  expect(final.x).toBeLessThan(initial.x - 50)
-  expect(final.y).toBeLessThan(initial.y - 50)
-  expect(final.width).toBeLessThan(initial.width * .7)
-  const trail = insights.locator('[data-insight-trail]')
-  await expect(trail).toHaveAttribute('opacity', '1')
-  const trailBox = await trail.boundingBox()
-  const cubeBox = await cube.boundingBox()
-  expect(trailBox!.height).toBeGreaterThan(cubeBox!.height * 2)
-  const labelBox = await insights.locator('[data-diagram-label="View ready"]').boundingBox()
-  expect(labelBox!.y + labelBox!.height).toBeLessThan(cubeBox!.y)
+  expect(geometry.leftHeight).toBe(220)
+  expect(geometry.rightHeight).toBe(220)
+  await expect(insights.locator('[data-insight-trail]')).toHaveCount(0)
+  await expect(insights.locator('[data-wire-columns] > [data-reference-cube]')).toHaveCount(7)
+  await scrollWorkflow(page, 2.6)
+  const middle = await scene.innerHTML()
+  await page.waitForTimeout(250)
+  expect(await scene.innerHTML()).toBe(middle)
+  await scrollWorkflow(page, 2.75)
+  await expect(insights).toHaveAttribute('data-insight-phase', 'complete')
+  await scrollWorkflow(page, 2.6)
+  await expect(insights).toHaveAttribute('data-insight-phase', 'climbing')
+  expect(await scene.innerHTML()).toBe(middle)
+})
+
+test('closing connectors are scrubbed by scroll and stop without idle drift', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 1000 })
+  await gotoLanding(page)
+  const scene = page.locator('.nvop-upgrade-lines .nvop-scene-svg')
+  await scrollEntry(page, '.nvop-operations-upgrade', .35)
+  await expect(scene).toHaveAttribute('data-motion-phase', 'transforming')
+  const frame = await scene.innerHTML()
+  await page.waitForTimeout(250)
+  expect(await scene.innerHTML()).toBe(frame)
+  await scrollEntry(page, '.nvop-operations-upgrade', .85)
+  await expect.poll(() => scene.innerHTML()).not.toBe(frame)
+  await scrollEntry(page, '.nvop-operations-upgrade', .35)
+  await expect.poll(() => scene.innerHTML()).toBe(frame)
+})
+
+
+test('mobile manual selection joins the scroll timeline without jumping backward', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 })
+  await gotoLanding(page)
+  await page.locator('.nvop-workflow-rail a[href="#workflow-2"]').click()
+  const scene = page.locator('.nvop-workflow-visual .nvop-scene-svg')
+  await expect(scene).toHaveAttribute('data-motion-phase', 'assembled')
+  const anchor = await page.evaluate(() => scrollY)
+  const complete = await scene.innerHTML()
+  await page.evaluate(value => window.scrollTo({ top: value + 20, behavior: 'instant' }), anchor)
+  await page.waitForTimeout(100)
+  expect(await scene.innerHTML()).toBe(complete)
+  await page.evaluate(value => window.scrollTo({ top: value - 180, behavior: 'instant' }), anchor)
+  await expect(scene).toHaveAttribute('data-motion-phase', 'transforming')
+  await page.evaluate(value => window.scrollTo({ top: value, behavior: 'instant' }), anchor)
+  await expect(scene).toHaveAttribute('data-motion-phase', 'assembled')
+  expect(await scene.innerHTML()).toBe(complete)
 })
