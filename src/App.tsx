@@ -12,6 +12,8 @@ import OutreachStates from "@/pages/outreach/OutreachStates";
 
 // Public
 import LoginPage from "@/pages/Login";
+import Landing from "@/pages/landing/Landing";
+import { Privacy, Terms, Contact } from "@/pages/landing/legal";
 import ResetPasswordPage from "@/pages/ResetPassword";
 import VerifyEmailPage from "@/pages/VerifyEmail";
 import { useAuth, getRoleDashboard } from "@/hooks/useAuth";
@@ -134,6 +136,9 @@ const App = () => (
             <Route path="/login" element={<LoginPage />} />
             <Route path="/reset-password" element={<ResetPasswordPage />} />
             <Route path="/verify-email" element={<VerifyEmailPage />} />
+            <Route path="/privacy" element={<Privacy />} />
+            <Route path="/terms" element={<Terms />} />
+            <Route path="/contact" element={<Contact />} />
             <Route path="/" element={<RootRoute />} />
 
             {/* ── Media Ops — full-screen self-contained app (own shell, no chrome) ── */}
@@ -751,12 +756,13 @@ const App = () => (
 );
 
 // Root route — logged-in users go straight to their role dashboard;
-// logged-out visitors are sent to the clean Nerve-Light login page.
+// logged-out visitors land on the public marketing landing page (which links
+// to /login and /contact).
 function RootRoute() {
   const { user, role, team, loading } = useAuth()
   if (loading) return null
   if (user && role) return <Navigate to={getRoleDashboard(role, team, user.creator)} replace />
-  return <Navigate to="/login" replace />
+  return <Landing />
 }
 
 export default App;

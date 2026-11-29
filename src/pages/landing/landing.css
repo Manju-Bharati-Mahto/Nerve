@@ -1,0 +1,175 @@
+/* ───────────────────────────────────────────────────────────────────────────
+   Nerve landing page — a self-contained visual language, scoped entirely to
+   `.nrv`, so it never touches the app's Nerve-Light design system.
+
+   Direction (ref: DOSS Operations Cloud): a dual-theme site that alternates
+   near-black "tech" sections with warm stone "editorial" sections, organised
+   on strict hairline/dashed grids, labelled in uppercase monospace, and
+   decorated with white isometric wireframes and a restrained electric-blue
+   glow. Scrolling reveals each block.
+   ─────────────────────────────────────────────────────────────────────────── */
+
+/* Fonts are loaded in index.html (<link>), faster than an @import here. */
+
+.nrv {
+  /* Dark "tech" ink */
+  --ink:    #0B0807;
+  --ink-2:  #121010;
+  --ink-3:  #1A1613;
+  /* Warm stone "editorial" paper */
+  --paper:   #F2EEE7;
+  --paper-2: #E9E2D7;
+  --paper-3: #DDD5C7;
+  /* Foreground + muted, per surface */
+  --fg-d:  #F4F1EB;  --mut-d: #A69E95;  --line-d: rgba(244,241,235,.12);  --line-d2: rgba(244,241,235,.22);
+  --fg-l:  #17120F;  --mut-l: #6B645B;  --line-l: rgba(23,18,15,.14);     --line-l2: rgba(23,18,15,.28);
+  /* Accents — electric blue for the wireframes/active states; warm terracotta
+     (from the reference scene) as a sparing editorial highlight. */
+  --accent:  #4B74FF;
+  --accent-2:#C8552B;
+
+  --maxw: 1240px;
+  --font-display: 'Space Grotesk', system-ui, sans-serif;
+  --font-body: 'Inter', system-ui, sans-serif;
+  --font-mono: 'Space Mono', ui-monospace, 'SFMono-Regular', monospace;
+
+  font-family: var(--font-body);
+  background: var(--ink);
+  color: var(--fg-d);
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+}
+
+.nrv *, .nrv *::before, .nrv *::after { box-sizing: border-box; }
+.nrv section { position: relative; }
+/* Keep anchored headings clear of the fixed top nav. */
+.nrv section[id] { scroll-margin-top: 80px; }
+
+/* ── Surfaces ──────────────────────────────────────────────────────────── */
+.nrv-dark  { background: var(--ink);   color: var(--fg-d); }
+.nrv-dark-2{ background: var(--ink-2); color: var(--fg-d); }
+.nrv-light { background: var(--paper); color: var(--fg-l); }
+.nrv-light-2{ background: var(--paper-2); color: var(--fg-l); }
+
+.nrv-wrap { width: 100%; max-width: var(--maxw); margin-inline: auto; padding-inline: clamp(20px, 5vw, 56px); }
+
+/* ── Type ──────────────────────────────────────────────────────────────── */
+.nrv-display { font-family: var(--font-display); font-weight: 500; letter-spacing: -0.02em; line-height: 1.02; }
+.nrv-mono { font-family: var(--font-mono); text-transform: uppercase; letter-spacing: 0.14em; }
+.nrv-eyebrow {
+  font-family: var(--font-mono); text-transform: uppercase; letter-spacing: 0.2em;
+  font-size: 11px; color: var(--mut-d);
+}
+.nrv-light .nrv-eyebrow, .nrv-light-2 .nrv-eyebrow { color: var(--mut-l); }
+
+/* ── Hairline / dashed structural grids ────────────────────────────────── */
+.nrv-rule-d { border-color: var(--line-d); }
+.nrv-rule-l { border-color: var(--line-l); }
+.nrv-dashed-d { border-top: 1px dashed var(--line-d2); }
+.nrv-dashed-l { border-top: 1px dashed var(--line-l2); }
+
+/* Faint technical grid background (dark + light variants) */
+.nrv-grid-bg-d::before,
+.nrv-grid-bg-l::before {
+  content: ""; position: absolute; inset: 0; pointer-events: none;
+  background-image:
+    linear-gradient(to right, var(--_gl) 1px, transparent 1px),
+    linear-gradient(to bottom, var(--_gl) 1px, transparent 1px);
+  background-size: clamp(64px, 9vw, 120px) clamp(64px, 9vw, 120px);
+  mask-image: radial-gradient(ellipse at 50% 30%, #000 10%, transparent 80%);
+  -webkit-mask-image: radial-gradient(ellipse at 50% 30%, #000 10%, transparent 80%);
+}
+.nrv-grid-bg-d { --_gl: rgba(244,241,235,.05); }
+.nrv-grid-bg-l { --_gl: rgba(23,18,15,.06); }
+
+/* ── Buttons ───────────────────────────────────────────────────────────── */
+.nrv-btn {
+  display: inline-flex; align-items: center; gap: 8px;
+  font-family: var(--font-mono); text-transform: uppercase; letter-spacing: 0.1em;
+  font-size: 12px; font-weight: 700; line-height: 1;
+  padding: 14px 20px; border-radius: 2px; cursor: pointer;
+  transition: transform .2s ease, background .2s ease, color .2s ease, border-color .2s ease;
+  text-decoration: none; border: 1px solid transparent; white-space: nowrap;
+}
+.nrv-btn:active { transform: translateY(1px); }
+.nrv-btn-primary { background: var(--fg-d); color: var(--ink); }
+.nrv-btn-primary:hover { background: var(--accent); color: #fff; }
+.nrv-light .nrv-btn-primary, .nrv-light-2 .nrv-btn-primary { background: var(--ink); color: var(--paper); }
+.nrv-light .nrv-btn-primary:hover, .nrv-light-2 .nrv-btn-primary:hover { background: var(--accent); color: #fff; }
+.nrv-btn-ghost-d { border-color: var(--line-d2); color: var(--fg-d); }
+.nrv-btn-ghost-d:hover { border-color: var(--fg-d); background: rgba(244,241,235,.06); }
+.nrv-btn-ghost-l { border-color: var(--line-l2); color: var(--fg-l); }
+.nrv-btn-ghost-l:hover { border-color: var(--fg-l); background: rgba(23,18,15,.04); }
+
+/* ── Scroll-reveal ─────────────────────────────────────────────────────── */
+.nrv [data-reveal] { opacity: 0; transform: translateY(22px); transition: opacity .7s cubic-bezier(.22,1,.36,1), transform .7s cubic-bezier(.22,1,.36,1); }
+.nrv [data-reveal].in { opacity: 1; transform: none; }
+.nrv [data-reveal][data-delay="1"] { transition-delay: .08s; }
+.nrv [data-reveal][data-delay="2"] { transition-delay: .16s; }
+.nrv [data-reveal][data-delay="3"] { transition-delay: .24s; }
+.nrv [data-reveal][data-delay="4"] { transition-delay: .32s; }
+.nrv [data-reveal][data-delay="5"] { transition-delay: .40s; }
+
+/* ── Keyframes ─────────────────────────────────────────────────────────── */
+@keyframes nrv-float { 0%,100% { transform: translateY(0); } 50% { transform: translateY(-14px); } }
+@keyframes nrv-spin  { to { transform: rotate(360deg); } }
+@keyframes nrv-dash  { to { stroke-dashoffset: -1000; } }
+@keyframes nrv-marquee { to { transform: translateX(-50%); } }
+@keyframes nrv-glow { 0%,100% { opacity: .5; } 50% { opacity: 1; } }
+
+.nrv-float { animation: nrv-float 7s ease-in-out infinite; }
+.nrv-spin-slow { animation: nrv-spin 48s linear infinite; transform-origin: 50% 50%; }
+.nrv-dashflow { stroke-dasharray: 6 8; animation: nrv-dash 30s linear infinite; }
+
+/* ── Marquee (logo / word strip) ───────────────────────────────────────── */
+.nrv-marquee { overflow: hidden; -webkit-mask-image: linear-gradient(90deg, transparent, #000 8%, #000 92%, transparent); mask-image: linear-gradient(90deg, transparent, #000 8%, #000 92%, transparent); }
+.nrv-marquee-track { display: inline-flex; gap: 56px; white-space: nowrap; animation: nrv-marquee 28s linear infinite; }
+
+/* ── Isometric wireframe glow ──────────────────────────────────────────── */
+.nrv-wire { stroke: var(--fg-d); fill: none; }
+.nrv-wire-accent { stroke: var(--accent); filter: drop-shadow(0 0 6px rgba(75,116,255,.55)); }
+.nrv-glow-dot { fill: var(--accent); filter: drop-shadow(0 0 8px rgba(75,116,255,.8)); animation: nrv-glow 3s ease-in-out infinite; }
+
+/* ── Sticky-walkthrough active state ───────────────────────────────────── */
+.nrv-step-link { color: var(--mut-d); transition: color .25s ease, border-color .25s ease; border-left: 2px solid var(--line-d); }
+.nrv-step-link.active { color: var(--fg-d); border-color: var(--accent); }
+
+/* ── Module cell hover ─────────────────────────────────────────────────── */
+.nrv-mod-cell:hover { background: var(--paper-2); }
+
+/* ── Mobile menu button / menu (shown only < 860px) ────────────────────── */
+.nrv-menu-btn, .nrv-mobile-menu { display: none; }
+
+/* ── Responsive ────────────────────────────────────────────────────────── */
+@media (max-width: 1040px) {
+  .nrv-mod-grid { grid-template-columns: repeat(3, 1fr) !important; }
+  .nrv-cap-grid { grid-template-columns: repeat(3, 1fr) !important; row-gap: 24px !important; }
+}
+@media (max-width: 860px) {
+  .nrv-navlinks { display: none !important; }
+  .nrv-signin { display: none !important; }
+  .nrv-menu-btn { display: inline-flex !important; }
+  .nrv-hero { grid-template-columns: 1fr !important; }
+  .nrv-hero-art { grid-row: 1; max-width: 300px !important; }
+  .nrv-diff-grid { grid-template-columns: 1fr !important; }
+  .nrv-diff-grid > div { border-left: none !important; border-top: 1px dashed var(--line-l2); padding-left: 0 !important; }
+  .nrv-stat-grid { grid-template-columns: 1fr !important; gap: 8px !important; }
+  .nrv-walk { grid-template-columns: 1fr !important; }
+  .nrv-walk-nav { display: none !important; }
+  .nrv-walk [data-step] { min-height: auto !important; }
+  .nrv-dept-grid, .nrv-cta { grid-template-columns: 1fr !important; }
+  .nrv-dept-art { grid-row: 1; max-width: 340px !important; }
+  .nrv-foot-grid { grid-template-columns: 1fr 1fr !important; }
+  .nrv-hero-frame { display: none; }
+}
+@media (max-width: 560px) {
+  .nrv-mod-grid { grid-template-columns: repeat(2, 1fr) !important; }
+  .nrv-cap-grid { grid-template-columns: repeat(2, 1fr) !important; }
+  .nrv-foot-grid { grid-template-columns: 1fr !important; }
+}
+
+/* ── Reduced motion ────────────────────────────────────────────────────── */
+@media (prefers-reduced-motion: reduce) {
+  .nrv [data-reveal] { opacity: 1 !important; transform: none !important; transition: none; }
+  .nrv-float, .nrv-spin-slow, .nrv-dashflow, .nrv-marquee-track, .nrv-glow-dot { animation: none !important; }
+}
