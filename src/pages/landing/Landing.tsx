@@ -68,29 +68,63 @@ function Wordmark({ onDark = true, size = 19 }: { onDark?: boolean; size?: numbe
   )
 }
 
-/* ── Hero wireframe globe + cube ─────────────────────────────────────────── */
+/* ── Glossy isometric renderer ───────────────────────────────────────────── */
+/* [top-light, top-dark, left-light, left-dark, right-light, right-dark] */
+const ISO_SETS: Record<string, [string, string, string, string, string, string]> = {
+  blue:   ['#8198FF', '#3E5EF2', '#3E58E8', '#2742C4', '#2A44BE', '#152780'],
+  yellow: ['#FBDC7C', '#F0BE45', '#E3AE33', '#C89A2E', '#C8932B', '#99701A'],
+  red:    ['#F6948A', '#E8584C', '#D74A40', '#B83A30', '#B5362C', '#842620'],
+  dark:   ['#2B2621', '#17130F', '#191510', '#0F0D0A', '#120F0B', '#070605'],
+  plat:   ['#F5F2EC', '#E7E3DB', '#DCD7CD', '#CBC5B8', '#CFC9BC', '#B6AF9F'],
+}
+function IsoDefs() {
+  return (
+    <defs>
+      {Object.entries(ISO_SETS).map(([k, c]) => (
+        <g key={k}>
+          <linearGradient id={`top-${k}`} x1="0" y1="0" x2="0.85" y2="1"><stop offset="0" stopColor={c[0]} /><stop offset="1" stopColor={c[1]} /></linearGradient>
+          <linearGradient id={`lft-${k}`} x1="0" y1="0" x2="0" y2="1"><stop offset="0" stopColor={c[2]} /><stop offset="1" stopColor={c[3]} /></linearGradient>
+          <linearGradient id={`rgt-${k}`} x1="0" y1="0" x2="0" y2="1"><stop offset="0" stopColor={c[4]} /><stop offset="1" stopColor={c[5]} /></linearGradient>
+        </g>
+      ))}
+      <linearGradient id="iso-gloss" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stopColor="#fff" stopOpacity="0.55" /><stop offset="0.65" stopColor="#fff" stopOpacity="0" /></linearGradient>
+      <filter id="iso-sh" x="-60%" y="-60%" width="220%" height="220%"><feGaussianBlur stdDeviation="6" /></filter>
+    </defs>
+  )
+}
+/* One glossy isometric cube; (cx, topY) = top vertex, w = half-width, h = face height. */
+function isoCube(key: string, cx: number, topY: number, w: number, h: number, k: string,
+  opts: { label?: string; labelColor?: string; shadow?: boolean } = {}) {
+  const my = topY + w * 0.5, by = topY + w, ld = my + h, bd = by + h
+  const st = 'rgba(0,0,0,.26)'
+  return (
+    <g key={key}>
+      {opts.shadow !== false && <ellipse cx={cx} cy={bd + 7} rx={w * 1.12} ry={w * 0.4} fill="#000" opacity="0.3" filter="url(#iso-sh)" />}
+      <path d={`M${cx},${by} L${cx + w},${my} L${cx + w},${ld} L${cx},${bd} Z`} fill={`url(#rgt-${k})`} stroke={st} strokeWidth="1" strokeLinejoin="round" />
+      <path d={`M${cx - w},${my} L${cx},${by} L${cx},${bd} L${cx - w},${ld} Z`} fill={`url(#lft-${k})`} stroke={st} strokeWidth="1" strokeLinejoin="round" />
+      <path d={`M${cx},${topY} L${cx + w},${my} L${cx},${by} L${cx - w},${my} Z`} fill={`url(#top-${k})`} stroke={st} strokeWidth="1" strokeLinejoin="round" />
+      <path d={`M${cx},${topY} L${cx + w * 0.5},${topY + w * 0.25} L${cx},${topY + w * 0.5} L${cx - w * 0.5},${topY + w * 0.25} Z`} fill="url(#iso-gloss)" opacity="0.5" />
+      {opts.label && <text x={cx + w * 0.42} y={my + h * 0.64} textAnchor="middle" style={{ fontSize: Math.max(6, w * 0.19), fontWeight: 700, fill: opts.labelColor ?? '#fff', fontFamily: 'var(--font-mono)', letterSpacing: '.03em' }}>{opts.label}</text>}
+    </g>
+  )
+}
+
+/* ── Hero: glossy royal-blue block floating over a reflective glow ───────── */
 function WireGlobe() {
   return (
     <svg viewBox="0 0 420 420" width="100%" height="100%" aria-hidden="true" style={{ overflow: 'visible' }}>
-      <g className="nrv-spin-slow" style={{ transformOrigin: '210px 210px' }}>
-        <circle cx="210" cy="210" r="150" className="nrv-wire" strokeWidth="1" opacity="0.5" />
-        <ellipse cx="210" cy="210" rx="150" ry="56" className="nrv-wire" strokeWidth="1" opacity="0.4" />
-        <ellipse cx="210" cy="210" rx="150" ry="104" className="nrv-wire" strokeWidth="1" opacity="0.3" />
-        <ellipse cx="210" cy="210" rx="56" ry="150" className="nrv-wire" strokeWidth="1" opacity="0.4" />
-        <ellipse cx="210" cy="210" rx="104" ry="150" className="nrv-wire" strokeWidth="1" opacity="0.3" />
-        <line x1="60" y1="210" x2="360" y2="210" className="nrv-wire" strokeWidth="1" opacity="0.5" />
-        <line x1="210" y1="60" x2="210" y2="360" className="nrv-wire" strokeWidth="1" opacity="0.5" />
+      <IsoDefs />
+      <g className="nrv-spin-slow" style={{ transformOrigin: '210px 232px' }}>
+        <ellipse cx="210" cy="232" rx="168" ry="62" className="nrv-wire" strokeWidth="1" opacity="0.22" />
+        <ellipse cx="210" cy="232" rx="168" ry="62" className="nrv-wire" strokeWidth="1" opacity="0.22" transform="rotate(60 210 232)" />
+        <ellipse cx="210" cy="232" rx="168" ry="62" className="nrv-wire" strokeWidth="1" opacity="0.22" transform="rotate(120 210 232)" />
       </g>
-      <g className="nrv-float">
-        <g transform="translate(300,96)">
-          <path d="M0,18 L34,0 L68,18 L34,36 Z" className="nrv-wire-accent" strokeWidth="1.5" />
-          <path d="M0,18 L0,54 L34,72 L34,36 Z" className="nrv-wire-accent" strokeWidth="1.5" opacity="0.8" />
-          <path d="M68,18 L68,54 L34,72 L34,36 Z" className="nrv-wire-accent" strokeWidth="1.5" opacity="0.6" />
-        </g>
-      </g>
-      <circle cx="210" cy="210" r="4" className="nrv-glow-dot" />
-      <circle cx="334" cy="150" r="3" className="nrv-glow-dot" style={{ animationDelay: '1s' }} />
-      <circle cx="96" cy="262" r="3" className="nrv-glow-dot" style={{ animationDelay: '1.8s' }} />
+      <ellipse cx="210" cy="306" rx="132" ry="34" fill="var(--accent)" opacity="0.22" filter="url(#iso-sh)" />
+      <g className="nrv-float">{isoCube('hero', 210, 118, 88, 72, 'blue', { label: 'NERVE' })}</g>
+      <g className="nrv-float" style={{ animationDelay: '1.2s' }}>{isoCube('s1', 334, 148, 22, 18, 'blue', { shadow: false })}</g>
+      <g className="nrv-float" style={{ animationDelay: '2s' }}>{isoCube('s2', 92, 252, 18, 15, 'blue', { shadow: false })}</g>
+      <circle cx="334" cy="150" r="3" className="nrv-glow-dot" />
+      <circle cx="92" cy="254" r="3" className="nrv-glow-dot" style={{ animationDelay: '1.4s' }} />
     </svg>
   )
 }
@@ -100,18 +134,14 @@ function ModuleOrbit({ code, nodes }: { code: string; nodes: string[] }) {
   return (
     <div key={code} className="nrv-fade" style={{ position: 'relative', width: '100%', aspectRatio: '1 / 1' }}>
       <svg viewBox="0 0 400 400" width="100%" height="100%" aria-hidden="true" style={{ position: 'absolute', inset: 0 }}>
-        <g transform="translate(200,200)">
-          <ellipse rx="170" ry="78" className="nrv-wire" strokeWidth="1" opacity="0.25" transform="rotate(0)" />
+        <IsoDefs />
+        <g transform="translate(200,212)">
+          <ellipse rx="170" ry="78" className="nrv-wire" strokeWidth="1" opacity="0.25" />
           <ellipse rx="170" ry="78" className="nrv-wire" strokeWidth="1" opacity="0.25" transform="rotate(60)" />
           <ellipse rx="170" ry="78" className="nrv-wire" strokeWidth="1" opacity="0.25" transform="rotate(120)" />
         </g>
-        {/* centre glowing cube */}
-        <g className="nrv-float" transform="translate(160,158)">
-          <path d="M0,24 L40,0 L80,24 L40,48 Z" fill="var(--accent)" />
-          <path d="M0,24 L0,66 L40,90 L40,48 Z" fill="#2443C9" />
-          <path d="M80,24 L80,66 L40,90 L40,48 Z" fill="#1C379E" />
-          <text x="40" y="30" textAnchor="middle" className="nrv-mono" style={{ fontSize: 11, fill: '#fff', letterSpacing: '.1em' }}>{code}</text>
-        </g>
+        <ellipse cx="200" cy="296" rx="70" ry="20" fill="var(--accent)" opacity="0.22" filter="url(#iso-sh)" />
+        <g className="nrv-float">{isoCube('mc', 200, 150, 60, 52, 'blue', { label: code })}</g>
       </svg>
       {/* node pills around the orbit */}
       {nodes.map((label, i) => {
@@ -158,40 +188,30 @@ function StreamlineIso() {
   )
 }
 
-/* ── Department isometric: colored blocks on a NERVE base ────────────────── */
+/* ── Department scene: glossy colored blocks on a rendered NERVE platform ── */
 function DeptIso({ blocks, tags }: { blocks: [string, string][]; tags: string[] }) {
-  const colors = ['var(--c-yellow)', 'var(--c-blue)', 'var(--c-red)']
-  const dark = ['#C89A2E', '#2E48C2', '#C23A30']
+  const keys = ['yellow', 'blue', 'red']
+  const lblC = ['#1A1511', '#fff', '#fff']
+  const pos: [number, number][] = [[202, 156], [262, 140], [322, 124]]
   return (
-    <svg key={blocks.map(b => b[0]).join()} viewBox="0 0 520 360" width="100%" height="100%" aria-hidden="true" className="nrv-fade">
-      {/* base slab */}
-      <g transform="translate(90,150)">
-        <path d="M0,60 L170,-38 L340,60 L170,158 Z" className="nrv-wire-l" strokeWidth="1.2" fill="rgba(0,0,0,0.02)" />
-        <path d="M0,60 L0,92 L170,190 L170,158 Z" className="nrv-wire-l" strokeWidth="1.2" fill="rgba(0,0,0,0.04)" />
-        <path d="M340,60 L340,92 L170,190 L170,158 Z" className="nrv-wire-l" strokeWidth="1.2" fill="rgba(0,0,0,0.06)" />
-        <g transform="translate(14,96)"><circle cx="5" cy="5" r="4" fill="#0B0807" /><text x="16" y="9" className="nrv-mono" style={{ fontSize: 9, fill: '#0B0807', fontWeight: 700 }}>NERVE</text></g>
-      </g>
-      {/* colored cubes on the slab */}
-      {blocks.slice(0, 3).map(([label], i) => {
-        const bx = 150 + i * 92, by = 168 - i * 2
-        return (
-          <g key={label} transform={`translate(${bx},${by})`}>
-            <path d="M0,24 L46,0 L92,24 L46,48 Z" fill={colors[i]} stroke="#1A1511" strokeWidth="1" />
-            <path d="M0,24 L0,74 L46,98 L46,48 Z" fill={dark[i]} stroke="#1A1511" strokeWidth="1" />
-            <path d="M92,24 L92,74 L46,98 L46,48 Z" fill={dark[i]} opacity="0.8" stroke="#1A1511" strokeWidth="1" />
-            <text x="23" y="62" transform="skewY(27)" style={{ fontSize: 6.5, fontWeight: 700, fill: '#1A1511', fontFamily: 'var(--font-mono)' }}>{label}</text>
-          </g>
-        )
-      })}
+    <svg key={blocks.map(b => b[0]).join()} viewBox="0 0 520 380" width="100%" height="100%" aria-hidden="true" className="nrv-fade">
+      <IsoDefs />
+      {/* platform */}
+      {isoCube('base', 262, 186, 150, 18, 'plat')}
+      <circle cx="140" cy="300" r="4" fill="#0B0807" />
+      <text x="152" y="304" className="nrv-mono" style={{ fontSize: 11, fill: '#3A352F', fontWeight: 700 }}>NERVE</text>
+      {/* colored cubes on the platform */}
+      {blocks.slice(0, 3).map(([label], i) => isoCube(`c${i}`, pos[i][0], pos[i][1], 40, 42, keys[i], { label, labelColor: lblC[i] }))}
       {/* connector tags */}
       {tags.slice(0, 2).map((t, i) => {
-        const tx = 210 + i * 130, ty = 70 + i * 6
-        const bx = 196 + i * 92
+        const tp = i === 0 ? [242, 54] : [372, 44]
+        const to = i === 0 ? pos[0] : pos[2]
+        const w = t.length * 5.4 + 16
         return (
           <g key={t}>
-            <path d={`M${bx},${150} L${tx + 24},${ty + 18}`} className="nrv-wire-l" strokeWidth="1" opacity="0.5" />
-            <rect x={tx} y={ty} width={t.length * 5.3 + 14} height="22" rx="3" fill="#0B0807" />
-            <text x={tx + (t.length * 5.3 + 14) / 2} y={ty + 14} textAnchor="middle" className="nrv-mono" style={{ fontSize: 8, fill: '#fff' }}>{t}</text>
+            <path d={`M${to[0]},${to[1]} L${tp[0] + w / 2},${tp[1] + 22}`} stroke="#0B0807" strokeWidth="1" opacity="0.45" />
+            <rect x={tp[0]} y={tp[1]} width={w} height="22" rx="3" fill="#0B0807" />
+            <text x={tp[0] + w / 2} y={tp[1] + 14} textAnchor="middle" className="nrv-mono" style={{ fontSize: 8, fill: '#fff' }}>{t}</text>
           </g>
         )
       })}
