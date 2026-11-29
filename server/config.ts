@@ -19,6 +19,21 @@ if (superAdminPassword === LEGACY_SUPER_ADMIN_PASSWORD) {
 export const config = {
   apiPort: Number(process.env.API_PORT || 3001),
   appBaseUrl: process.env.APP_BASE_URL || "http://127.0.0.1",
+  /* Connected AI applications (MCP) — Media Ops only. Both are optional and
+     neither is read through requireEnv(): with nothing set they follow
+     APP_BASE_URL, which is right for a single-host install behind nginx.
+       OAUTH_ISSUER    the public origin people sign in at (no path)
+       MCP_PUBLIC_URL  the public address of the MCP server, which is what an
+                       access token is issued FOR (RFC 8707)
+     Set them only when the API is reached at a different origin from the one
+     in APP_BASE_URL — local development without nginx, for example. */
+  mcp: {
+    issuer: (process.env.OAUTH_ISSUER?.trim() || process.env.APP_BASE_URL || "http://127.0.0.1").replace(/\/+$/, ""),
+    publicUrl: (process.env.MCP_PUBLIC_URL?.trim()
+      || `${(process.env.APP_BASE_URL || "http://127.0.0.1").replace(/\/+$/, "")}/mcp`).replace(/\/+$/, ""),
+    perMinute: Number(process.env.MCP_RATE_PER_MINUTE || 120),
+    writesPerMinute: Number(process.env.MCP_WRITES_PER_MINUTE || 30),
+  },
   cookieSecure: process.env.COOKIE_SECURE === "true",
   databaseUrl,
   sessionSecret,

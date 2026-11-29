@@ -29,6 +29,20 @@ export default defineConfig(() => ({
         target: "http://127.0.0.1:3001",
         changeOrigin: true,
       },
+      // Connected AI applications (MCP): the same three addresses nginx routes
+      // in production (see nginx/nerve.conf). The gateway is `npm run dev:mcp`.
+      "/.well-known/oauth-authorization-server": {
+        target: "http://127.0.0.1:3001",
+        changeOrigin: false,
+      },
+      "/.well-known/oauth-protected-resource": {
+        target: "http://127.0.0.1:3002",
+        changeOrigin: false,
+      },
+      "/mcp": {
+        target: "http://127.0.0.1:3002",
+        changeOrigin: false,
+      },
     },
     hmr: {
       overlay: false,

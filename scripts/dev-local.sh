@@ -11,6 +11,7 @@ COMPOSE_ARGS=(
 )
 API_PID=""
 WEB_PID=""
+MCP_PID=""
 DB_CONTAINER_ID=""
 CLEANUP_WATCHER_PID=""
 
@@ -21,6 +22,10 @@ cleanup() {
 
   if [ -n "$WEB_PID" ] && kill -0 "$WEB_PID" 2>/dev/null; then
     kill "$WEB_PID" 2>/dev/null || true
+  fi
+
+  if [ -n "$MCP_PID" ] && kill -0 "$MCP_PID" 2>/dev/null; then
+    kill "$MCP_PID" 2>/dev/null || true
   fi
 
   if [ -n "$API_PID" ] && kill -0 "$API_PID" 2>/dev/null; then
@@ -108,6 +113,17 @@ echo "Starting API on http://127.0.0.1:${API_PORT:-3001}"
   npm run dev:server
 ) &
 API_PID=$!
+
+# The MCP gateway (connected AI applications) is optional: it starts only when
+# the env file gives it a signing secret. See docs/MCP.md.
+if [ "${#MCP_SIGNING_SECRET}" -ge 32 ] 2>/dev/null; then
+  echo "Starting MCP gateway on http://127.0.0.1:${MCP_PORT:-3002} (public address ${APP_BASE_URL:-http://127.0.0.1:8080}/mcp)"
+  (
+    cd "$ROOT_DIR"
+    npm run dev:mcp
+  ) &
+  MCP_PID=$!
+fi
 
 echo "Starting Vite on http://127.0.0.1:8080"
 (

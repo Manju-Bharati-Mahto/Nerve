@@ -162,6 +162,25 @@ scope `https://www.googleapis.com/auth/drive` through
 + `GOOGLE_SA_PRIVATE_KEY`) also works, but the folder must then live in a
 Shared Drive the service account has *Content manager* access to.
 
+## Connected AI Applications (MCP) Variables (optional)
+
+Lets Media Ops people connect Claude, ChatGPT or Claude Code to their own Nerve account. Media Ops only. Full guide: [docs/MCP.md](docs/MCP.md).
+
+With `MCP_SIGNING_SECRET` unset the gateway is not started and nothing else in Nerve changes.
+
+| Variable | Read by | Default | Meaning |
+|---|---|---|---|
+| `MCP_SIGNING_SECRET` | gateway | none (required to run it) | The gateway's own key for the confirmation step on every change. At least 32 characters. Must not equal `SESSION_SECRET`. Generate with `openssl rand -base64 48`. |
+| `OAUTH_ISSUER` | API, gateway | `APP_BASE_URL` | The public origin people sign in to Nerve at (no path). |
+| `MCP_PUBLIC_URL` | API, gateway | `APP_BASE_URL` + `/mcp` | The public address of the MCP endpoint. Tokens are issued for this address, so it must be identical for the API and the gateway. |
+| `NERVE_API_BASE_URL` | gateway | `http://127.0.0.1:$API_PORT` | Where the gateway reaches the API. `http://api:3001` in Docker Compose (set there already). |
+| `MCP_PORT`, `MCP_HOST` | gateway | `3002`, `127.0.0.1` | Where the gateway listens. nginx is its public face. |
+| `MCP_RATE_PER_MINUTE` | API | `120` | Requests per minute, per person per connected application. Separate from the browser's budget. |
+| `MCP_WRITES_PER_MINUTE` | API | `30` | Changes per minute, per person per connected application. |
+| `MCP_REQUEST_TIMEOUT_MS` | gateway | `20000` | How long one call from the gateway to the API may take. |
+
+The gateway is deliberately given no `DATABASE_URL`, `SESSION_SECRET`, SMTP, AI or Drive credential.
+
 ## Frontend Variables
 
 Local development or build-time variables:
