@@ -30,6 +30,7 @@ export default function ConnectedOperations({ items, paused, reduced }: Connecte
   const initializedHash = useRef(false);
   const [wide, setWide] = useState(() => typeof window !== 'undefined' && window.matchMedia(STORY_VIEWPORT).matches);
   const [position, setPosition] = useState(0);
+  const [assemblyProgress, setAssemblyProgress] = useState(0);
   const [ready, setReady] = useState(false);
   const isScrollStory = wide && !reduced;
   const last = Math.max(0, items.length - 1);
@@ -70,6 +71,10 @@ export default function ConnectedOperations({ items, paused, reduced }: Connecte
     const update = () => {
       frame = 0;
       const { headerHeight, rect, pinHeight } = measure();
+      if (!motionStopped && opening.current) {
+        const top = opening.current.getBoundingClientRect().top;
+        setAssemblyProgress(clamp((window.innerHeight * .25 - top) / (window.innerHeight * .4)));
+      }
       if (isScrollStory) {
         const range = Math.max(0, rect.height - pinHeight);
         setPosition(range > 0 ? clamp((headerHeight - rect.top) / range) * last : 0);
@@ -109,7 +114,7 @@ export default function ConnectedOperations({ items, paused, reduced }: Connecte
       window.removeEventListener('resize', schedule);
       window.removeEventListener('hashchange', hashStep);
     };
-  }, [isScrollStory, last]);
+  }, [isScrollStory, last, motionStopped]);
 
   const selectStep = (index: number) => {
     window.history.replaceState(window.history.state, '', `#workflow-${index}`);
@@ -132,7 +137,7 @@ export default function ConnectedOperations({ items, paused, reduced }: Connecte
       <div className="nvop-wrap">
         <h2 id="nvop-operations-intro-title">Streamline your operations.</h2>
         <div className="nvop-operations-overview" role="img" aria-label="Nerve connects team workflows, shared knowledge and role-based access.">
-          {ready ? <Suspense fallback={placeholder}><OperationsScene mode="overview" paused={motionStopped} reduced={reduced} /></Suspense> : placeholder}
+          {ready ? <Suspense fallback={placeholder}><OperationsScene mode="overview" assemblyProgress={assemblyProgress} paused={motionStopped} reduced={reduced} /></Suspense> : placeholder}
         </div>
         <div className="nvop-operations-intro-copy"><h3>Plan, coordinate and review<br />in one workspace.</h3><div><h4>Keep the context with the work.</h4><p>Bring projects, approvals, reports and shared knowledge together, with tools shaped around your department.</p></div></div>
       </div>

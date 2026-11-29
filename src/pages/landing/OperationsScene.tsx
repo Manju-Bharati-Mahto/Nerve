@@ -9,6 +9,7 @@ interface OperationsSceneProps {
   variant?: number;
   labels?: readonly string[];
   sequenceProgress?: number;
+  assemblyProgress?: number;
 }
 
 type Point = [number, number];
@@ -282,19 +283,25 @@ function Knowledge({ time, id, still }: MotionProps) {
 }
 
 function Insights({ time, id, still }: MotionProps) {
-  const progress = referenceProgress(time, still);
-  const rise = ease((progress - .25) / .75);
-  return <g data-reference-view="extrusion">
-    <IsoGrid y={300} opacity={.16} />
-    <g data-wire-columns="" opacity={.55 * rise}>
-      {[[225, 178, 142], [350, 244, 76], [422, 281, 39]].map(([x, y, height], index) => <ReferenceCube key={index} id={id} x={x} y={y} width={88} height={height} fill={0} label="" />)}
+  const fill = still ? 1 : ease((time - .35) / .7);
+  const shrink = still ? 1 : ease((time - .95) / .75);
+  const climb = still ? 1 : ease((time - 1.55) / 2.05);
+  const trail = still ? 1 : ease((time - 2.65) / 1.75);
+  const x = mix(300, 170, climb);
+  const y = mix(202, 112, climb);
+  const width = mix(150, 88, shrink);
+  const height = mix(88, 51, shrink);
+  const depth = width * .58;
+  const floor = mix(y + depth / 2 + height, 415, trail);
+  return <g data-reference-view="extrusion" data-insight-phase={trail === 1 ? 'complete' : climb > 0 ? 'climbing' : fill > 0 ? 'filling' : 'wireframe'}>
+    <g data-wire-columns="" opacity={still ? .5 : ease((time - .8) / .8) * .5}>
+      {Array.from({ length: 7 }, (_, index) => <ReferenceCube key={index} id={id} x={170 + index * 44} y={112 + index * 28} width={88} height={220 - index * 15} fill={0} label="" />)}
     </g>
     <g data-insight-column="">
-      <ReferenceCube id={id} x={mix(300, 266, rise)} y={mix(202, 118, rise)} width={mix(150, 91, rise)} height={mix(88, 228, rise)} fill={ease(progress * 4)} label="INS" />
-      <path d={`M${mix(225, 220.5, rise)} ${mix(202, 346, rise)}v35m${mix(300, 266, rise)} ${mix(333.5, 372.4, rise)}v28`} fill="none" stroke="#a6adbc" strokeWidth=".6" opacity={rise * .6} />
+      <polygon data-insight-trail="" points={points([[x - width / 2, y + height], [x, y + depth / 2 + height], [x, floor], [x - width / 2, floor - depth / 2]])} fill={`url(#${id}-trail)`} stroke="#7484ff" strokeWidth=".65" opacity={trail} />
+      <ReferenceCube id={id} x={x} y={y} width={width} height={height} fill={fill} label="INS" />
     </g>
-    <Capsule x={402} y={124} text="View ready" light opacity={rise} />
-    <g fontSize="11" fill="#a4a8b2" opacity={rise}><text x="350" y="362">Dashboards</text><text x="350" y="383">Analytics · Exports</text></g>
+    <Capsule x={x + 130} y={y - 40} text={trail === 1 ? 'View ready' : 'Preparing view'} light opacity={shrink} />
   </g>;
 }
 
@@ -318,15 +325,23 @@ function Automation({ time, id, still }: MotionProps) {
   </g>;
 }
 
-function Overview({ time, id, still }: MotionProps) {
-  const reveal = still ? 1 : ease(time / 1.8);
-  return <g data-reference-view="overview">
-    <path d="M300 0V95M300 378v82" fill="none" stroke="#828b98" strokeWidth=".7" opacity={reveal} />
-    <Block id={id} x={300} y={36} width={20} depth={12} height={13} wire opacity={reveal} />
-    {['Team workflows', 'Shared knowledge', 'Role-based access'].map((label, index) => <g key={label} opacity={still ? 1 : ease((time - index * .2) / .8)} transform={`translate(0 ${(1 - reveal) * (index + 1) * 12})`}>
-      <Block id={id} x={300 + (index === 1 ? -7 : 0)} y={122 + index * 95} width={88} depth={51} height={60} wire />
-      <g transform={`translate(350 ${147 + index * 95})`} fill="#f1f1ed"><rect y="-11" width="21" height="14" /><rect y="5" width={label.length * 6.2 + 8} height="17" /><text x="3" y="0" fontSize="10" fill="#17181a">0{index + 1}</text><text x="3" y="17" fontSize="10.5" fill="#17181a">{label}</text></g>
-    </g>)}
+function Overview({ id, progress }: { id: string; progress: number }) {
+  const origins: readonly Point[] = [[418, 145], [150, 232], [300, 365]];
+  return <g data-reference-view="overview" data-assembly-progress={progress}>
+    <path d="M300 12V445" fill="none" stroke="#828b98" strokeWidth=".7" opacity={.35 + progress * .65} />
+    <Block id={id} x={300} y={24} width={20} depth={12} height={13} wire />
+    {['Team workflows', 'Shared knowledge', 'Role-based access'].map((label, index) => {
+      const gather = ease((progress - index * .035) / (1 - index * .035));
+      const x = mix(origins[index][0], 300, gather);
+      const y = mix(origins[index][1], 111 + index * 112, gather);
+      return <g key={label}>
+        <path d={`M300 ${y + 60}L${x} ${y + 60}`} fill="none" stroke="#828b98" strokeWidth=".6" opacity={1 - gather} />
+        <g data-overview-cube={index} transform={`translate(${x} ${y})`}>
+          <Block id={id} x={0} y={0} width={88} depth={51} height={60} wire />
+          <g transform="translate(50 25)" fill="#f1f1ed"><rect y="-11" width="21" height="14" /><rect y="5" width={label.length * 6.2 + 8} height="17" /><text x="3" y="0" fontSize="10" fill="#17181a">0{index + 1}</text><text x="3" y="17" fontSize="10.5" fill="#17181a">{label}</text></g>
+        </g>
+      </g>;
+    })}
   </g>;
 }
 
@@ -393,9 +408,9 @@ function Department({ time, id, current, outgoing, progress, still }: {
 }
 
 /** Decorative diagram. Its parent supplies a concrete height and background. */
-export default function OperationsScene({ mode = 'hero', paused = false, reduced = false, variant = 0, labels = DEFAULT_LABELS, sequenceProgress }: OperationsSceneProps) {
+export default function OperationsScene({ mode = 'hero', paused = false, reduced = false, variant = 0, labels = DEFAULT_LABELS, sequenceProgress, assemblyProgress = 0 }: OperationsSceneProps) {
   const id = `nvop-${useId().replace(/:/g, '')}`;
-  const { host, time, elapsed } = useSceneClock(paused, reduced);
+  const { host, time, elapsed } = useSceneClock(paused || mode === 'overview', reduced);
   const current = useRef<DepartmentSet>({ variant, labels });
   const [transition, setTransition] = useState<{ outgoing: DepartmentSet; started: number } | null>(null);
   // Label edits update immediately; a selected department drives one finite swap.
@@ -407,32 +422,44 @@ export default function OperationsScene({ mode = 'hero', paused = false, reduced
     current.current = { variant, labels };
   }, [variant, labels, elapsed, paused, reduced, transition]);
   const still = reduced || typeof requestAnimationFrame !== 'function';
-  const sequencePosition = sequenceProgress === undefined ? undefined : Math.max(0, Math.min(WORKFLOW_SCENES.length - 1, Number.isFinite(sequenceProgress) ? sequenceProgress : 0));
+  const rawSequence = sequenceProgress === undefined ? undefined : Math.max(0, Math.min(WORKFLOW_SCENES.length - 1, Number.isFinite(sequenceProgress) ? sequenceProgress : 0));
+  const sequencePosition = rawSequence === undefined ? undefined : Math.abs(rawSequence - Math.round(rawSequence)) < .001 ? Math.round(rawSequence) : rawSequence;
   const selectedMode = sequencePosition === undefined ? mode : WORKFLOW_SCENES[Math.round(sequencePosition)].mode;
-  const epoch = useRef({ mode: selectedMode, started: paused ? -6 : 0 });
-  const sceneTime = epoch.current.mode === selectedMode ? time - epoch.current.started : paused ? 6 : 0;
+  const epochs = useRef<Partial<Record<SceneMode, number>>>({});
+  const sceneTime = (sceneMode: SceneMode) => epochs.current[sceneMode] === undefined ? paused ? 6 : 0 : time - epochs.current[sceneMode]!;
   useLayoutEffect(() => {
-    if (epoch.current.mode !== selectedMode) epoch.current = { mode: selectedMode, started: time - (paused ? 6 : 0) };
-  }, [selectedMode, time, paused]);
+    WORKFLOW_SCENES.forEach(({ mode: sceneMode }, index) => {
+      const present = sequencePosition === undefined ? mode === sceneMode : Math.abs(index - sequencePosition) < 1;
+      if (present) epochs.current[sceneMode] ??= time - (paused ? 6 : 0);
+      else delete epochs.current[sceneMode];
+    });
+  }, [sequencePosition, mode, time, paused]);
+  const rawAssembly = reduced ? 1 : clamp(Number.isFinite(assemblyProgress) ? assemblyProgress : 0);
+  const assembly = rawAssembly < .001 ? 0 : rawAssembly > .999 ? 1 : rawAssembly;
   const progress = transition ? clamp((time - transition.started) / SWAP_DURATION) : 1;
   const heroTime = (time * 1.25) % 9.6;
   const phase = mode === 'hero'
     ? still ? 'layers' : ['globe', 'wireframes', 'orbit', 'gather', 'layers', 'unwind'][heroTime < .85 ? 0 : heroTime < 2.7 ? 1 : heroTime < 4.25 ? 2 : heroTime < 5.45 ? 3 : heroTime < 8.1 ? 4 : 5]
-    : mode === 'department' ? (progress < .28 && !still ? 'outgoing' : progress < .58 && !still ? 'platform' : progress < 1 && !still ? 'incoming' : 'assembled') : 'connected';
+    : mode === 'department' ? (progress < .28 && !still ? 'outgoing' : progress < .58 && !still ? 'platform' : progress < 1 && !still ? 'incoming' : 'assembled')
+      : mode === 'overview' ? assembly === 1 ? 'aligned' : assembly === 0 ? 'dispersed' : 'gathering' : 'connected';
   return <div ref={host} className={`nvop-scene nvop-scene--${selectedMode}`} aria-hidden="true" style={{ width: '100%', height: '100%', position: 'relative', pointerEvents: 'none' }}>
-    <svg className="nvop-scene-svg" data-scene-mode={selectedMode} data-scene-position={sequencePosition} data-motion-phase={sequencePosition === undefined ? phase : still || sceneTime >= 3.2 ? 'assembled' : sceneTime < .8 ? 'wireframe' : 'transforming'} viewBox="0 0 600 460" width="100%" height="100%" aria-hidden="true" focusable="false" style={{ display: 'block', overflow: 'hidden' }}>
-      <defs><linearGradient id={`${id}-face`} x1="0" y1="0" x2="1" y2="1"><stop stopColor="#ffffff" stopOpacity=".12" /><stop offset="1" stopColor="#ffffff" stopOpacity="0" /></linearGradient></defs>
+    <svg className="nvop-scene-svg" data-scene-mode={selectedMode} data-scene-position={sequencePosition} data-motion-phase={sequencePosition === undefined ? phase : still || sceneTime(selectedMode) >= (selectedMode === 'insights' ? 4.4 : 3.2) ? 'assembled' : sceneTime(selectedMode) < .8 ? 'wireframe' : 'transforming'} viewBox="0 0 600 460" width="100%" height="100%" aria-hidden="true" focusable="false" style={{ display: 'block', overflow: 'hidden' }}>
+      <defs>
+        <linearGradient id={`${id}-face`} x1="0" y1="0" x2="1" y2="1"><stop stopColor="#ffffff" stopOpacity=".12" /><stop offset="1" stopColor="#ffffff" stopOpacity="0" /></linearGradient>
+        <linearGradient id={`${id}-trail`} x1="0" y1="0" x2="0" y2="1"><stop stopColor="#221dff" /><stop offset="1" stopColor="#153392" stopOpacity=".65" /></linearGradient>
+        <clipPath id={`${id}-lane`}><rect width="600" height="460" /></clipPath>
+      </defs>
       {sequencePosition !== undefined ? WORKFLOW_SCENES.map(({ mode: sceneMode, Scene }, index) => {
-        const weight = Math.max(0, 1 - Math.abs(sequencePosition - index));
-        return weight > 0 ? <g key={sceneMode} className="nvop-sequence-geometry" data-sequence-mode={sceneMode} opacity={weight} transform={`translate(0 ${(index - sequencePosition) * 18})`}><Scene id={id} time={sceneMode === selectedMode ? sceneTime : 6} still={still} /></g> : null;
+        if (Math.abs(sequencePosition - index) >= 1) return null;
+        return <g key={sceneMode} data-sequence-mode={sceneMode} transform={`translate(0 ${(index - sequencePosition) * 460})`}><g clipPath={`url(#${id}-lane)`}><Scene id={id} time={sceneTime(sceneMode)} still={still} /></g></g>;
       }) : <>
-        {mode === 'overview' && <Overview id={id} time={time} still={still} />}
+        {mode === 'overview' && <Overview id={id} progress={assembly} />}
         {mode === 'upgrade' && <Upgrade id={id} time={time} still={still} />}
         {mode === 'hero' && <Hero id={id} time={time} still={still} />}
-        {mode === 'workspace' && <Workspace id={id} time={sceneTime} still={still} />}
-        {mode === 'knowledge' && <Knowledge id={id} time={sceneTime} still={still} />}
-        {mode === 'insights' && <Insights id={id} time={sceneTime} still={still} />}
-        {mode === 'automation' && <Automation id={id} time={sceneTime} still={still} />}
+        {mode === 'workspace' && <Workspace id={id} time={sceneTime(mode)} still={still} />}
+        {mode === 'knowledge' && <Knowledge id={id} time={sceneTime(mode)} still={still} />}
+        {mode === 'insights' && <Insights id={id} time={sceneTime(mode)} still={still} />}
+        {mode === 'automation' && <Automation id={id} time={sceneTime(mode)} still={still} />}
         {mode === 'department' && <Department id={id} time={time} current={{ variant, labels }} outgoing={transition?.outgoing ?? null} progress={progress} still={still} />}
       </>}
     </svg>

@@ -363,9 +363,116 @@ test('reference cube transforms on entry and pause freezes it while navigation r
   await page.getByRole('button', { name: 'Play animations', exact: true }).click()
   await page.locator('.nvop-workflow-rail a[href="#workflow-2"]').click()
   await expect(scene).toHaveAttribute('data-scene-mode', 'insights')
-  const column = scene.locator('[data-insight-column] > [data-reference-cube]')
-  const initialColumn = await column.boundingBox()
   await expect(scene).toHaveAttribute('data-motion-phase', 'assembled')
-  expect((await column.boundingBox())!.height).toBeGreaterThan(initialColumn!.height * 1.5)
   await expect(scene.locator('[data-wire-columns]')).toBeVisible()
+  await expect(scene.locator('[data-insight-trail]')).toHaveAttribute('opacity', '1')
+})
+
+
+test('scrolling keeps adjacent drawings in separate clipped lanes in both directions', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 1000 })
+  await page.goto(origin)
+  await page.getByRole('button', { name: 'Pause animations', exact: true }).click()
+  const story = page.locator('#workflows')
+  const svg = page.locator('.nvop-workflow-visual .nvop-scene-svg')
+  for (const position of [.2, .5, .8, 1.2, 1.5, 1.8, 2.2, 2.5, 2.8, 2.5, 1.5, .5]) {
+    await story.evaluate((element, value) => {
+      const header = document.querySelector('.nvop-header')!.getBoundingClientRect().height
+      const height = element.querySelector('.nvop-operations-pin')!.getBoundingClientRect().height
+      window.scrollTo(0, element.getBoundingClientRect().top + scrollY - header + (element.clientHeight - height) * value / 3)
+    }, position)
+    await expect.poll(async () => Number(await story.getAttribute('data-story-position'))).toBeCloseTo(position, 1)
+    await expect(svg.locator('[data-sequence-mode]')).toHaveCount(2)
+    const lanes = await svg.locator('[data-sequence-mode]').evaluateAll(elements => elements.map(element => {
+      const group = element as SVGGraphicsElement
+      const matrix = group.getScreenCTM()!
+      const top = new DOMPoint(0, 0).matrixTransform(matrix).y
+      const bottom = new DOMPoint(0, 460).matrixTransform(matrix).y
+      const child = group.firstElementChild!
+      return { top, bottom, clip: getComputedStyle(child).clipPath, opacity: getComputedStyle(group).opacity }
+    }).sort((a, b) => a.top - b.top))
+    expect(lanes[0].bottom).toBeLessThanOrEqual(lanes[1].top + 1)
+    for (const lane of lanes) {
+      expect(lane.clip).toMatch(/url\(/)
+      expect(lane.opacity).toBe('1')
+    }
+  }
+})
+
+test('streamline cubes converge from different directions with reversible scroll and frozen pause', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 1000 })
+  await page.goto(origin)
+  const opening = page.locator('.nvop-operations-intro')
+  const svg = opening.locator('.nvop-scene-svg')
+  const cubes = svg.locator('[data-overview-cube] > g:first-child')
+  const scroll = async (progress: number) => opening.evaluate((element, value) => {
+    window.scrollTo(0, element.getBoundingClientRect().top + scrollY - innerHeight * (.25 - .4 * value))
+  }, progress)
+  const positions = () => cubes.evaluateAll(elements => elements.map(element => element.getBoundingClientRect().toJSON()))
+  await scroll(0)
+  await expect(svg).toBeVisible()
+  await expect(svg).toHaveAttribute('data-motion-phase', 'dispersed')
+  const dispersed = await positions()
+  expect(dispersed[0].x - dispersed[1].x).toBeGreaterThan(200)
+  expect(dispersed[0].y).toBeLessThan(dispersed[1].y)
+  expect(dispersed[1].y).toBeLessThan(dispersed[2].y)
+  await scroll(.45)
+  await expect(svg).toHaveAttribute('data-motion-phase', 'gathering')
+  await page.getByRole('button', { name: 'Pause animations', exact: true }).click()
+  const midway = await svg.innerHTML()
+  await scroll(.8)
+  await page.waitForTimeout(150)
+  expect(await svg.innerHTML()).toBe(midway)
+  await page.getByRole('button', { name: 'Play animations', exact: true }).click()
+  await scroll(1)
+  await expect(svg).toHaveAttribute('data-motion-phase', 'aligned')
+  const aligned = await positions()
+  expect(Math.max(...aligned.map(cube => cube.x)) - Math.min(...aligned.map(cube => cube.x))).toBeLessThan(1)
+  expect(aligned[0].bottom).toBeLessThan(aligned[1].top)
+  expect(aligned[1].bottom).toBeLessThan(aligned[2].top)
+  await scroll(.2)
+  await expect(svg).toHaveAttribute('data-motion-phase', 'gathering')
+  expect((await positions())[0].x - (await positions())[1].x).toBeGreaterThan(150)
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  await expect(svg).toHaveAttribute('data-motion-phase', 'aligned')
+})
+
+test('INS travels over stepped wires without restarting at the selected-copy boundary', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 1000 })
+  await page.goto(`${origin}/#workflow-1`)
+  const story = page.locator('#workflows')
+  const scroll = async (position: number) => story.evaluate((element, value) => {
+    const header = document.querySelector('.nvop-header')!.getBoundingClientRect().height
+    const height = element.querySelector('.nvop-operations-pin')!.getBoundingClientRect().height
+    window.scrollTo(0, element.getBoundingClientRect().top + scrollY - header + (element.clientHeight - height) * value / 3)
+  }, position)
+  await scroll(1.4)
+  const scene = page.locator('.nvop-workflow-visual .nvop-scene-svg')
+  const insights = scene.locator('[data-reference-view="extrusion"]')
+  const cube = insights.locator('[data-insight-column] > [data-reference-cube]')
+  await expect(insights).toHaveAttribute('data-insight-phase', 'filling')
+  const initial = await cube.evaluate(element => {
+    const { x, y, width, height } = (element as SVGGraphicsElement).getBBox()
+    return { x, y, width, height }
+  })
+  await scroll(1.6)
+  await expect(scene).toHaveAttribute('data-scene-mode', 'insights')
+  await expect(insights).not.toHaveAttribute('data-insight-phase', 'wireframe')
+  await scroll(2)
+  await expect(insights).toHaveAttribute('data-insight-phase', 'complete')
+  await expect(insights.locator('[data-wire-columns] > [data-reference-cube]')).toHaveCount(7)
+  const final = await cube.evaluate(element => {
+    const { x, y, width, height } = (element as SVGGraphicsElement).getBBox()
+    return { x, y, width, height }
+  })
+  expect(final.x).toBeLessThan(initial.x - 50)
+  expect(final.y).toBeLessThan(initial.y - 50)
+  expect(final.width).toBeLessThan(initial.width * .7)
+  const trail = insights.locator('[data-insight-trail]')
+  await expect(trail).toHaveAttribute('opacity', '1')
+  const trailBox = await trail.boundingBox()
+  const cubeBox = await cube.boundingBox()
+  expect(trailBox!.height).toBeGreaterThan(cubeBox!.height * 2)
+  const labelBox = await insights.locator('[data-diagram-label="View ready"]').boundingBox()
+  expect(labelBox!.y + labelBox!.height).toBeLessThan(cubeBox!.y)
 })

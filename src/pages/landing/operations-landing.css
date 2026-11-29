@@ -39,7 +39,7 @@
 .nvop-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 25px; }
 .nvop-logo { width: 105px; display: inline-flex; flex-shrink: 0; }
 .nvop-logo > span { width: 100%; }
-.nvop-header { position: sticky; top: 0; z-index: 40; color: #eeede8; background: #0c0d0ef0; backdrop-filter: blur(18px); border-bottom: 1px solid #ffffff12; }
+.nvop-header { position: sticky; top: 0; z-index: 40; color: #eeede8; background: #0c0d0e; border-bottom: 1px solid #ffffff12; }
 .nvop-header-inner { height: 76px; display: flex; gap: 32px; align-items: center; }
 .nvop-header nav { display: flex; align-items: center; gap: 25px; margin-right: auto; }
 .nvop-header nav a { font-size: 13px; color: #b4b5af; transition: color .2s; }
@@ -127,7 +127,7 @@
 .nvop-product-counts span { display: block; color: var(--nvop-muted); font-size: 14px; margin-top: 12px; }
 .nvop-operations-intro { padding-block: 90px 65px; }
 .nvop-operations-intro > .nvop-wrap > h2 { text-align: center; font-size: clamp(34px, 4vw, 60px); }
-.nvop-operations-overview { height: 450px; max-width: 680px; margin: 25px auto 15px; }
+.nvop-operations-overview { height: 450px; max-width: 680px; margin: 25px auto 15px; overflow: clip; isolation: isolate; }
 .nvop-operations-intro-copy { display: grid; grid-template-columns: 1fr 1fr; gap: 70px; max-width: 1080px; margin-inline: auto; padding-block: 35px 50px; border-bottom: 1px solid #ffffff15; }
 .nvop-operations-intro-copy h3 { font-size: clamp(26px, 2.5vw, 37px); line-height: 1.2; }
 .nvop-operations-intro-copy h4 { font: 500 18px/1.4 Inter, sans-serif; letter-spacing: -.025em; }
@@ -153,7 +153,7 @@
 .nvop-workflow-tags { display: flex; flex-wrap: wrap; gap: 7px; margin-top: 24px; }
 .nvop-workflow-tags span { font: 11px/1.5 var(--nvop-mono); border: 1px solid #ffffff25; padding: 5px 8px; }
 .nvop-workflow-copy-stage > .nvop-text-link { display: inline-block; color: #c9c9bf; margin-top: 25px; }
-.nvop-workflow-visual { position: relative; width: 100%; height: clamp(380px, 34vw, 520px); }
+.nvop-workflow-visual { position: relative; width: 100%; height: clamp(380px, 34vw, 520px); overflow: clip; isolation: isolate; }
 .nvop-operations-upgrade { position: relative; isolation: isolate; display: grid; place-items: center; min-height: 440px; padding: 80px 20px 100px; overflow: hidden; }
 .nvop-upgrade-lines { position: absolute; inset: -100px -5%; pointer-events: none; z-index: -1; }
 .nvop-upgrade-copy { text-align: center; }
