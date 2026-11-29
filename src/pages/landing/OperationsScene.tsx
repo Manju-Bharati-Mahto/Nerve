@@ -1,6 +1,6 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 
-type SceneMode = 'hero' | 'workspace' | 'knowledge' | 'insights' | 'automation' | 'department';
+type SceneMode = 'hero' | 'workspace' | 'knowledge' | 'insights' | 'automation' | 'department' | 'overview' | 'upgrade';
 
 interface OperationsSceneProps {
   mode?: SceneMode;
@@ -125,19 +125,6 @@ const TEAM_NODES: readonly DiagramNode[] = [
   { title: 'SMC', detail: 'Coverage · Submissions' },
   { title: 'Content', detail: 'Knowledge · Reports' },
 ];
-const WORK_NODES: readonly DiagramNode[] = [
-  { title: 'Daily reports', detail: 'Record team activity' },
-  { title: 'Projects', detail: 'Plan and track work' },
-  { title: 'Approvals', detail: 'Review with context' },
-  { title: 'KRAs', detail: 'Track responsibilities' },
-  { title: 'Team roles', detail: 'Assigned access' },
-  { title: 'Calendar', detail: 'Coordinate the team' },
-];
-
-const KNOWLEDGE_NODES: readonly DiagramNode[] = [{ title: 'Documents', detail: 'Uploaded information' }, { title: 'Frame inventory', detail: 'Assets and allocations' }, { title: 'Branding requests', detail: 'Requests and quotations' }, { title: 'Knowledge base', detail: 'Shared team context' }];
-const INSIGHT_NODES: readonly DiagramNode[] = [{ title: 'Daily reports', detail: 'Team activity' }, { title: 'Campaigns', detail: 'Outreach activity' }, { title: 'Dashboards', detail: 'Operational overview' }, { title: 'Data exports', detail: 'Workspace records' }];
-const AI_NODES: readonly DiagramNode[] = [{ title: 'Questions', detail: 'Ask your knowledge base' }, { title: 'Knowledge base', detail: 'Your team’s documents' }, { title: 'Answers', detail: 'Knowledge-backed context' }, { title: 'Team access', detail: 'Scoped to your role' }];
-
 function NodeCard({ x, y, title, detail, active = false }: DiagramNode & { x: number; y: number; active?: boolean }) {
   return <g className="nvop-diagram-node" data-diagram-label={title} transform={`translate(${x} ${y})`}>
     <rect width="146" height="54" rx="5" fill={active ? '#192340' : '#111820'} stroke={active ? '#7185ff' : '#475466'} strokeWidth="1" />
@@ -214,75 +201,142 @@ function Hero({ time, id, still }: { time: number; id: string; still: boolean })
   </>;
 }
 
-function Workspace({ time, id, still }: { time: number; id: string; still: boolean }) {
-  return <>
-    <Hub nodes={WORK_NODES} time={time} still={still} />
-    <g fill="none" stroke="#63738e" strokeWidth=".8" opacity=".6"><path d="m215 283 85-41 85 41-85 42Z" /><path d="m215 283 85 42 85-42v12l-85 42-85-42Z" /></g>
-    <Block id={id} x={300} y={185 + (still ? 0 : Math.sin(time * .7) * 3)} width={108} depth={54} height={74} />
-    <Tag x={282} y={178} />
-    <ViewCaption title="Work management" detail="Plan work. Share context. Review the next step." />
-  </>;
+interface MotionProps { time: number; id: string; still: boolean }
+const referenceProgress = (time: number, still: boolean) => still ? 1 : ease((time - .8) / 2.4);
+
+function ReferenceCube({ id, x = 300, y = 202, width = 150, height = 88, fill = 1, label = 'NERVE' }: {
+  id: string; x?: number; y?: number; width?: number; height?: number; fill?: number; label?: string;
+}) {
+  const depth = width * .58;
+  return <g data-reference-cube="" strokeLinejoin="round">
+    <Block id={id} x={x} y={y} width={width} depth={depth} height={height} wire opacity={1 - fill} />
+    <Block id={id} x={x} y={y} width={width} depth={depth} height={height} color="#221dff" opacity={fill} />
+    {label && <g transform={`translate(${x - width * .25} ${y + width * .15}) rotate(-30) skewX(30)`} fill="#f3f4ff" opacity={.65 + fill * .35}>
+      <path d="M1-8h8L3-1h-8Zm3-4h8L6-5h-8Z" fill="none" stroke="currentColor" strokeWidth=".8" />
+      <text x="13" y="0" fontSize={Math.min(12, width * .1)} fontWeight="600" letterSpacing=".8">{label}</text>
+    </g>}
+  </g>;
 }
 
-function Knowledge({ time, id, still }: { time: number; id: string; still: boolean }) {
-  const build = still ? 1 : .65 + Math.sin(time * .6) * .25;
-  const nodes = KNOWLEDGE_NODES;
-  return <>
-    {nodes.map((node, index) => {
-      const left = index < 2;
-      const y = 120 + (index % 2) * 132;
-      return <g key={node.title}><Flow route={left ? [[166, y + 27], [188, y + 27], [188, 225], [233, 225]] : [[367, 225], [412, 225], [412, y + 27], [434, y + 27]]} time={time} offset={index / 4} /><NodeCard {...node} x={left ? 20 : 434} y={y} active={!still && Math.floor(time * .65) % 4 === index} /></g>;
-    })}
-    {[0, 1, 2].map(index => <Block key={index} id={id} x={300} y={278 - index * (32 + build * 9)} width={154 + index * 11} depth={77 + index * 5.5} height={9} wire={index === 0} opacity={.55 + index * .2} />)}
-    <Globe x={300} y={129} radius={19} opacity={.7} rotation={still ? 0 : time * 3} />
-    <ViewCaption title="Connected information" detail="Documents · Inventory · Requests" />
-  </>;
+function IsoGrid({ y = 245, opacity = .24 }: { y?: number; opacity?: number }) {
+  return <g data-reference-grid="" transform={`translate(300 ${y})`} fill="none" stroke="#59616a" strokeWidth=".65" opacity={opacity}>
+    {[-3, -2, -1, 0, 1, 2, 3].map(index => <g key={index}><path d={`M${-270 + index * 45} ${-135 - index * 22.5}l540 270`} /><path d={`M${-270 + index * 45} ${135 + index * 22.5}l540-270`} /></g>)}
+  </g>;
 }
 
-function Insights({ time, id, still }: { time: number; id: string; still: boolean }) {
-  const nodes = INSIGHT_NODES;
-  return <>
-    {nodes.map((node, index) => {
-      const left = index < 2;
-      const y = 120 + (index % 2) * 132;
-      return <g key={node.title}><Flow route={left ? [[166, y + 27], [192, y + 27], [192, 235], [222, 235]] : [[378, 235], [408, 235], [408, y + 27], [434, y + 27]]} time={time} offset={index / 4} /><NodeCard {...node} x={left ? 20 : 434} y={y} active={!still && Math.floor(time * .65) % 4 === index} /></g>;
-    })}
-    <g fill="none" stroke="#6a7b96" strokeWidth=".8"><path d="m212 300 88 44 88-44M224 283h152M224 251h152M224 219h152" opacity=".55" /></g>
-    {[0, 1, 2].map(index => {
-      const height = 45 + index * 29 + (still ? 0 : Math.sin(time * .65 + index) * 7);
-      return <Block key={index} id={id} x={247 + index * 53} y={300 - height} width={39} depth={19.5} height={height} />;
-    })}
-    <ViewCaption title="Insights and reporting" detail="Illustrative view · No live performance figures" />
-  </>;
+function Capsule({ x, y, text, light = false, opacity = 1, icon = true }: { x: number; y: number; text: string; light?: boolean; opacity?: number; icon?: boolean }) {
+  const width = text.length * 6.7 + (icon ? 34 : 22);
+  return <g data-diagram-label={text} transform={`translate(${x - width / 2} ${y - 13})`} opacity={opacity}>
+    <rect width={width} height="26" rx="13" fill={light ? '#efefeb' : '#15171b'} stroke={light ? '#efefeb' : '#6a707d'} strokeWidth=".75" />
+    {icon && <g transform="translate(14 13)" fill={light ? 'none' : '#221dff'} stroke={light ? '#50555f' : '#c9d1ff'} strokeWidth=".65"><circle r="6" /><ellipse rx="2.5" ry="6" /><path d="M-6 0H6" /></g>}
+    <text x={icon ? 26 : 11} y="17" fill={light ? '#24262c' : '#e8e9ef'} fontSize="11.5">{text}</text>
+  </g>;
 }
 
-function Automation({ time, id, still }: { time: number; id: string; still: boolean }) {
-  const nodes = AI_NODES;
-  return <>
-    {nodes.map((node, index) => {
-      const left = index < 2;
-      const y = 120 + (index % 2) * 132;
-      return <g key={node.title}><Flow route={left ? [[166, y + 27], [190, y + 27], [190, 224], [238, 224]] : [[362, 224], [410, 224], [410, y + 27], [434, y + 27]]} time={time} offset={index / 4} /><NodeCard {...node} x={left ? 20 : 434} y={y} active={!still && Math.floor(time * .65) % 4 === index} /></g>;
-    })}
-    {[0, 1, 2].map(index => <Block key={index} id={id} x={300} y={290 - index * 19} width={166 - index * 35} depth={83 - index * 17.5} height={10} opacity={.65 + index * .15} />)}
-    <Block id={id} x={300} y={193 + (still ? 0 : Math.sin(time * .7) * 3)} width={78} depth={39} height={54} />
-    <Tag x={282} y={186} text="ASK AI" />
-    <ViewCaption title="Ask Nerve AI" detail="Questions + Knowledge base → Answers" />
-  </>;
-}
-
-function SceneAnnotations({ mode, time, still }: { mode: 'workspace' | 'knowledge' | 'insights' | 'automation'; time: number; still: boolean }) {
-  const views = {
-    workspace: { nodes: WORK_NODES, title: 'Work management', detail: 'Plan work. Share context. Review the next step.' },
-    knowledge: { nodes: KNOWLEDGE_NODES, title: 'Connected information', detail: 'Documents · Inventory · Requests' },
-    insights: { nodes: INSIGHT_NODES, title: 'Insights and reporting', detail: 'Illustrative view · No live performance figures' },
-    automation: { nodes: AI_NODES, title: 'Ask Nerve AI', detail: 'Questions + Knowledge base → Answers' },
+function Workspace({ time, id, still }: MotionProps) {
+  const progress = referenceProgress(time, still);
+  const shrink = ease((progress - .2) / .65);
+  const orbit = ease((progress - .35) / .65);
+  const labels = ['Daily reports', 'Projects', 'Approvals', 'KRAs', 'Team roles', 'Calendar'];
+  const rotate = (x: number, y: number, degrees: number): Point => {
+    const angle = degrees * Math.PI / 180;
+    return [300 + x * Math.cos(angle) - y * Math.sin(angle), 230 + x * Math.sin(angle) + y * Math.cos(angle)];
   };
-  const view = views[mode];
-  const rows = view.nodes.length / 2;
-  return <g className="nvop-diagram-annotations">
-    {view.nodes.map((node, index) => <NodeCard key={node.title} {...node} x={index < rows ? 20 : 434} y={rows === 3 ? 92 + index % rows * 88 : 120 + index % rows * 132} active={!still && Math.floor(time * .7) % view.nodes.length === index} />)}
-    <ViewCaption title={view.title} detail={view.detail} />
+  return <g data-reference-view="orbit">
+    <g opacity={.15 * (1 - shrink)}><IsoGrid /></g>
+    <g fill="none" stroke="#a0a3ad" strokeWidth=".85" opacity={orbit}>
+      {[-60, 0, 60].map(angle => <ellipse key={angle} data-orbit-path="" cx="300" cy="230" rx="190" ry="64" transform={`rotate(${angle} 300 230)`} />)}
+      <ReferenceCube id={id} x={300} y={181} width={176} height={101} fill={0} label="" />
+    </g>
+    <ReferenceCube id={id} y={mix(200, 214, shrink)} width={mix(150, 62, shrink)} height={mix(88, 36, shrink)} fill={ease(progress * 4)} label="WRK" />
+    <g opacity={orbit}>
+      {labels.map((label, index) => {
+        const angle = [-60, 0, 60][index % 3];
+        const phase = (index < 3 ? -.55 : Math.PI - .55) + (still ? 0 : time * .09);
+        const [x, y] = rotate(Math.cos(phase) * 190, Math.sin(phase) * 64, angle);
+        return <g key={label}><circle cx={x} cy={y} r="8" fill="#0c0d0e" stroke="#c0c3cb" strokeWidth=".7" /><Capsule x={x} y={y} text={label} light={index === 0 || index === 3} /></g>;
+      })}
+    </g>
+  </g>;
+}
+
+function Knowledge({ time, id, still }: MotionProps) {
+  const progress = referenceProgress(time, still);
+  const flatten = ease((progress - .25) / .75);
+  return <g data-reference-view="planes">
+    <IsoGrid opacity={.32} />
+    <g data-data-planes="" fill="none" stroke="#9a9fa8" strokeWidth=".7" opacity={flatten * .7}>
+      {[0, 1, 2].map(index => <g key={index} transform={`translate(300 ${230 + (index - 1) * 28 * flatten})`}>
+        <path d={`M0 ${-86 + index * 9} ${172 - index * 18} 0 0 ${86 - index * 9} ${-172 + index * 18} 0Z`} />
+        <path d={`M${-86 + index * 9} ${-43 + index * 4.5}l${172 - index * 18} ${86 - index * 9}m${-172 + index * 18} 0 ${172 - index * 18} ${-86 + index * 9}`} strokeOpacity=".3" />
+      </g>)}
+    </g>
+    <ReferenceCube id={id} y={mix(201, 220, flatten)} width={mix(150, 91, flatten)} height={mix(88, 8, flatten)} fill={ease(progress * 4)} label="KNW" />
+    <g data-illustrative-fields="" opacity={flatten} transform="translate(46 320)" fontSize="10" fontFamily="monospace" fill="#7c8593">
+      <text fill="#a89aff">KNOWLEDGE / RECORDS</text>
+      {['Document title', 'Frame allocation', 'Request status', 'Shared context'].map((line, index) => <text key={line} y={20 + index * 16}>{line}</text>)}
+    </g>
+    <g opacity={flatten}>{[[212, 206], [404, 240], [340, 286], [156, 263]].map(([x, y], index) => <rect key={index} x={x} y={y + (still ? 0 : Math.sin(time + index) * 3)} width="5" height="3" fill={index % 2 ? '#9d8aff' : '#b2b9e8'} transform={`rotate(30 ${x} ${y})`} />)}</g>
+    <Capsule x={420} y={106} text="Shared knowledge" opacity={flatten} />
+  </g>;
+}
+
+function Insights({ time, id, still }: MotionProps) {
+  const progress = referenceProgress(time, still);
+  const rise = ease((progress - .25) / .75);
+  return <g data-reference-view="extrusion">
+    <IsoGrid y={300} opacity={.16} />
+    <g data-wire-columns="" opacity={.55 * rise}>
+      {[[225, 178, 142], [350, 244, 76], [422, 281, 39]].map(([x, y, height], index) => <ReferenceCube key={index} id={id} x={x} y={y} width={88} height={height} fill={0} label="" />)}
+    </g>
+    <g data-insight-column="">
+      <ReferenceCube id={id} x={mix(300, 266, rise)} y={mix(202, 118, rise)} width={mix(150, 91, rise)} height={mix(88, 228, rise)} fill={ease(progress * 4)} label="INS" />
+      <path d={`M${mix(225, 220.5, rise)} ${mix(202, 346, rise)}v35m${mix(300, 266, rise)} ${mix(333.5, 372.4, rise)}v28`} fill="none" stroke="#a6adbc" strokeWidth=".6" opacity={rise * .6} />
+    </g>
+    <Capsule x={402} y={124} text="View ready" light opacity={rise} />
+    <g fontSize="11" fill="#a4a8b2" opacity={rise}><text x="350" y="362">Dashboards</text><text x="350" y="383">Analytics · Exports</text></g>
+  </g>;
+}
+
+function Automation({ time, id, still }: MotionProps) {
+  const progress = referenceProgress(time, still);
+  const build = ease((progress - .2) / .8);
+  return <g data-reference-view="stack">
+    <IsoGrid y={265} opacity={.28} />
+    <g data-knowledge-foundation="" opacity={build}>
+      {[0, 1, 2].map(index => <g key={index}>
+        <Block id={id} x={300} y={309 - index * 21 * build} width={246} depth={143} height={19} wire opacity={.5} />
+        <text x="183" y={320 - index * 21 * build} fill="#b5b8c1" fontSize="10" transform={`rotate(30 183 ${320 - index * 21 * build})`}>{['Knowledge', 'Workspace', 'Insights'][index]}</text>
+      </g>)}
+      <Block id={id} x={300} y={257 - build * 12} width={123} depth={71} height={32} color="#221dff" />
+      <Block id={id} x={300} y={233 - build * 12} width={86} depth={50} height={8} color="#221dff" />
+    </g>
+    <ReferenceCube id={id} x={300} y={mix(202, 172, build)} width={mix(150, 66, build)} height={mix(88, 43, build)} fill={ease(progress * 4)} label="" />
+    <g transform={`translate(281 ${mix(219, 192, build)})`} opacity={build} fill="#f0f2ff"><path d="m0 0 6 3v8l-6-3Zm10 5 6 3v8l-6-3Z" /></g>
+    <text x="277" y="275" fill="#eef0ff" fontSize="10" transform="rotate(30 277 275)" opacity={build}>ASK AI</text>
+    <Capsule x={429} y={143} text="Knowledge-backed answers" opacity={build} />
+  </g>;
+}
+
+function Overview({ time, id, still }: MotionProps) {
+  const reveal = still ? 1 : ease(time / 1.8);
+  return <g data-reference-view="overview">
+    <path d="M300 0V95M300 378v82" fill="none" stroke="#828b98" strokeWidth=".7" opacity={reveal} />
+    <Block id={id} x={300} y={36} width={20} depth={12} height={13} wire opacity={reveal} />
+    {['Team workflows', 'Shared knowledge', 'Role-based access'].map((label, index) => <g key={label} opacity={still ? 1 : ease((time - index * .2) / .8)} transform={`translate(0 ${(1 - reveal) * (index + 1) * 12})`}>
+      <Block id={id} x={300 + (index === 1 ? -7 : 0)} y={122 + index * 95} width={88} depth={51} height={60} wire />
+      <g transform={`translate(350 ${147 + index * 95})`} fill="#f1f1ed"><rect y="-11" width="21" height="14" /><rect y="5" width={label.length * 6.2 + 8} height="17" /><text x="3" y="0" fontSize="10" fill="#17181a">0{index + 1}</text><text x="3" y="17" fontSize="10.5" fill="#17181a">{label}</text></g>
+    </g>)}
+  </g>;
+}
+
+function Upgrade({ time, id, still }: MotionProps) {
+  const reveal = still ? 1 : ease(time / 1.8);
+  return <g data-reference-view="upgrade" fill="none" stroke="#979eab" strokeWidth=".85" opacity={reveal}>
+    <path data-upgrade-connector="" d="M-80 230 0 277Q18 287 36 277l34-20v-57M680 290 600 336q-18 11-36 0l-34-20v-37" pathLength="1" strokeDasharray="1" strokeDashoffset={1 - reveal} />
+    <g transform="translate(70 190)"><circle r="9" /><circle r="3" />{[0, 60, 120].map(angle => <path key={angle} d="M-12 0H-7M7 0H12" transform={`rotate(${angle})`} />)}</g>
+    <Block id={id} x={530} y={259} width={22} depth={13} height={15} wire />
+    {!still && <circle cx={-30 + Math.sin(time * .45) * 36} cy={259 + Math.sin(time * .45) * 21} r="2" fill="#b5aaff" stroke="none" />}
   </g>;
 }
 
@@ -355,26 +409,32 @@ export default function OperationsScene({ mode = 'hero', paused = false, reduced
   const still = reduced || typeof requestAnimationFrame !== 'function';
   const sequencePosition = sequenceProgress === undefined ? undefined : Math.max(0, Math.min(WORKFLOW_SCENES.length - 1, Number.isFinite(sequenceProgress) ? sequenceProgress : 0));
   const selectedMode = sequencePosition === undefined ? mode : WORKFLOW_SCENES[Math.round(sequencePosition)].mode;
+  const epoch = useRef({ mode: selectedMode, started: paused ? -6 : 0 });
+  const sceneTime = epoch.current.mode === selectedMode ? time - epoch.current.started : paused ? 6 : 0;
+  useLayoutEffect(() => {
+    if (epoch.current.mode !== selectedMode) epoch.current = { mode: selectedMode, started: time - (paused ? 6 : 0) };
+  }, [selectedMode, time, paused]);
   const progress = transition ? clamp((time - transition.started) / SWAP_DURATION) : 1;
   const heroTime = (time * 1.25) % 9.6;
   const phase = mode === 'hero'
     ? still ? 'layers' : ['globe', 'wireframes', 'orbit', 'gather', 'layers', 'unwind'][heroTime < .85 ? 0 : heroTime < 2.7 ? 1 : heroTime < 4.25 ? 2 : heroTime < 5.45 ? 3 : heroTime < 8.1 ? 4 : 5]
     : mode === 'department' ? (progress < .28 && !still ? 'outgoing' : progress < .58 && !still ? 'platform' : progress < 1 && !still ? 'incoming' : 'assembled') : 'connected';
   return <div ref={host} className={`nvop-scene nvop-scene--${selectedMode}`} aria-hidden="true" style={{ width: '100%', height: '100%', position: 'relative', pointerEvents: 'none' }}>
-    <svg className="nvop-scene-svg" data-scene-mode={selectedMode} data-scene-position={sequencePosition} data-motion-phase={sequencePosition === undefined ? phase : 'connected'} viewBox="0 0 600 460" width="100%" height="100%" aria-hidden="true" focusable="false" style={{ display: 'block', overflow: 'hidden' }}>
+    <svg className="nvop-scene-svg" data-scene-mode={selectedMode} data-scene-position={sequencePosition} data-motion-phase={sequencePosition === undefined ? phase : still || sceneTime >= 3.2 ? 'assembled' : sceneTime < .8 ? 'wireframe' : 'transforming'} viewBox="0 0 600 460" width="100%" height="100%" aria-hidden="true" focusable="false" style={{ display: 'block', overflow: 'hidden' }}>
       <defs><linearGradient id={`${id}-face`} x1="0" y1="0" x2="1" y2="1"><stop stopColor="#ffffff" stopOpacity=".12" /><stop offset="1" stopColor="#ffffff" stopOpacity="0" /></linearGradient></defs>
       {sequencePosition !== undefined ? WORKFLOW_SCENES.map(({ mode: sceneMode, Scene }, index) => {
         const weight = Math.max(0, 1 - Math.abs(sequencePosition - index));
-        return weight > 0 ? <g key={sceneMode} className="nvop-sequence-geometry" data-sequence-mode={sceneMode} opacity={weight} transform={`translate(0 ${(index - sequencePosition) * 18})`}><Scene id={id} time={time} still={still} /></g> : null;
+        return weight > 0 ? <g key={sceneMode} className="nvop-sequence-geometry" data-sequence-mode={sceneMode} opacity={weight} transform={`translate(0 ${(index - sequencePosition) * 18})`}><Scene id={id} time={sceneMode === selectedMode ? sceneTime : 6} still={still} /></g> : null;
       }) : <>
+        {mode === 'overview' && <Overview id={id} time={time} still={still} />}
+        {mode === 'upgrade' && <Upgrade id={id} time={time} still={still} />}
         {mode === 'hero' && <Hero id={id} time={time} still={still} />}
-        {mode === 'workspace' && <Workspace id={id} time={time} still={still} />}
-        {mode === 'knowledge' && <Knowledge id={id} time={time} still={still} />}
-        {mode === 'insights' && <Insights id={id} time={time} still={still} />}
-        {mode === 'automation' && <Automation id={id} time={time} still={still} />}
+        {mode === 'workspace' && <Workspace id={id} time={sceneTime} still={still} />}
+        {mode === 'knowledge' && <Knowledge id={id} time={sceneTime} still={still} />}
+        {mode === 'insights' && <Insights id={id} time={sceneTime} still={still} />}
+        {mode === 'automation' && <Automation id={id} time={sceneTime} still={still} />}
         {mode === 'department' && <Department id={id} time={time} current={{ variant, labels }} outgoing={transition?.outgoing ?? null} progress={progress} still={still} />}
       </>}
-      {sequencePosition !== undefined && <SceneAnnotations mode={WORKFLOW_SCENES[Math.round(sequencePosition)].mode} time={time} still={still} />}
     </svg>
   </div>;
 }

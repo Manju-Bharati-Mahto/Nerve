@@ -125,7 +125,13 @@
 .nvop-product-counts > div:last-child { border-right: 0; }
 .nvop-product-counts strong { display: block; font: 500 50px/1.2 'Space Grotesk', sans-serif; letter-spacing: -.06em; }
 .nvop-product-counts span { display: block; color: var(--nvop-muted); font-size: 14px; margin-top: 12px; }
-/* The walkthrough shares one frame so copy and animation never separate. */
+.nvop-operations-intro { padding-block: 90px 65px; }
+.nvop-operations-intro > .nvop-wrap > h2 { text-align: center; font-size: clamp(34px, 4vw, 60px); }
+.nvop-operations-overview { height: 450px; max-width: 680px; margin: 25px auto 15px; }
+.nvop-operations-intro-copy { display: grid; grid-template-columns: 1fr 1fr; gap: 70px; max-width: 1080px; margin-inline: auto; padding-block: 35px 50px; border-bottom: 1px solid #ffffff15; }
+.nvop-operations-intro-copy h3 { font-size: clamp(26px, 2.5vw, 37px); line-height: 1.2; }
+.nvop-operations-intro-copy h4 { font: 500 18px/1.4 Inter, sans-serif; letter-spacing: -.025em; }
+.nvop-operations-intro-copy p { color: var(--nvop-muted); margin-top: 16px; }
 .nvop-workflows { position: relative; padding: 80px 0; --nvop-operations-header-height: 76px; }
 .nvop-workflows.is-scroll-story { height: 380svh; padding: 0; }
 .nvop-operations-pin { padding-block: 40px; }
@@ -148,6 +154,12 @@
 .nvop-workflow-tags span { font: 11px/1.5 var(--nvop-mono); border: 1px solid #ffffff25; padding: 5px 8px; }
 .nvop-workflow-copy-stage > .nvop-text-link { display: inline-block; color: #c9c9bf; margin-top: 25px; }
 .nvop-workflow-visual { position: relative; width: 100%; height: clamp(380px, 34vw, 520px); }
+.nvop-operations-upgrade { position: relative; isolation: isolate; display: grid; place-items: center; min-height: 440px; padding: 80px 20px 100px; overflow: hidden; }
+.nvop-upgrade-lines { position: absolute; inset: -100px -5%; pointer-events: none; z-index: -1; }
+.nvop-upgrade-copy { text-align: center; }
+.nvop-upgrade-copy h2 { font-size: clamp(32px, 3.7vw, 56px); }
+.nvop-upgrade-copy p { color: var(--nvop-muted); margin-top: 22px; }
+.nvop-upgrade-copy .nvop-button { margin-top: 28px; }
 .nvop-modules { padding-block: 110px 70px; }
 .nvop-section-split { display: flex; justify-content: space-between; align-items: end; gap: 40px; margin-bottom: 60px; }
 .nvop-section-split p { max-width: 390px; color: var(--nvop-muted); }
@@ -395,8 +407,13 @@
 .nvop-diagram-meta { color: #98a8c0; font-size: 12px; font-weight: 400; }
 .nvop-diagram-footer { border-top: 1px solid #8398bf25; font: 11px/1.5 var(--nvop-mono); color: #8e9fb8; }
 .nvop-diagram-frame > .nvop-scene-slot { flex: 1; min-height: 0; height: auto; }
-.nvop-sequence-geometry .nvop-diagram-node, .nvop-sequence-geometry .nvop-diagram-caption { display: none; }
 @media (max-width: 760px) {
+  .nvop-operations-intro { padding-block: 65px 30px; }
+  .nvop-operations-overview { height: 340px; margin-top: 10px; }
+  .nvop-operations-intro-copy { grid-template-columns: 1fr; gap: 22px; padding-block: 15px 35px; }
+  .nvop-operations-upgrade { min-height: 360px; padding-block: 65px; }
+  .nvop-upgrade-lines { inset: -40px -130%; }
+  .nvop-upgrade-lines .nvop-scene { transform: scale(.6); }
   .nvop-diagram-heading, .nvop-diagram-footer { padding: 11px 12px; }
   .nvop-diagram-heading { font-size: 13px; }
   .nvop-diagram-meta { font-size: 11px; }

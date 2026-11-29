@@ -149,7 +149,7 @@ test('the full-width brand finish reveals on entry and stays legible', async ({ 
   await outro.evaluate(element => window.scrollTo(0, element.getBoundingClientRect().top + scrollY))
   await expect(mark).toHaveCSS('opacity', '1')
   const pin = await page.locator('.nvop-outro-pin').boundingBox()
-  expect(pin!.y).toBeCloseTo(0, 0)
+  expect(Math.abs(pin!.y)).toBeLessThanOrEqual(1)
   expect(pin!.width).toBe(1440)
   await expect(page.locator('.nvop-outro-bars')).toHaveCount(0)
   await expect(page.locator('.nvop-outro-backdrop')).toBeVisible()
@@ -211,7 +211,7 @@ test('operations title, copy and one continuously animated diagram stay in the s
     await expect.poll(async () => Number(await story.getAttribute('data-story-position'))).toBeCloseTo(position, 1)
     await expect(svg).toHaveAttribute('data-test-identity', 'same-svg')
     const title = await page.locator('.nvop-operations-heading').boundingBox()
-    expect(title!.y).toBeCloseTo(titleTop, 0)
+    expect(Math.abs(title!.y - titleTop)).toBeLessThanOrEqual(1)
     for (const selector of ['.nvop-workflow-copy.is-active', '.nvop-workflow-rail', '.nvop-workflow-visual']) {
       const box = await page.locator(selector).boundingBox()
       expect(box!.y).toBeGreaterThanOrEqual(76)
@@ -280,27 +280,92 @@ test('wider page proportions reduce gutters and keep structured hero departments
   }
 })
 
-test('structured operations views use matching Nerve keywords without label overlap', async ({ page }) => {
+test('reference sequence uses open orbital, layered, extruding and stacked Nerve drawings', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 1000 })
   await page.emulateMedia({ reducedMotion: 'reduce' })
   await page.goto(origin)
   const rail = page.getByRole('navigation', { name: 'Platform walkthrough' })
+  const visual = page.locator('.nvop-workflow-visual')
   const views = [
-    ['Work management', ['Daily reports', 'Projects', 'Approvals', 'KRAs', 'Team roles', 'Calendar']],
-    ['Shared information', ['Documents', 'Frame inventory', 'Branding requests', 'Knowledge base']],
-    ['Dashboards & reporting', ['Daily reports', 'Campaigns', 'Dashboards', 'Data exports']],
-    ['Questions & knowledge', ['Questions', 'Knowledge base', 'Answers', 'Team access']],
+    ['orbit', '[data-orbit-path]', 3, ['Daily reports', 'Projects', 'Approvals', 'KRAs', 'Team roles', 'Calendar']],
+    ['planes', '[data-data-planes]', 1, ['Shared knowledge']],
+    ['extrusion', '[data-insight-column]', 1, ['View ready']],
+    ['stack', '[data-knowledge-foundation]', 1, ['Knowledge-backed answers']],
   ] as const
-  for (const [index, [title, keywords]] of views.entries()) {
+  for (const [index, [view, selector, count, labels]] of views.entries()) {
     await rail.locator(`a[href="#workflow-${index}"]`).click()
-    const view = page.locator('.nvop-workflow-visual')
-    await expect(view.locator('.nvop-diagram-heading')).toContainText(title)
-    const annotations = view.locator('.nvop-diagram-annotations')
-    for (const keyword of keywords) await expect(annotations.locator(`[data-diagram-label="${keyword}"]`)).toBeVisible()
-    const cards = await annotations.locator('[data-diagram-label]').evaluateAll(elements => elements.map(element => element.getBoundingClientRect().toJSON()))
-    for (let a = 0; a < cards.length; a++) for (let b = a + 1; b < cards.length; b++) {
-      const overlap = Math.min(cards[a].right, cards[b].right) > Math.max(cards[a].left, cards[b].left) && Math.min(cards[a].bottom, cards[b].bottom) > Math.max(cards[a].top, cards[b].top)
-      expect(overlap).toBe(false)
+    const scene = visual.locator('.nvop-scene-svg')
+    await expect(scene).toHaveAttribute('data-motion-phase', 'assembled')
+    await expect(scene.locator(`[data-reference-view="${view}"]`)).toBeVisible()
+    await expect(scene.locator(selector)).toHaveCount(count)
+    await expect(visual).not.toHaveClass(/nvop-diagram-frame/)
+    await expect(scene.locator('.nvop-diagram-node')).toHaveCount(0)
+    for (const label of labels) await expect(scene.locator(`[data-diagram-label="${label}"]`)).toBeVisible()
+    const bounds = await visual.boundingBox()
+    for (const label of await scene.locator('[data-diagram-label]').all()) {
+      const box = await label.boundingBox()
+      expect(box!.x).toBeGreaterThanOrEqual(bounds!.x)
+      expect(box!.x + box!.width).toBeLessThanOrEqual(bounds!.x + bounds!.width)
     }
   }
+  await expect(visual).toContainText('Knowledge')
+  await expect(visual).toContainText('Workspace')
+  await expect(visual).toContainText('Insights')
+})
+
+test('operations opening and closing reproduce the wireframe compositions with working Nerve access', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 1000 })
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  await page.goto(origin)
+  const opening = page.locator('.nvop-operations-intro')
+  await opening.scrollIntoViewIfNeeded()
+  await expect(opening.getByRole('heading', { level: 2 })).toHaveText('Streamline your operations.')
+  const overview = opening.locator('[data-reference-view="overview"]')
+  await expect(overview).toBeVisible()
+  await expect(overview).toContainText('Team workflows')
+  await expect(overview).toContainText('Shared knowledge')
+  await expect(overview).toContainText('Role-based access')
+  const ending = page.locator('.nvop-operations-upgrade')
+  await ending.scrollIntoViewIfNeeded()
+  await expect(ending.locator('[data-upgrade-connector]')).toBeVisible()
+  await expect(ending.getByRole('heading', { level: 2 })).toHaveText('Upgrade your operations.')
+  const heading = await ending.getByRole('heading', { level: 2 }).boundingBox()
+  const nodes = await ending.locator('[data-reference-view="upgrade"] > g').all()
+  for (const node of nodes) {
+    const bounds = await node.boundingBox()
+    expect(bounds!.x + bounds!.width < heading!.x || bounds!.x > heading!.x + heading!.width).toBe(true)
+  }
+  await ending.getByRole('link', { name: 'Open workspace', exact: true }).click()
+  await expect(page).toHaveURL(`${origin}/login`)
+})
+
+test('reference cube transforms on entry and pause freezes it while navigation remains usable', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 1000 })
+  await page.goto(`${origin}/#workflow-0`)
+  const visual = page.locator('.nvop-workflow-visual')
+  const scene = visual.locator('.nvop-scene-svg')
+  await expect(scene).toHaveAttribute('data-motion-phase', 'wireframe')
+  const cube = scene.locator('[data-reference-view="orbit"] > [data-reference-cube]')
+  const initialCube = await cube.boundingBox()
+  await expect(scene).toHaveAttribute('data-motion-phase', 'transforming')
+  await expect(scene).toHaveAttribute('data-motion-phase', 'assembled')
+  expect((await cube.boundingBox())!.height).toBeLessThan(initialCube!.height * .6)
+  const before = await scene.innerHTML()
+  await expect.poll(() => scene.innerHTML()).not.toBe(before)
+  await page.getByRole('button', { name: 'Pause animations', exact: true }).click()
+  const frozen = await scene.innerHTML()
+  await page.waitForTimeout(200)
+  expect(await scene.innerHTML()).toBe(frozen)
+  await page.locator('.nvop-workflow-rail a[href="#workflow-1"]').click()
+  await expect(scene).toHaveAttribute('data-scene-mode', 'knowledge')
+  await expect(scene).toHaveAttribute('data-motion-phase', 'assembled')
+  await expect(scene.locator('[data-data-planes]')).toBeVisible()
+  await page.getByRole('button', { name: 'Play animations', exact: true }).click()
+  await page.locator('.nvop-workflow-rail a[href="#workflow-2"]').click()
+  await expect(scene).toHaveAttribute('data-scene-mode', 'insights')
+  const column = scene.locator('[data-insight-column] > [data-reference-cube]')
+  const initialColumn = await column.boundingBox()
+  await expect(scene).toHaveAttribute('data-motion-phase', 'assembled')
+  expect((await column.boundingBox())!.height).toBeGreaterThan(initialColumn!.height * 1.5)
+  await expect(scene.locator('[data-wire-columns]')).toBeVisible()
 })

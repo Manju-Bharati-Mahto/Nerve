@@ -1,5 +1,6 @@
 import { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import { Layers3 } from 'lucide-react';
+import { Link } from 'react-router-dom';
 
 const OperationsScene = lazy(() => import('./OperationsScene'));
 const STORY_VIEWPORT = '(min-width: 761px) and (min-height: 680px)';
@@ -14,13 +15,6 @@ export interface WorkflowItem {
   tags: readonly string[];
 }
 
-const VIEW_TITLES = {
-  workspace: 'Work management',
-  knowledge: 'Shared information',
-  insights: 'Dashboards & reporting',
-  automation: 'Questions & knowledge',
-} as const;
-
 interface ConnectedOperationsProps {
   items: readonly WorkflowItem[];
   paused: boolean;
@@ -29,6 +23,7 @@ interface ConnectedOperationsProps {
 
 /** One persistent stage: native document scroll advances its shared diagram. */
 export default function ConnectedOperations({ items, paused, reduced }: ConnectedOperationsProps) {
+  const opening = useRef<HTMLElement>(null);
   const section = useRef<HTMLElement>(null);
   const pin = useRef<HTMLDivElement>(null);
   const visual = useRef<HTMLDivElement>(null);
@@ -53,9 +48,10 @@ export default function ConnectedOperations({ items, paused, reduced }: Connecte
 
   useEffect(() => {
     if (typeof IntersectionObserver === 'undefined') { setReady(true); return; }
-    const observer = new IntersectionObserver(([entry]) => {
-      if (entry.isIntersecting) { setReady(true); observer.disconnect(); }
+    const observer = new IntersectionObserver(entries => {
+      if (entries.some(entry => entry.isIntersecting)) { setReady(true); observer.disconnect(); }
     }, { rootMargin: '300px' });
+    if (opening.current) observer.observe(opening.current);
     if (visual.current) observer.observe(visual.current);
     return () => observer.disconnect();
   }, []);
@@ -131,7 +127,17 @@ export default function ConnectedOperations({ items, paused, reduced }: Connecte
   };
 
   const placeholder = <div className="nvop-scene-placeholder" aria-hidden="true"><Layers3 size={72} strokeWidth={.7} /></div>;
-  return <section ref={section} id="workflows" className={`nvop-workflows nvop-dark${isScrollStory ? ' is-scroll-story' : ''}`} aria-labelledby="nvop-workflows-title" data-story-position={currentPosition}>
+  return <>
+    <section ref={opening} className="nvop-operations-intro nvop-dark" aria-labelledby="nvop-operations-intro-title">
+      <div className="nvop-wrap">
+        <h2 id="nvop-operations-intro-title">Streamline your operations.</h2>
+        <div className="nvop-operations-overview" role="img" aria-label="Nerve connects team workflows, shared knowledge and role-based access.">
+          {ready ? <Suspense fallback={placeholder}><OperationsScene mode="overview" paused={motionStopped} reduced={reduced} /></Suspense> : placeholder}
+        </div>
+        <div className="nvop-operations-intro-copy"><h3>Plan, coordinate and review<br />in one workspace.</h3><div><h4>Keep the context with the work.</h4><p>Bring projects, approvals, reports and shared knowledge together, with tools shaped around your department.</p></div></div>
+      </div>
+    </section>
+    <section ref={section} id="workflows" className={`nvop-workflows nvop-dark${isScrollStory ? ' is-scroll-story' : ''}`} aria-labelledby="nvop-workflows-title" data-story-position={currentPosition}>
     <div ref={pin} className="nvop-operations-pin">
       <div className="nvop-wrap">
         <div className="nvop-operations-heading nvop-centered">
@@ -152,13 +158,16 @@ export default function ConnectedOperations({ items, paused, reduced }: Connecte
             </div>
             <a className="nvop-text-link" href="#modules">Explore the capabilities</a>
           </div>
-          <div ref={visual} className="nvop-workflow-visual nvop-diagram-frame" role="img" aria-label={current ? `${current.name}: ${current.tags.join(', ')}` : 'Connected operations'}>
-            <div className="nvop-diagram-heading"><span>{current ? VIEW_TITLES[current.mode] : 'Connected operations'}</span><span className="nvop-diagram-meta">{current?.name}</span></div>
-            <div className="nvop-scene-slot">{ready && current ? <Suspense fallback={placeholder}><OperationsScene mode={current.mode} sequenceProgress={motionStopped ? active : currentPosition} paused={motionStopped} reduced={reduced} labels={current.tags} /></Suspense> : placeholder}</div>
-            <div className="nvop-diagram-footer"><span>Connected operations</span><span>Illustrative workflow</span></div>
+          <div ref={visual} className="nvop-workflow-visual" role="img" aria-label={current ? `${current.name}: ${current.tags.join(', ')}` : 'Connected operations'}>
+            <div className="nvop-scene-slot">{ready && current ? <Suspense fallback={placeholder}><OperationsScene mode={current.mode} sequenceProgress={currentPosition} paused={motionStopped} reduced={reduced} labels={current.tags} /></Suspense> : placeholder}</div>
           </div>
         </div>
       </div>
     </div>
-  </section>;
+    </section>
+    <section className="nvop-operations-upgrade nvop-dark" aria-labelledby="nvop-operations-upgrade-title">
+      <div className="nvop-upgrade-lines" aria-hidden="true">{ready && <Suspense fallback={null}><OperationsScene mode="upgrade" paused={motionStopped} reduced={reduced} /></Suspense>}</div>
+      <div className="nvop-upgrade-copy"><h2 id="nvop-operations-upgrade-title">Upgrade your operations.</h2><p>Your teams. Your knowledge.<br />One connected workspace.</p><Link className="nvop-button nvop-button-light" to="/login">Open workspace</Link></div>
+    </section>
+  </>;
 }
