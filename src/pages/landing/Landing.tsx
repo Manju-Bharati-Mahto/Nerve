@@ -67,7 +67,7 @@ function useReducedMotion() {
   return reduced
 }
 
-function Scene({ mode = 'hero', paused, reduced }: { mode?: 'hero' | 'workspace' | 'knowledge' | 'insights' | 'automation' | 'department'; paused: boolean; reduced: boolean }) {
+function Scene({ mode = 'hero', paused, reduced, variant, labels }: { mode?: 'hero' | 'workspace' | 'knowledge' | 'insights' | 'automation' | 'department'; paused: boolean; reduced: boolean; variant?: number; labels?: readonly string[] }) {
   const host = useRef<HTMLDivElement>(null)
   const [ready, setReady] = useState(false)
   useEffect(() => {
@@ -78,7 +78,7 @@ function Scene({ mode = 'hero', paused, reduced }: { mode?: 'hero' | 'workspace'
     return () => observer.disconnect()
   }, [])
   const placeholder = <div className="nvop-scene-placeholder" aria-hidden="true"><Layers3 size={72} strokeWidth={.7} /></div>
-  return <div ref={host} className="nvop-scene-slot">{ready ? <Suspense fallback={placeholder}><OperationsScene mode={mode} paused={paused} reduced={reduced} /></Suspense> : placeholder}</div>
+  return <div ref={host} className="nvop-scene-slot">{ready ? <Suspense fallback={placeholder}><OperationsScene mode={mode} paused={paused} reduced={reduced} variant={variant} labels={labels} /></Suspense> : placeholder}</div>
 }
 
 export default function Landing() {
@@ -92,10 +92,15 @@ export default function Landing() {
   const [storyHover, setStoryHover] = useState(false)
   const [storyFocus, setStoryFocus] = useState(false)
   const [storyManual, setStoryManual] = useState(false)
+  const [departmentVisible, setDepartmentVisible] = useState(false)
+  const [departmentHover, setDepartmentHover] = useState(false)
+  const [departmentFocus, setDepartmentFocus] = useState(false)
+  const [departmentManual, setDepartmentManual] = useState(false)
   const page = useRef<HTMLDivElement>(null)
   const sheet = useRef<HTMLElement>(null)
   const outro = useRef<HTMLElement>(null)
   const story = useRef<HTMLElement>(null)
+  const departmentSection = useRef<HTMLElement>(null)
   const selectedDepartment = departments[department]
   const selectedStory = departments[spotlight]
   const motionStopped = reduced || paused
@@ -133,7 +138,11 @@ export default function Landing() {
       }
       if (outro.current) {
         const rect = outro.current.getBoundingClientRect()
-        outro.current.style.setProperty('--outro-progress', String(motionStopped ? .5 : clamp((window.innerHeight - rect.top) / (window.innerHeight + rect.height))))
+        const progress = motionStopped ? 1 : clamp(-rect.top / Math.max(1, rect.height - window.innerHeight))
+        const reveal = clamp((progress - .06) / .4)
+        outro.current.style.setProperty('--outro-progress', String(progress))
+        outro.current.style.setProperty('--outro-ribbons', String(clamp(progress * 2.2)))
+        outro.current.style.setProperty('--outro-reveal', String(reveal * reveal * (3 - 2 * reveal)))
       }
       let current = 0
       const followsArticleStart = reduced || window.innerWidth <= 760
@@ -148,10 +157,12 @@ export default function Landing() {
     root.querySelectorAll('[data-reveal]').forEach(element => reveals.observe(element))
     const visibility = new IntersectionObserver(([entry]) => setStoryVisible(entry.isIntersecting), { threshold: .2 })
     if (story.current) visibility.observe(story.current)
+    const departmentVisibility = new IntersectionObserver(([entry]) => setDepartmentVisible(entry.isIntersecting), { threshold: .3 })
+    if (departmentSection.current) departmentVisibility.observe(departmentSection.current)
     update()
     window.addEventListener('scroll', schedule, { passive: true })
     window.addEventListener('resize', schedule)
-    return () => { cancelAnimationFrame(frame); reveals.disconnect(); visibility.disconnect(); window.removeEventListener('scroll', schedule); window.removeEventListener('resize', schedule) }
+    return () => { cancelAnimationFrame(frame); reveals.disconnect(); visibility.disconnect(); departmentVisibility.disconnect(); window.removeEventListener('scroll', schedule); window.removeEventListener('resize', schedule) }
   }, [motionStopped, reduced])
 
   useEffect(() => {
@@ -160,15 +171,26 @@ export default function Landing() {
     return () => window.clearInterval(timer)
   }, [motionStopped, storyVisible, storyHover, storyFocus, storyManual])
 
+  useEffect(() => {
+    if (motionStopped || !departmentVisible || departmentHover || departmentFocus || departmentManual) return
+    const timer = window.setInterval(() => {
+      if (!document.hidden) setDepartment(index => (index + 1) % departments.length)
+    }, 6000)
+    return () => window.clearInterval(timer)
+  }, [motionStopped, departmentVisible, departmentHover, departmentFocus, departmentManual])
+
   const changeStory = (direction: number) => {
     setStoryManual(true)
     setSpotlight(index => (index + direction + departments.length) % departments.length)
   }
-  const selectDepartment = (index: number) => setDepartment((index + departments.length) % departments.length)
+  const selectDepartment = (index: number) => {
+    setDepartmentManual(true)
+    setDepartment((index + departments.length) % departments.length)
+  }
 
   return <div ref={page} className={`nvop ${motionStopped ? 'nvop-still' : ''} ${reduced ? 'nvop-reduced' : ''}`}>
     <a href="#main-content" className="nvop-skip">Skip to content</a>
-    <div className="nvop-studio-label" aria-hidden="true">NERVE<br />YOUR WORK, CONNECTED.</div>
+    <div className="nvop-studio-label" aria-hidden="true">NERVE / YOUR WORK, CONNECTED.</div>
     <div className="nvop-stage">
       <header className="nvop-header">
         <div className="nvop-wrap nvop-header-inner">
@@ -179,7 +201,7 @@ export default function Landing() {
       </header>
       <main id="main-content">
         <section id="top" className="nvop-hero nvop-dark" aria-labelledby="nvop-hero-title">
-          <div className="nvop-wrap nvop-hero-grid"><div className="nvop-hero-copy"><span className="nvop-eyebrow">Parul University / Connected operations</span><h1 id="nvop-hero-title">Your teams.<br />Your work.<br /><span>One Nerve.</span></h1><p>One workspace for the people behind the work. Bring projects, approvals, reporting and shared knowledge together, with tools shaped around your department.</p><div className="nvop-actions"><Link to="/login" className="nvop-button nvop-button-light">Open workspace</Link><a href="#platform" className="nvop-text-link">Explore the platform</a></div></div><div className="nvop-hero-art" role="img" aria-label="Connected blue blocks assembling into one operations workspace"><Scene paused={motionStopped} reduced={reduced} /><span className="nvop-diagram-label nvop-label-top">Six departments. Connected.</span><span className="nvop-diagram-label nvop-label-bottom">ONE SHARED WORKSPACE</span><div className="nvop-art-cross nvop-art-cross-one" /><div className="nvop-art-cross nvop-art-cross-two" /></div></div>
+          <div className="nvop-wrap nvop-hero-grid"><div className="nvop-hero-copy"><span className="nvop-eyebrow">Parul University / Connected operations</span><h1 id="nvop-hero-title">Your teams.<br />Your work.<br /><span>One Nerve.</span></h1><p>One workspace for the people behind the work. Bring projects, approvals, reporting and shared knowledge together, with tools shaped around your department.</p><div className="nvop-actions"><Link to="/login" className="nvop-button nvop-button-light">Open workspace</Link><a href="#platform" className="nvop-text-link">Explore the platform</a></div></div><div className="nvop-hero-art" role="img" aria-label="A wire globe unfolds into orbiting blue blocks and assembles into a layered workspace"><Scene paused={motionStopped} reduced={reduced} /></div></div>
           <div className="nvop-capabilities nvop-wrap">{[['Plan', 'the next step'], ['Create', 'with your team'], ['Review', 'with context'], ['Track', 'everyday work'], ['Explore', 'your information'], ['Ask', 'your knowledge base']].map(([verb, detail]) => <div key={verb}><strong>{verb}</strong><span>{detail}</span></div>)}</div>
         </section>
         <section ref={sheet} className="nvop-sheet-scroll nvop-dark" aria-labelledby="nvop-sheet-title">
@@ -196,9 +218,22 @@ export default function Landing() {
         <section ref={story} className="nvop-stories nvop-light" aria-labelledby="nvop-stories-title" onMouseEnter={() => setStoryHover(true)} onMouseLeave={() => setStoryHover(false)} onFocusCapture={() => setStoryFocus(true)} onBlurCapture={event => { if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setStoryFocus(false) }}>
           <div className="nvop-wrap"><div className="nvop-centered"><span className="nvop-eyebrow">Built for the teams behind Parul</span><h2 id="nvop-stories-title">One workspace.<br /><span className="nvop-changing-word" key={selectedStory.name}>{selectedStory.name}</span>, connected.</h2><p>Different responsibilities. A shared place to move them forward.</p></div><div className="nvop-department-strip" aria-label="Nerve departments">{departments.map((item, i) => <button key={item.name} aria-pressed={spotlight === i} onClick={() => { setStoryManual(true); setSpotlight(i) }}>{item.name}</button>)}</div><div className="nvop-story" key={spotlight}><div className="nvop-story-image"><img src={`/landing/${selectedStory.image}.jpg`} alt="" loading="lazy" /><span>Illustrative creative-team imagery</span></div><div className="nvop-story-copy"><span className="nvop-eyebrow">Workflow spotlight / {selectedStory.name}</span><h3>{selectedStory.title}</h3><p>{selectedStory.copy}</p><div className="nvop-story-tags">{selectedStory.blocks.map(block => <span key={block}>{block}</span>)}</div><a className="nvop-text-link" href="#departments" onClick={() => selectDepartment(spotlight)}>Explore your department</a></div></div><div className="nvop-story-controls"><button aria-label="Previous department preview" onClick={() => changeStory(-1)}><ChevronLeft size={20} /></button><span aria-live={storyManual ? 'polite' : 'off'}>{selectedStory.name} / {spotlight + 1} of {departments.length}</span><button aria-label="Next department preview" onClick={() => changeStory(1)}><ChevronRight size={20} /></button></div><div className="nvop-product-counts"><div><strong>{departments.length}</strong><span>departments, connected</span></div><div><strong>{modules.length}</strong><span>workspace capabilities</span></div><div><strong>1</strong><span>place to bring it together</span></div></div></div>
         </section>
-        <section id="workflows" className="nvop-workflows nvop-dark" aria-labelledby="nvop-workflows-title"><div className="nvop-wrap"><div className="nvop-centered" data-reveal><span className="nvop-eyebrow">The work. The context. The next step.</span><h2 id="nvop-workflows-title">Keep your<br />operations connected.</h2></div><div className="nvop-walk-grid"><nav className="nvop-workflow-rail" aria-label="Platform walkthrough">{workflows.map((item, i) => <a key={item.code} href={`#workflow-${i}`} aria-current={activeStep === i ? 'step' : undefined} onClick={() => setActiveStep(i)}><span>{item.code}</span>{item.name}</a>)}</nav><div className="nvop-workflow-steps">{workflows.map((item, i) => <article id={`workflow-${i}`} data-workflow={i} key={item.code} className={activeStep === i ? 'is-active' : ''}><span className="nvop-eyebrow">{item.code} / {item.name}</span><h3>{item.title}</h3><p>{item.copy}</p><div className="nvop-workflow-tags">{item.tags.map(tag => <span key={tag}>{tag}</span>)}</div><a className="nvop-text-link" href="#modules">Explore the capabilities</a></article>)}</div><div className="nvop-workflow-visual" role="img" aria-label={`${workflows[activeStep].name}: ${workflows[activeStep].tags.join(', ')}`}><Scene mode={workflows[activeStep].mode} paused={motionStopped} reduced={reduced} /><div className="nvop-visual-labels">{workflows[activeStep].tags.map((tag, i) => <span className={`nvop-node-label nvop-node-label-${i}`} key={tag}>{tag}</span>)}</div><span className="nvop-scene-caption">NERVE / {workflows[activeStep].code}</span></div></div><div className="nvop-workflow-close"><h3>One place.<br />A clearer way forward.</h3><Link to="/login" className="nvop-button nvop-button-light">Open workspace</Link></div></div></section>
+        <section id="workflows" className="nvop-workflows nvop-dark" aria-labelledby="nvop-workflows-title">
+          <div className="nvop-wrap">
+            <div className="nvop-centered" data-reveal><span className="nvop-eyebrow">The work. The context. The next step.</span><h2 id="nvop-workflows-title">Keep your<br />operations connected.</h2></div>
+            <div className="nvop-walk-grid">
+              <nav className="nvop-workflow-rail" aria-label="Platform walkthrough">{workflows.map((item, i) => <a key={item.code} href={`#workflow-${i}`} aria-current={activeStep === i ? 'step' : undefined} onClick={() => setActiveStep(i)}><span>{item.code}</span>{item.name}</a>)}</nav>
+              <div className="nvop-workflow-steps">{workflows.map((item, i) => <article id={`workflow-${i}`} data-workflow={i} key={item.code} className={activeStep === i ? 'is-active' : ''}>
+                <div className="nvop-workflow-copy"><span className="nvop-eyebrow">{item.code} / {item.name}</span><h3>{item.title}</h3><p>{item.copy}</p><div className="nvop-workflow-tags">{item.tags.map(tag => <span key={tag}>{tag}</span>)}</div></div>
+                <div className="nvop-workflow-visual" role="img" aria-label={`${item.name}: ${item.tags.join(', ')}`}><Scene mode={item.mode} paused={motionStopped} reduced={reduced} labels={item.tags} /></div>
+                <a className="nvop-text-link" href="#modules">Explore the capabilities</a>
+              </article>)}</div>
+            </div>
+            <div className="nvop-workflow-close"><h3>One place.<br />A clearer way forward.</h3><Link to="/login" className="nvop-button nvop-button-light">Open workspace</Link></div>
+          </div>
+        </section>
         <section id="modules" className="nvop-modules nvop-light" aria-labelledby="nvop-modules-title"><div className="nvop-wrap"><span className="nvop-eyebrow" data-reveal>Tools for the everyday</span><div className="nvop-section-split"><h2 id="nvop-modules-title" data-reveal>The capabilities<br />behind the work.</h2><p data-reveal>Explore the tools available across Nerve.<br />Your role determines what appears in your workspace.</p></div><div className="nvop-module-grid">{modules.map(item => <details key={item.name} className="nvop-module"><summary><item.icon size={30} strokeWidth={1.15} /><span>{item.name}</span><Plus className="nvop-module-plus" size={16} /></summary><p>{item.copy}</p></details>)}</div></div></section>
-        <section id="departments" className="nvop-departments nvop-light" aria-labelledby="nvop-departments-title"><div className="nvop-wrap"><div className="nvop-centered" data-reveal><span className="nvop-eyebrow">Six departments. One connected platform.</span><h2 id="nvop-departments-title">Built for your team.<br />Shaped around your work.</h2><p>Keep the workflows that make your department yours.<br />Bring the context together in Nerve.</p></div><div role="tablist" aria-label="Choose your department" className="nvop-department-tabs" onKeyDown={event => {
+        <section ref={departmentSection} id="departments" className="nvop-departments nvop-light" aria-labelledby="nvop-departments-title" onMouseEnter={() => setDepartmentHover(true)} onMouseLeave={() => setDepartmentHover(false)} onFocusCapture={() => setDepartmentFocus(true)} onBlurCapture={event => { if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setDepartmentFocus(false) }}><div className="nvop-wrap"><div className="nvop-centered" data-reveal><span className="nvop-eyebrow">Six departments. One connected platform.</span><h2 id="nvop-departments-title">Built for your team.<br />Shaped around your work.</h2><p>Keep the workflows that make your department yours.<br />Bring the context together in Nerve.</p></div><div role="tablist" aria-label="Choose your department" className="nvop-department-tabs" onKeyDown={event => {
           const target = event.target as HTMLElement
           const current = Number(target.dataset.department)
           if (!Number.isInteger(current)) return
@@ -208,11 +243,18 @@ export default function Landing() {
           const normalized = (next + departments.length) % departments.length
           selectDepartment(normalized)
           document.getElementById(`nvop-department-${normalized}`)?.focus()
-        }}>{departments.map((item, i) => <button key={item.name} id={`nvop-department-${i}`} data-department={i} role="tab" aria-selected={department === i} aria-controls="nvop-department-panel" tabIndex={department === i ? 0 : -1} onClick={() => selectDepartment(i)}>{item.name}</button>)}</div><div id="nvop-department-panel" role="tabpanel" aria-labelledby={`nvop-department-${department}`} tabIndex={0} className="nvop-department-panel"><div className="nvop-department-info"><span className="nvop-eyebrow">Nerve / {selectedDepartment.name}</span><h3>{selectedDepartment.title}</h3><p>{selectedDepartment.copy}</p><ul>{selectedDepartment.blocks.map(block => <li key={block}><Check size={15} />{block}</li>)}</ul><Link to="/login" className="nvop-button nvop-button-dark">Open workspace</Link></div><div className="nvop-department-art" role="img" aria-label={`${selectedDepartment.name} workflow: ${selectedDepartment.blocks.join(', ')}`}><Scene mode="department" paused={motionStopped} reduced={reduced} /><div className="nvop-block-labels" key={department}>{selectedDepartment.blocks.map(block => <span key={block}>{block}</span>)}</div></div></div></div></section>
+        }}>{departments.map((item, i) => <button key={item.name} id={`nvop-department-${i}`} data-department={i} role="tab" aria-selected={department === i} aria-controls="nvop-department-panel" tabIndex={department === i ? 0 : -1} onClick={() => selectDepartment(i)}>{item.name}</button>)}</div><div id="nvop-department-panel" role="tabpanel" aria-labelledby={`nvop-department-${department}`} tabIndex={0} className="nvop-department-panel"><div className="nvop-department-info"><span className="nvop-eyebrow">Nerve / {selectedDepartment.name}</span><h3>{selectedDepartment.title}</h3><p>{selectedDepartment.copy}</p><ul>{selectedDepartment.blocks.map(block => <li key={block}><Check size={15} />{block}</li>)}</ul><Link to="/login" className="nvop-button nvop-button-dark">Open workspace</Link></div><div className="nvop-department-art" role="img" aria-label={`${selectedDepartment.name} workflow: ${selectedDepartment.blocks.join(', ')}`}><Scene mode="department" paused={motionStopped} reduced={reduced} variant={department} labels={selectedDepartment.blocks} /></div></div></div></section>
         <section className="nvop-access nvop-light" aria-labelledby="nvop-access-title"><div className="nvop-access-wire nvop-access-wire-left" aria-hidden="true"><Boxes strokeWidth={.4} /></div><div className="nvop-access-wire nvop-access-wire-right" aria-hidden="true"><Layers3 strokeWidth={.4} /></div><div className="nvop-centered" data-reveal><span className="nvop-eyebrow">Your next step, connected</span><h2 id="nvop-access-title">Bring your work<br />to Nerve.</h2><p>Already part of the team? Your workspace is ready.<br />Need access? Start with your department administrator.</p><div className="nvop-actions"><Link className="nvop-button nvop-button-dark" to="/login">Sign in to Nerve</Link><Link to="/contact" className="nvop-text-link">Request access</Link></div></div></section>
       </main>
       <footer className="nvop-footer nvop-dark"><div className="nvop-wrap nvop-footer-grid"><div><a href="#top" className="nvop-logo" aria-label="Nerve home"><BrandLogo /></a><p>Your people. Your processes.<br />Your work, connected.</p></div><div><span className="nvop-eyebrow">Platform</span>{navigation.map(item => <a key={item.href} href={item.href}>{item.name}</a>)}<a href="#workflows">How it connects</a></div><div><span className="nvop-eyebrow">Departments</span>{departments.map((item, i) => <a key={item.name} href="#departments" onClick={() => selectDepartment(i)}>{item.name}</a>)}</div><div><span className="nvop-eyebrow">Your workspace</span><Link to="/login">Sign in</Link><Link to="/contact">Request access</Link><Link to="/privacy">Privacy</Link><Link to="/terms">Terms</Link></div></div><div className="nvop-wrap nvop-footer-bottom"><span>© {new Date().getFullYear()} Parul University · Nerve</span><a href="#top">Back to top</a></div></footer>
-      <section ref={outro} className="nvop-outro nvop-dark" aria-label="Nerve: your work, connected"><div className="nvop-outro-meta"><span>NERVE</span><span>YOUR WORK, CONNECTED.<br />PARUL UNIVERSITY</span><a href="#top">Back to top</a></div><div className="nvop-outro-mark"><BrandLogo /></div><div className="nvop-outro-bars" aria-hidden="true"><i /><i /></div><span className="nvop-outro-caption">THE WORK CONNECTS HERE.</span></section>
     </div>
+    <section ref={outro} className="nvop-outro nvop-dark" aria-label="Nerve: your work, connected">
+      <div className="nvop-outro-pin">
+        <div className="nvop-outro-meta"><span>NERVE</span><span>YOUR WORK, CONNECTED.<br />PARUL UNIVERSITY</span><a href="#top">Back to top</a></div>
+        <div className="nvop-outro-bars" aria-hidden="true"><i /><i /><i /></div>
+        <div className="nvop-outro-mark"><BrandLogo /></div>
+        <span className="nvop-outro-caption">THE WORK CONNECTS HERE.</span>
+      </div>
+    </section>
   </div>
 }

@@ -6,8 +6,6 @@ const origin = 'http://nerve-landing.test'
 const root = resolve('dist')
 const types: Record<string, string> = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.jpg': 'image/jpeg' }
 
-test.use({ launchOptions: { args: ['--enable-unsafe-swiftshader', '--use-gl=angle', '--use-angle=swiftshader'] } })
-
 test.beforeEach(async ({ page }) => {
   await page.route(`${origin}/**`, route => {
     const pathname = new URL(route.request().url()).pathname
@@ -55,7 +53,8 @@ test('scrolling expands the illustrative sheet and advances the pinned workflow'
   for (const [index, name] of ['Workspace', 'Knowledge', 'Insights', 'Ask AI'].entries()) {
     await rail.locator(`a[href="#workflow-${index}"]`).click()
     await expect(rail.locator('[aria-current="step"]')).toContainText(name)
-    await expect(page.locator('.nvop-workflow-visual')).toHaveAttribute('aria-label', new RegExp(name))
+    await expect(page.locator(`[data-workflow="${index}"] .nvop-workflow-visual`)).toHaveAttribute('aria-label', new RegExp(name))
+    await expect(page.locator(`[data-workflow="${index}"] .nvop-scene-svg`)).toBeVisible()
   }
 })
 
@@ -77,7 +76,7 @@ test('reduced motion keeps each chosen workflow aligned and stops decorative mot
   await expect(rail.locator('[aria-current="step"]')).toContainText('Workspace')
 })
 
-test('WebGL failure keeps a useful diagram and all content available', async ({ page }) => {
+test('diagrams render without WebGL and keep all content available', async ({ page }) => {
   await page.addInitScript(() => {
     const original = HTMLCanvasElement.prototype.getContext
     Object.defineProperty(HTMLCanvasElement.prototype, 'getContext', { value: function (type: string, ...options: unknown[]) {
@@ -87,29 +86,93 @@ test('WebGL failure keeps a useful diagram and all content available', async ({ 
   })
   await page.setViewportSize({ width: 320, height: 700 })
   await page.goto(origin)
-  await expect(page.locator('.nvop-hero-art .nvop-scene-fallback')).toBeVisible()
+  await expect(page.locator('.nvop-hero-art .nvop-scene-svg')).toBeVisible()
   await expect(page.getByRole('heading', { level: 1 })).toContainText('One Nerve')
   await page.getByRole('tab', { name: 'Media', exact: true }).click()
   await expect(page.getByRole('tabpanel')).toContainText('shoot calendars')
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320)
 })
 
-test.describe('rendered isometric animation', () => {
-  test('blue blocks animate and the pause control freezes them', async ({ page }) => {
-    await page.setViewportSize({ width: 1440, height: 1000 })
-    await page.goto(origin)
-    const canvas = page.locator('.nvop-hero-art canvas')
-    await expect(canvas).toBeVisible({ timeout: 10000 })
-    const moving = await canvas.screenshot()
-    await expect.poll(async () => moving.equals(await canvas.screenshot()), { timeout: 5000 }).toBe(false)
-    await page.getByRole('button', { name: 'Pause animations', exact: true }).click()
-    await expect(page.getByRole('button', { name: 'Play animations', exact: true })).toHaveAttribute('aria-pressed', 'true')
-    expect(await page.locator('[data-reveal]').evaluateAll(elements => elements.flatMap(element => element.getAnimations()).filter(animation => animation.playState === 'running').length)).toBe(0)
-    const stopped = await canvas.screenshot()
-    await expect.poll(async () => stopped.equals(await canvas.screenshot())).toBe(true)
-    await page.waitForTimeout(400)
-    expect(stopped.equals(await canvas.screenshot())).toBe(true)
-    await page.getByRole('button', { name: 'Play animations', exact: true }).click()
-    await expect.poll(async () => stopped.equals(await canvas.screenshot()), { timeout: 5000 }).toBe(false)
+test('hero follows globe, orbit and layered states, and pause freezes the diagrams', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 1000 })
+  await page.goto(origin)
+  const scene = page.locator('.nvop-hero-art .nvop-scene-svg')
+  await expect(scene).toBeVisible()
+  await expect(scene).toHaveAttribute('data-motion-phase', 'globe')
+  await expect(scene).toHaveAttribute('data-motion-phase', 'orbit', { timeout: 5000 })
+  await expect(scene).toHaveAttribute('data-motion-phase', 'layers', { timeout: 5000 })
+  await page.getByRole('button', { name: 'Pause animations', exact: true }).click()
+  expect(await page.locator('[data-reveal]').evaluateAll(elements => elements.flatMap(element => element.getAnimations()).filter(animation => animation.playState === 'running').length)).toBe(0)
+  const stopped = await scene.innerHTML()
+  await page.waitForTimeout(250)
+  expect(await scene.innerHTML()).toBe(stopped)
+  await page.getByRole('button', { name: 'Play animations', exact: true }).click()
+  await expect.poll(() => scene.innerHTML()).not.toBe(stopped)
+})
+
+test('department changes clear and reassemble the blocks while retaining their platform', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 1000 })
+  await page.goto(origin)
+  await page.getByRole('tab', { name: 'Branding', exact: true }).click()
+  const scene = page.locator('.nvop-department-art .nvop-scene-svg')
+  await expect(scene).toHaveAttribute('data-motion-phase', 'assembled')
+  const before = await scene.innerHTML()
+  await scene.evaluate(element => {
+    element.setAttribute('data-observed-phases', '')
+    new MutationObserver(() => {
+      const phase = element.getAttribute('data-motion-phase') || ''
+      const phases = (element.getAttribute('data-observed-phases') || '').split(',')
+      if (!phases.includes(phase)) element.setAttribute('data-observed-phases', [...phases, phase].join(','))
+      if (phase === 'platform') {
+        const visibleBlocks = [...element.querySelectorAll('[data-block-label]')].filter(block => Number(block.getAttribute('opacity')) > .01).length
+        element.setAttribute('data-platform-visible-blocks', String(visibleBlocks))
+      }
+    }).observe(element, { attributes: true, attributeFilter: ['data-motion-phase'] })
   })
+  await page.getByRole('tab', { name: 'Design', exact: true }).click()
+  await expect(scene).toHaveAttribute('data-motion-phase', 'outgoing')
+  await expect(scene).toHaveAttribute('data-motion-phase', 'assembled')
+  await expect(scene).toHaveAttribute('data-observed-phases', /outgoing,platform,incoming,assembled/)
+  await expect(scene).toHaveAttribute('data-platform-visible-blocks', '0')
+  await expect(scene).toContainText('Briefs')
+  expect(await scene.innerHTML()).not.toBe(before)
+  await expect(page.getByRole('tab', { name: 'Design', exact: true })).toBeFocused()
+})
+
+test('the full-width outro pins and reveals the brand with scroll', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 1000 })
+  await page.goto(origin)
+  const outro = page.locator('.nvop-outro')
+  const mark = page.locator('.nvop-outro-mark')
+  const scroll = async (progress: number) => outro.evaluate((element, value) => {
+    window.scrollTo(0, element.getBoundingClientRect().top + scrollY + (element.clientHeight - innerHeight) * value)
+  }, progress)
+  await scroll(0)
+  await expect(mark).toHaveCSS('opacity', '0')
+  await scroll(.65)
+  await expect(mark).toHaveCSS('opacity', '1')
+  const pin = await page.locator('.nvop-outro-pin').boundingBox()
+  expect(pin!.y).toBeCloseTo(0, 0)
+  expect(pin!.width).toBe(1440)
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(1440)
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  await expect(page.locator('.nvop-outro-pin')).toHaveCSS('position', 'relative')
+  await expect(mark).toHaveCSS('opacity', '1')
+})
+
+test('paused and rapid department selection show the newly selected blocks', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 1000 })
+  await page.goto(origin)
+  await page.getByRole('button', { name: 'Pause animations', exact: true }).click()
+  await page.getByRole('tab', { name: 'Design', exact: true }).click()
+  const scene = page.locator('.nvop-department-art .nvop-scene-svg')
+  await expect(scene).toHaveAttribute('data-motion-phase', 'assembled')
+  await expect(scene.locator('[data-block-label="Briefs"]')).toHaveAttribute('opacity', '1')
+  await page.getByRole('button', { name: 'Play animations', exact: true }).click()
+  await page.getByRole('tab', { name: 'Outreach', exact: true }).click()
+  await expect(scene).toHaveAttribute('data-motion-phase', 'outgoing')
+  await page.getByRole('tab', { name: 'Media', exact: true }).click()
+  await expect(scene).toHaveAttribute('data-motion-phase', 'assembled')
+  await expect(scene.locator('[data-block-label="Shoots"]')).toHaveAttribute('opacity', '1')
+  await expect(scene.locator('[data-block-set="outgoing"]')).toHaveCount(0)
 })

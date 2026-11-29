@@ -1,7 +1,4 @@
-import { useEffect, useId, useRef, useState } from 'react';
-import * as THREE from 'three';
-import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
-import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 
 type SceneMode = 'hero' | 'workspace' | 'knowledge' | 'insights' | 'automation' | 'department';
 
@@ -9,290 +6,325 @@ interface OperationsSceneProps {
   mode?: SceneMode;
   paused?: boolean;
   reduced?: boolean;
+  variant?: number;
+  labels?: readonly string[];
 }
 
-type Point = [number, number, number];
-
-const SPREAD: Point[] = [
-  [-1.65, 0.35, -0.9], [0, 0.8, -1.15], [1.65, 0.4, -0.75],
-  [-1.65, -0.1, 1], [0, 0.2, 1.1], [1.65, -0.05, 1],
+type Point = [number, number];
+const BLUE = '#2447f5';
+const INK = '#85909d';
+const SWAP_DURATION = 2.1;
+const DEFAULT_LABELS = ['People', 'Projects', 'Knowledge'];
+const PALETTES = [
+  ['#edbd3d', '#5475ee', '#ed6e79'],
+  ['#add267', '#6680e3', '#d477b9'],
+  ['#73beb5', '#e8b34d', '#738ee9'],
+  ['#b59bd5', '#71b8ce', '#e59973'],
 ];
-const STACK: Point[] = [
-  [0, -0.8, 0], [0, -0.47, 0], [0, -0.14, 0],
-  [0, 0.19, 0], [0, 0.52, 0], [0, 0.85, 0],
-];
+const clamp = (n: number) => Math.max(0, Math.min(1, n));
+const ease = (n: number) => { const p = clamp(n); return p * p * (3 - 2 * p); };
+const mix = (a: number, b: number, t: number) => a + (b - a) * t;
+const points = (p: Point[]) => p.map(([x, y]) => `${x},${y}`).join(' ');
 
-function positionsFor(mode: SceneMode): Point[] {
-  switch (mode) {
-    case 'workspace': return [[-1.03, 0, 0], [0, 0, 0], [1.03, 0, 0], [-0.51, 1.03, 0], [0.52, 1.03, 0], [0, -0.05, 1.03]];
-    case 'knowledge': return [[-1.03, -0.55, -0.52], [0, -0.55, -0.52], [1.03, -0.55, -0.52], [-0.52, 0.48, -0.52], [0.51, 0.48, -0.52], [0, 1.51, -0.52]];
-    case 'insights': return [[-1.3, -0.65, 0], [0, -0.65, 0], [1.3, -0.65, 0], [0, 0.38, 0], [1.3, 0.38, 0], [1.3, 1.41, 0]];
-    case 'automation': return [[-1.65, -0.3, 0.3], [-0.55, -0.3, 0.3], [0.55, -0.3, 0.3], [1.65, -0.3, 0.3], [-0.55, 0.8, -0.3], [0.55, 0.8, -0.3]];
-    case 'department': return [[-1.15, 0, 0], [0, 0.38, -0.55], [1.15, 0, 0]];
-    default: return SPREAD;
-  }
-}
-
-function SceneFallback({ mode }: { mode: SceneMode }) {
-  const id = useId().replace(/:/g, '');
-  const department = mode === 'department';
-  const cubes = positionsFor(mode).map(([x, y, z], i) => ({
-    x: 300 + (x - z) * 55,
-    y: 191 + (x + z) * 22 - y * 54,
-    depth: x + z - y * 0.1,
-    color: department ? ['#d7a947', '#365ef2', '#df856f'][i] : '#315cf4',
-  })).sort((a, b) => a.depth - b.depth);
-  return (
-    <svg className="nvop-scene-fallback" viewBox="0 0 600 400" width="100%" height="100%" aria-hidden="true" style={{ position: 'absolute', inset: 0 }}>
-      <defs>
-        <linearGradient id={`${id}-top`} x1="0" y1="0" x2="1" y2="1"><stop stopColor="#fff" stopOpacity=".32" /><stop offset="1" stopColor="#fff" stopOpacity=".02" /></linearGradient>
-        <linearGradient id={`${id}-side`} x1="0" y1="0" x2="1" y2="1"><stop stopColor="#080d39" stopOpacity=".03" /><stop offset="1" stopColor="#080d39" stopOpacity=".68" /></linearGradient>
-        <radialGradient id={`${id}-shadow`}><stop stopColor={department ? '#63513c' : '#224bf4'} stopOpacity=".18" /><stop offset="1" stopColor={department ? '#63513c' : '#224bf4'} stopOpacity="0" /></radialGradient>
-      </defs>
-      <ellipse cx="300" cy="294" rx="210" ry="64" fill={`url(#${id}-shadow)`} />
-      {department ? <path d="M112 255 300 177 488 255 300 339Z" fill="#e4dfd4" stroke="#d5cfc3" /> : <g fill="none" stroke="#a4a6b2" strokeOpacity=".23" strokeWidth=".65"><ellipse cx="300" cy="238" rx="228" ry="90" /><ellipse cx="300" cy="238" rx="189" ry="73" /><path d="m75 238 225-91 225 91-225 91Z M300 147V94 M75 238v-54 M525 238v-54" /></g>}
-      {cubes.map((cube, i) => <g key={i} transform={`translate(${cube.x} ${cube.y})`} strokeLinejoin="round" strokeWidth=".65">
-        <path d="M0-37 39-20 39 25 0 43-39 25-39-20Z" fill={cube.color} stroke={cube.color} />
-        <path d="M0-37 39-20 0-2-39-20Z" fill={`url(#${id}-top)`} stroke="#b7c6ff" strokeOpacity=".5" />
-        <path d="M0-2 39-20 39 25 0 43Z" fill={`url(#${id}-side)`} />
-        <path d="M-39-20 0-2 0 43" fill="none" stroke="#aec0ff" strokeOpacity=".22" />
-      </g>)}
-    </svg>
-  );
-}
-
-/** A decorative, transparent scene. Its parent owns the dimensions and background. */
-export default function OperationsScene({ mode = 'hero', paused = false, reduced = false }: OperationsSceneProps) {
-  const hostRef = useRef<HTMLDivElement>(null);
-  const controlsRef = useRef<(() => void) | null>(null);
-  const settingsRef = useRef({ paused, reduced });
-  const [fallback, setFallback] = useState(true);
-
+/** Only visible, unpaused diagrams own a frame loop. The clock survives every pause. */
+function useSceneClock(paused: boolean, reduced: boolean) {
+  const host = useRef<HTMLDivElement>(null);
+  const elapsed = useRef(0);
+  const [time, setTime] = useState(0);
   useEffect(() => {
-    settingsRef.current = { paused, reduced };
-    controlsRef.current?.();
-  }, [paused, reduced]);
-
-  useEffect(() => {
-    const host = hostRef.current;
-    if (!host) return;
-    let renderer: THREE.WebGLRenderer | undefined;
-    let pmrem: THREE.PMREMGenerator | undefined;
-    let environment: THREE.WebGLRenderTarget | undefined;
-    let room: RoomEnvironment | undefined;
+    if (typeof requestAnimationFrame !== 'function') return;
     let frame = 0;
-    let elapsed = 0;
-    let lastTime: number | null = null;
+    let previous: number | null = null;
+    let painted = 0;
     let visible = true;
-    let disposed = false;
-    let contextLost = false;
-    let width = 0;
-    let height = 0;
-    const geometries = new Set<THREE.BufferGeometry>();
-    const materials = new Set<THREE.Material>();
-    let resizeObserver: ResizeObserver | undefined;
-    let intersectionObserver: IntersectionObserver | undefined;
-    const scene = new THREE.Scene();
-    const camera = new THREE.OrthographicCamera(-4, 4, 3, -3, 0.1, 80);
-    camera.position.set(8, 6.3, 9);
-    camera.lookAt(0, 0.2, 0);
-    const stage = new THREE.Group();
-    scene.add(stage);
-    const trackGeometry = <T extends THREE.BufferGeometry,>(geometry: T): T => { geometries.add(geometry); return geometry; };
-    const trackMaterial = <T extends THREE.Material,>(material: T): T => { materials.add(material); return material; };
-    const department = mode === 'department';
-    const initial = positionsFor(mode);
-    const cubes: THREE.Group[] = [];
-
-    const stop = () => {
-      if (frame) cancelAnimationFrame(frame);
-      frame = 0;
-      lastTime = null;
+    const stop = () => { cancelAnimationFrame(frame); frame = 0; previous = null; };
+    const tick = (now: number) => {
+      if (previous !== null) elapsed.current += Math.min((now - previous) / 1000, 0.1);
+      previous = now;
+      if (now - painted >= 32) { setTime(elapsed.current); painted = now; }
+      frame = requestAnimationFrame(tick);
     };
-    const fail = () => {
-      contextLost = true;
+    const sync = () => {
       stop();
-      if (!disposed) setFallback(true);
+      if (!paused && !reduced && visible && !document.hidden) frame = requestAnimationFrame(tick);
     };
-    const onContextLost = (event: Event) => { event.preventDefault(); fail(); };
-    const cleanup = () => {
-      if (disposed) return;
-      disposed = true;
-      stop();
-      controlsRef.current = null;
-      resizeObserver?.disconnect();
-      intersectionObserver?.disconnect();
-      document.removeEventListener('visibilitychange', sync);
-      window.removeEventListener('resize', resize);
-      renderer?.domElement.removeEventListener('webglcontextlost', onContextLost);
-      geometries.forEach((geometry) => geometry.dispose());
-      materials.forEach((material) => material.dispose());
-      environment?.dispose();
-      room?.dispose();
-      pmrem?.dispose();
-      renderer?.dispose();
-      renderer?.forceContextLoss();
-      renderer?.domElement.remove();
-    };
-
-    function pose(time: number) {
-      const cycle = time % 12;
-      const smooth = (n: number) => { const t = THREE.MathUtils.clamp(n, 0, 1); return t * t * (3 - 2 * t); };
-      const assembly = cycle < 5.6 ? smooth((cycle - 1.5) / 2.7) : 1 - smooth((cycle - 7.1) / 3.2);
-      cubes.forEach((cube, index) => {
-        const start = initial[index];
-        const end = mode === 'hero' ? STACK[index] : start;
-        const blend = mode === 'hero' ? assembly : 0;
-        cube.scale.set(
-          THREE.MathUtils.lerp(1, 2.15, blend),
-          THREE.MathUtils.lerp(1, 0.32, blend),
-          THREE.MathUtils.lerp(1, 2.15, blend),
-        );
-        const float = department || settingsRef.current.reduced ? 0 : Math.sin(time * 0.55 + index * 0.8) * 0.045 * (1 - blend);
-        cube.position.set(
-          THREE.MathUtils.lerp(start[0], end[0], blend),
-          THREE.MathUtils.lerp(start[1], end[1], blend) + float,
-          THREE.MathUtils.lerp(start[2], end[2], blend),
-        );
-      });
+    let observer: IntersectionObserver | undefined;
+    if (typeof IntersectionObserver !== 'undefined' && host.current) {
+      observer = new IntersectionObserver(([entry]) => { visible = entry.isIntersecting; sync(); });
+      observer.observe(host.current);
     }
-    function render() {
-      if (!renderer || disposed || contextLost || !width || !height) return;
-      try { renderer.render(scene, camera); } catch { fail(); }
-    }
-    function tick(now: number) {
-      frame = 0;
-      if (disposed || contextLost) return;
-      if (lastTime !== null) elapsed += Math.min((now - lastTime) / 1000, 0.1);
-      lastTime = now;
-      pose(elapsed);
-      render();
-      if (!contextLost) frame = requestAnimationFrame(tick);
-    }
-    function sync() {
-      stop();
-      if (disposed || contextLost) return;
-      pose(elapsed);
-      if (visible && !document.hidden) {
-        render();
-        if (!settingsRef.current.paused && !settingsRef.current.reduced && mode !== 'department') frame = requestAnimationFrame(tick);
-      }
-    }
-    function resize() {
-      if (!renderer || disposed || contextLost) return;
-      const bounds = host!.getBoundingClientRect();
-      width = Math.round(bounds.width);
-      height = Math.round(bounds.height);
-      if (!width || !height) { stop(); return; }
-      const aspect = width / height;
-      const halfHeight = department ? 2.45 : 3.25;
-      const fitHeight = Math.max(halfHeight, 3.65 / aspect);
-      camera.left = -fitHeight * aspect;
-      camera.right = fitHeight * aspect;
-      camera.top = fitHeight;
-      camera.bottom = -fitHeight;
-      camera.updateProjectionMatrix();
-      renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.75));
-      renderer.setSize(width, height, false);
-      sync();
-    }
+    document.addEventListener('visibilitychange', sync);
+    sync();
+    return () => { stop(); observer?.disconnect(); document.removeEventListener('visibilitychange', sync); };
+  }, [paused, reduced]);
+  return { host, time, elapsed };
+}
 
-    setFallback(true);
-    try {
-      renderer = new THREE.WebGLRenderer({ alpha: true, antialias: true, powerPreference: 'low-power' });
-      renderer.setClearColor(0x000000, 0);
-      renderer.outputColorSpace = THREE.SRGBColorSpace;
-      renderer.toneMapping = THREE.ACESFilmicToneMapping;
-      renderer.toneMappingExposure = 0.85;
-      renderer.domElement.className = 'nvop-scene-canvas';
-      renderer.domElement.setAttribute('aria-hidden', 'true');
-      Object.assign(renderer.domElement.style, { position: 'absolute', inset: '0', width: '100%', height: '100%', pointerEvents: 'none' });
-      renderer.domElement.addEventListener('webglcontextlost', onContextLost);
-      host.appendChild(renderer.domElement);
+interface BlockProps {
+  x: number;
+  y: number;
+  width?: number;
+  depth?: number;
+  height?: number;
+  color?: string;
+  wire?: boolean;
+  opacity?: number;
+  id: string;
+}
 
-      pmrem = new THREE.PMREMGenerator(renderer);
-      room = new RoomEnvironment();
-      environment = pmrem.fromScene(room, 0.04);
-      scene.environment = environment.texture;
-      scene.environmentIntensity = 0.45;
-      scene.add(new THREE.AmbientLight(0x7293ff, 0.45));
-      const key = new THREE.DirectionalLight(0xc1d2ff, 2.4);
-      key.position.set(-3, 7, 6);
-      scene.add(key);
-      const rim = new THREE.DirectionalLight(0x375aff, 1.8);
-      rim.position.set(4, 3, -4);
-      scene.add(rim);
-      const fill = new THREE.DirectionalLight(0xa9bfff, 0.65);
-      fill.position.set(1, -1, 4);
-      scene.add(fill);
+/** The shared projection keeps every scene crisp at small sizes, without a renderer. */
+function Block({ x, y, width = 64, depth = 32, height = 46, color = BLUE, wire = false, opacity = 1, id }: BlockProps) {
+  const top: Point[] = [[0, -depth / 2], [width / 2, 0], [0, depth / 2], [-width / 2, 0]];
+  const left: Point[] = [[-width / 2, 0], [0, depth / 2], [0, depth / 2 + height], [-width / 2, height]];
+  const right: Point[] = [[0, depth / 2], [width / 2, 0], [width / 2, height], [0, depth / 2 + height]];
+  return <g transform={`translate(${x} ${y})`} opacity={opacity} strokeLinejoin="round" strokeWidth=".75">
+    {wire ? <>
+      <path d={`M0 ${-depth / 2}V${height - depth / 2}L${-width / 2} ${height}M0 ${height - depth / 2}L${width / 2} ${height}`} fill="none" stroke={INK} strokeOpacity=".25" />
+      <polygon points={points(top)} fill="none" stroke={INK} />
+      <polygon points={points(left)} fill="none" stroke={INK} />
+      <polygon points={points(right)} fill="none" stroke={INK} />
+    </> : <>
+      <polygon points={points(left)} fill={color} stroke={color} />
+      <polygon points={points(right)} fill={color} stroke={color} />
+      <polygon points={points(right)} fill="#061853" fillOpacity=".18" />
+      <polygon points={points(top)} fill={color} stroke={color} />
+      <polygon points={points(top)} fill={`url(#${id}-face)`} stroke="#d2ddff" strokeOpacity=".34" />
+      <path d={`M${-width / 2} 0L0 ${depth / 2}L${width / 2} 0M0 ${depth / 2}V${depth / 2 + height}`} fill="none" stroke="#d7e0ff" strokeOpacity=".4" />
+    </>}
+  </g>;
+}
 
-      const cubeGeometry = trackGeometry(new RoundedBoxGeometry(0.92, 0.92, 0.92, 3, 0.045));
-      const cubeOutline = trackGeometry(new THREE.EdgesGeometry(trackGeometry(new THREE.BoxGeometry(0.921, 0.921, 0.921))));
-      const edgeMaterial = trackMaterial(new THREE.LineBasicMaterial({ color: department ? 0xffffff : 0x9aafff, transparent: true, opacity: 0.13 }));
-      const blue = trackMaterial(new THREE.MeshPhysicalMaterial({ color: 0x0734df, metalness: 0.48, roughness: 0.23, clearcoat: 0.52, clearcoatRoughness: 0.18, envMapIntensity: 0.85 }));
-      const palette = department ? [
-        trackMaterial(new THREE.MeshPhysicalMaterial({ color: 0xc99d3b, metalness: 0.46, roughness: 0.29, clearcoat: 0.6 })),
-        blue,
-        trackMaterial(new THREE.MeshPhysicalMaterial({ color: 0xd07c6e, metalness: 0.2, roughness: 0.25, clearcoat: 0.7 })),
-      ] : [blue];
-      initial.forEach((_, index) => {
-        const cube = new THREE.Group();
-        cube.add(new THREE.Mesh(cubeGeometry, palette[department ? index : 0]));
-        cube.add(new THREE.LineSegments(cubeOutline, edgeMaterial));
-        cubes.push(cube);
-        stage.add(cube);
-      });
+function Globe({ x, y, radius = 28, opacity = 1, rotation = 0 }: { x: number; y: number; radius?: number; opacity?: number; rotation?: number }) {
+  return <g transform={`translate(${x} ${y}) rotate(${rotation})`} fill="none" stroke={INK} strokeWidth=".65" opacity={opacity}>
+    <circle r={radius} /><ellipse rx={radius * .4} ry={radius} /><ellipse rx={radius * .78} ry={radius} />
+    <ellipse rx={radius} ry={radius * .35} /><ellipse rx={radius} ry={radius * .72} />
+    <path d={`M0 ${-radius}V${radius}M${-radius} 0H${radius}`} />
+  </g>;
+}
 
-      const lineMaterial = trackMaterial(new THREE.LineBasicMaterial({ color: department ? 0x988f80 : 0xa4a6b0, transparent: true, opacity: department ? 0.18 : 0.22, depthWrite: false }));
-      function addLine(points: THREE.Vector3[], closed = false) {
-        const geometry = trackGeometry(new THREE.BufferGeometry().setFromPoints(points));
-        stage.add(closed ? new THREE.LineLoop(geometry, lineMaterial) : new THREE.Line(geometry, lineMaterial));
-      }
-      if (department) {
-        const platform = new THREE.Mesh(trackGeometry(new RoundedBoxGeometry(4.4, 0.13, 2.8, 3, 0.05)), trackMaterial(new THREE.MeshStandardMaterial({ color: 0xe7e1d5, roughness: 0.8, metalness: 0.04 })));
-        platform.position.y = -0.57;
-        stage.add(platform);
-      } else {
-        [2.7, 3.2].forEach((radius) => {
-          addLine(Array.from({ length: 129 }, (_, i) => {
-            const angle = i / 128 * Math.PI * 2;
-            return new THREE.Vector3(Math.cos(angle) * radius, -1.23, Math.sin(angle) * radius * 0.8);
-          }));
-        });
-        addLine([new THREE.Vector3(-2.8, -1.23, -1.85), new THREE.Vector3(2.8, -1.23, -1.85), new THREE.Vector3(2.8, -1.23, 1.85), new THREE.Vector3(-2.8, -1.23, 1.85)], true);
-        [[-2.8, -1.85], [2.8, -1.85], [2.8, 1.85]].forEach(([x, z]) => addLine([new THREE.Vector3(x, -1.23, z), new THREE.Vector3(x, 1.8, z)]));
-        const ghostGeometry = trackGeometry(new THREE.EdgesGeometry(trackGeometry(new THREE.BoxGeometry(0.93, 0.93, 0.93))));
-        const ghostMaterial = trackMaterial(new THREE.LineBasicMaterial({ color: 0x8d96b4, transparent: true, opacity: 0.18 }));
-        [[-2.1, 0.65, -0.4], [2.1, 1.25, -0.6]].forEach(([x, y, z]) => {
-          const ghost = new THREE.LineSegments(ghostGeometry, ghostMaterial);
-          ghost.position.set(x, y, z);
-          stage.add(ghost);
-        });
-      }
-      pose(0);
-      controlsRef.current = sync;
-      if (typeof ResizeObserver !== 'undefined') {
-        resizeObserver = new ResizeObserver(resize);
-        resizeObserver.observe(host);
-      } else window.addEventListener('resize', resize);
-      if (typeof IntersectionObserver !== 'undefined') {
-        intersectionObserver = new IntersectionObserver(([entry]) => { visible = entry.isIntersecting; sync(); }, { rootMargin: '0px' });
-        intersectionObserver.observe(host);
-      }
-      document.addEventListener('visibilitychange', sync);
-      resize();
-      if (!contextLost) setFallback(false);
-    } catch {
-      cleanup();
-      setFallback(true);
+function Tag({ x, y, text = 'NERVE', light = false }: { x: number; y: number; text?: string; light?: boolean }) {
+  return <g transform={`translate(${x} ${y})`}>
+    <path d="M0 0 31 15" stroke={light ? '#8e9497' : INK} strokeWidth=".7" />
+    <text x="3" y="-3" fill={light ? '#454a4d' : '#c0c5cc'} fontSize="8" letterSpacing="1.4" transform="rotate(26)">{text}</text>
+  </g>;
+}
+
+function Hero({ time, id, still }: { time: number; id: string; still: boolean }) {
+  const t = still ? 6.65 : (time * 1.25) % 9.6;
+  const expand = ease((t - .85) / 1.65);
+  const blue = ease((t - 2.1) / 1.0);
+  const gather = ease((t - 4.25) / 1.2);
+  const layers = ease((t - 5.2) / .8) * (1 - ease((t - 8) / 1.05));
+  const unwind = ease((t - 8.1) / 1.3);
+  const dispersed = [[212, 192, 75], [350, 130, 65], [323, 270, 57], [411, 297, 29]];
+  const globeOpacity = 1 - ease((t - .8) / 1.2) + layers;
+  return <>
+    <g fill="none" stroke={INK} strokeWidth=".65" opacity={expand * .55 * (1 - unwind)}>
+      <ellipse cx="305" cy="228" rx="110" ry="151" transform="rotate(26 305 228)" />
+      <ellipse cx="305" cy="228" rx="68" ry="151" transform="rotate(-24 305 228)" />
+      <path d="M300 76V382M204 173V310M352 108V293M410 276V348" />
+      <path d="m183 286 118 62 133-67M219 122l82-42 98 49" strokeDasharray="2 5" />
+    </g>
+    <Tag x={323} y={77} />
+    {dispersed.map(([x, y, size], i) => {
+      const open = expand * (1 - gather) * (1 - unwind);
+      const cx = mix(300, x, open);
+      const cy = mix(212 + i * 17, y, open);
+      const opacity = expand * (1 - layers) * (1 - unwind);
+      return <g key={i}>
+        <Block id={id} x={cx} y={cy} width={mix(46, size, open)} depth={mix(23, size * .5, open)} height={mix(24, size * .67, open)} wire opacity={opacity * (1 - blue)} />
+        <Block id={id} x={cx} y={cy} width={mix(46, size, open)} depth={mix(23, size * .5, open)} height={mix(24, size * .67, open)} opacity={opacity * blue} />
+      </g>;
+    })}
+    <g opacity={layers}>
+      {Array.from({ length: 6 }, (_, i) => <Block key={i} id={id} x={300} y={291 - i * 17} width={mix(62, 139, ease((t - 5.45) / .95))} depth={mix(31, 69, ease((t - 5.45) / .95))} height={7} />)}
+      <path d="M300 147V169" stroke={INK} strokeWidth=".7" />
+    </g>
+    <Globe x={300} y={mix(220, 139, layers)} radius={mix(31, 18, layers)} opacity={Math.min(1, globeOpacity + unwind)} rotation={still ? 15 : time * 4} />
+    <g fill={INK} fontSize="7" letterSpacing="1" opacity={expand * (1 - unwind) * .7}>
+      <text x="405" y="357">01 / CONNECTED</text><text x="130" y="367">OPERATIONS SYSTEM</text>
+    </g>
+  </>;
+}
+
+function Pill({ x, y, text, opacity = 1 }: { x: number; y: number; text: string; opacity?: number }) {
+  const width = Math.min(142, text.length * 5.2 + 20);
+  return <g transform={`translate(${Math.max(72 + width / 2, Math.min(528 - width / 2, x))} ${Math.max(76, Math.min(389, y))})`} opacity={opacity}>
+    <rect x={-width / 2} y="-10" width={width} height="20" rx="10" fill="#e8e9e6" />
+    <text textAnchor="middle" y="3" fill="#2d343c" fontSize="8.5">{text}</text>
+  </g>;
+}
+
+function Workspace({ time, id, still }: { time: number; id: string; still: boolean }) {
+  const names = ['Daily reports', 'Projects', 'Approvals', 'KRAs', 'Team roles', 'Calendar'];
+  return <>
+    <g fill="none" stroke={INK} strokeWidth=".7" opacity=".65">
+      {[0, 60, -60].map(angle => <ellipse key={angle} cx="300" cy="236" rx="181" ry="59" transform={`rotate(${angle} 300 236)`} />)}
+    </g>
+    {names.map((name, i) => {
+      const a = Math.floor(i / 3) * Math.PI + time * .15 + (i % 3) * .12;
+      const rotation = [0, Math.PI / 3, -Math.PI / 3][i % 3];
+      const ox = Math.cos(a) * 181;
+      const oy = Math.sin(a) * 59;
+      const x = 300 + ox * Math.cos(rotation) - oy * Math.sin(rotation);
+      const y = 236 + ox * Math.sin(rotation) + oy * Math.cos(rotation);
+      const reveal = still ? 1 : .45 + .55 * ease((Math.sin(time * .6 + i) + .5) / 1.5);
+      return <g key={name}>
+        <Block id={id} x={x} y={y} width={13} depth={7} height={9} wire={i % 2 === 0} />
+        <path d={`M${x} ${y + 9}v13`} stroke={INK} strokeWidth=".6" />
+        <Pill x={x + (x < 300 ? -18 : 18)} y={y + (i % 2 ? 32 : -20)} text={name} opacity={reveal} />
+      </g>;
+    })}
+    <Block id={id} x={300} y={211} width={76} depth={38} height={52} />
+    <Tag x={284} y={203} />
+  </>;
+}
+
+function Knowledge({ time, id, still }: { time: number; id: string; still: boolean }) {
+  const build = still ? 1 : ease((Math.sin(time * .55 - .8) + 1) / 2);
+  return <>
+    <g fill="none" stroke={INK} strokeWidth=".7">
+      {[0, 1, 2, 3].map(i => {
+        const w = mix(85, 196 + i * 36, build);
+        const d = w * .48;
+        const y = 239 + i * 16 * build;
+        return <g key={i} opacity={.3 + i * .13}>
+          <path d={`M300 ${y - d / 2}l${w / 2} ${d / 2}-${w / 2} ${d / 2}-${w / 2}-${d / 2}Z`} />
+          <path d={`M${300 - w / 2} ${y}v12l${w / 2} ${d / 2} ${w / 2}-${d / 2}v-12`} strokeDasharray="2 4" />
+        </g>;
+      })}
+    </g>
+    <Block id={id} x={300} y={mix(203, 224, build)} width={mix(76, 91, build)} depth={mix(38, 45, build)} height={mix(51, 7, build)} />
+    <Tag x={283} y={mix(196, 217, build)} />
+    <g opacity={build} fill={INK} fontSize="8" letterSpacing=".5" stroke={INK} strokeWidth=".6">
+      {['Documents', 'Decisions', 'Team context'].map((label, i) => <g key={label} transform={`translate(139 ${326 + i * 21})`}>
+        <circle cy="-2" r="2" fill={i === 1 ? BLUE : 'none'} /><path d="M8-2H43" /><text x="51" stroke="none">{label}</text><path d="M150-2h34" opacity=".4" />
+      </g>)}
+    </g>
+  </>;
+}
+
+function Insights({ time, id, still }: { time: number; id: string; still: boolean }) {
+  const build = still ? 1 : ease((Math.sin(time * .5 - 1) + 1) / 2);
+  const height = mix(50, 112, build);
+  return <>
+    <g fill="none" stroke={INK} strokeWidth=".65" opacity=".65">
+      <path d="m128 312 171 82 174-84M300 394V99M180 287v55M420 286v51" />
+      <path d="M264 200V376M336 200V376M300 179V358" strokeDasharray="2 5" />
+      {[0, 1, 2, 3].map(i => <path key={i} d={`m${183 + i * 32} ${339 + i * 15} 6-3m${149 + i * 32} ${322 + i * 15} 6-3`} />)}
+    </g>
+    <Block id={id} x={300} y={284 - height} width={88} depth={44} height={height} wire opacity={1 - build} />
+    <Block id={id} x={300} y={284 - height} width={88} depth={44} height={height} opacity={build} />
+    <Tag x={284} y={275 - height} />
+    <g fill="none" stroke={INK} strokeWidth=".7" opacity={build}>
+      <path d={`M346 ${219 - height / 2}h41v-22h24M254 250h-45v25h-21`} />
+    </g>
+    <Pill x={438} y={193 - height / 2} text="Team insights" opacity={build} />
+    <text x="132" y="293" fill={INK} fontSize="8" opacity={build}>Team performance</text>
+    <text x="375" y="365" fill={INK} fontSize="8">WORK / TIME</text>
+  </>;
+}
+
+function Automation({ time, id, still }: { time: number; id: string; still: boolean }) {
+  const build = still ? 1 : ease((Math.sin(time * .5 - .8) + 1) / 2);
+  return <>
+    <g fill="none" stroke={INK} strokeWidth=".65" opacity=".6">
+      <path d="m124 266 70 35v37l106 51 162-81v-42M124 266v-42l62-31M462 266v-42l-62-31" />
+      <path d="m124 224 46 23m292-23-46 23" strokeDasharray="3 5" />
+      {[0, 1, 2].map(i => <path key={i} d={`m${137 + i * 11} ${292 + i * 5} 14 7v8l-14-7Z`} />)}
+    </g>
+    {[0, 1, 2].map(i => <Block key={i} id={id} x={300} y={296 - i * 21} width={181 - i * 42} depth={90 - i * 21} height={12} wire={build < .35} opacity={.35 + build * .65} />)}
+    <Block id={id} x={300} y={mix(181, 220, build)} width={mix(82, 54, build)} depth={mix(41, 27, build)} height={mix(56, 37, build)} />
+    <Tag x={284} y={mix(173, 212, build)} />
+    <g opacity={build}>
+      <Pill x={171} y={193} text="Questions" /><Pill x={429} y={193} text="Answers" />
+      <circle cx="186" cy="193" r="2" fill={BLUE} /><circle cx="415" cy="193" r="2" fill={BLUE} />
+      <text x="132" y="370" fill={INK} fontSize="8" letterSpacing="1">ASK NERVE AI</text>
+    </g>
+  </>;
+}
+
+interface DepartmentSet { variant: number; labels: readonly string[] }
+function Department({ time, id, current, outgoing, progress, still }: {
+  time: number;
+  id: string;
+  current: DepartmentSet;
+  outgoing: DepartmentSet | null;
+  progress: number;
+  still: boolean;
+}) {
+  const renderCubes = (set: DepartmentSet, old: boolean) => {
+    const palette = PALETTES[((Math.trunc(set.variant) % PALETTES.length) + PALETTES.length) % PALETTES.length];
+    return [0, 1, 2].map(i => {
+      const entered = !outgoing || still ? 1 : ease((progress - .58 - i * .11) / .2);
+      const exit = old ? ease(progress / .28) : 0;
+      const opacity = old ? 1 - exit : entered;
+      const x = 227 + i * 77;
+      const baseY = 226 + i * 23;
+      const lift = old ? -exit * 58 : -(1 - entered) * 68;
+      const breathe = still ? 0 : Math.sin(time * .65 + i * .8) * 1.5;
+      const name = set.labels[i] || DEFAULT_LABELS[i];
+      return <g key={`${old ? 'out' : 'in'}-${i}`} data-block-label={name} data-block-set={old ? 'outgoing' : 'current'} opacity={opacity} transform={`translate(0 ${lift + breathe})`}>
+        <Block id={id} x={x} y={baseY} width={69} depth={31} height={54} color={palette[i]} />
+        <path d={`M${x} ${baseY - 16}V${baseY - 39}`} fill="none" stroke="#74797b" strokeWidth=".65" />
+        <rect x={x - 42} y={baseY - 60} width="84" height="23" rx="1.5" fill="#41474b" />
+        <text x={x} y={baseY - 46} textAnchor="middle" fill="#f1f2ed" fontSize="8" textLength={name.length > 15 ? 74 : undefined} lengthAdjust="spacingAndGlyphs">{name}</text>
+        <text x={x - 23} y={baseY + 27} fill="#343e45" fillOpacity=".65" fontSize="7">0{i + 1}</text>
+        <path d={`M${x - 24} ${baseY + 38}h22m-22 4h15`} stroke="#3b4349" strokeWidth=".7" opacity=".5" />
+      </g>;
+    });
+  };
+  return <>
+    <g stroke="#9b9d96" strokeWidth=".8" fill="#f5f4ed" strokeLinejoin="round">
+      <path d="m140 273 77-38 257 77-77 39Z" />
+      <path d="m140 273 257 78v29l-257-78Z" fill="#eeeee7" />
+      <path d="m397 351 77-39v29l-77 39Z" fill="#e8e9e1" />
+      <path d="m150 299 10 3v9l-10-3Zm3 2v4l4 1v-4" fill="none" stroke="#51564e" />
+      <text x="168" y="312" fontSize="9" letterSpacing="1" fill="#51564e" stroke="none" transform="rotate(17 168 312)">NERVE</text>
+    </g>
+    <g fill="none" stroke="#a1a49d" strokeWidth=".65" opacity=".8">
+      <path d="M156 259h-27v-64h-24M437 288h34v-76h22M471 251h22" />
+      <circle cx="156" cy="259" r="2" /><circle cx="437" cy="288" r="2" />
+    </g>
+    {[{ x: 77, y: 167, text: 'Team input' }, { x: 467, y: 185, text: 'Shared context' }, { x: 467, y: 235, text: 'Connected work' }].map(card => <g key={card.text} transform={`translate(${card.x} ${card.y})`}>
+      <rect width="66" height="31" rx="1" fill="#f3f3ec" stroke="#bdc0b7" strokeWidth=".65" />
+      <path d="m8 9 4-2 4 2-4 2Zm0 0v5l4 2 4-2V9m-4 2v5" fill="none" stroke="#7e877b" strokeWidth=".6" />
+      <text x="7" y="25" fill="#62695f" fontSize="6.5">{card.text}</text>
+    </g>)}
+    {outgoing && progress < .28 && !still && renderCubes(outgoing, true)}
+    {renderCubes(current, false)}
+  </>;
+}
+
+/** Decorative diagram. Its parent supplies a concrete height and background. */
+export default function OperationsScene({ mode = 'hero', paused = false, reduced = false, variant = 0, labels = DEFAULT_LABELS }: OperationsSceneProps) {
+  const id = `nvop-${useId().replace(/:/g, '')}`;
+  const { host, time, elapsed } = useSceneClock(paused, reduced);
+  const current = useRef<DepartmentSet>({ variant, labels });
+  const [transition, setTransition] = useState<{ outgoing: DepartmentSet; started: number } | null>(null);
+  // Label edits update immediately; a selected department drives one finite swap.
+  useLayoutEffect(() => {
+    if (current.current.variant !== variant) {
+      const changing = transition && elapsed.current - transition.started < SWAP_DURATION;
+      setTransition(paused || reduced || changing ? null : { outgoing: current.current, started: elapsed.current });
     }
-    return cleanup;
-  }, [mode]);
-
-  return (
-    <div className={`nvop-scene nvop-scene--${mode}`} aria-hidden="true" style={{ width: '100%', height: '100%', position: 'relative', pointerEvents: 'none' }}>
-      <div ref={hostRef} className="nvop-scene-host" style={{ position: 'absolute', inset: 0, visibility: fallback ? 'hidden' : 'visible' }} />
-      {fallback && <SceneFallback mode={mode} />}
-    </div>
-  );
+    current.current = { variant, labels };
+  }, [variant, labels, elapsed, paused, reduced, transition]);
+  const still = reduced || typeof requestAnimationFrame !== 'function';
+  const progress = transition ? clamp((time - transition.started) / SWAP_DURATION) : 1;
+  const heroTime = (time * 1.25) % 9.6;
+  const phase = mode === 'hero'
+    ? still ? 'layers' : ['globe', 'wireframes', 'orbit', 'gather', 'layers', 'unwind'][heroTime < .85 ? 0 : heroTime < 2.7 ? 1 : heroTime < 4.25 ? 2 : heroTime < 5.45 ? 3 : heroTime < 8.1 ? 4 : 5]
+    : mode === 'department' ? (progress < .28 && !still ? 'outgoing' : progress < .58 && !still ? 'platform' : progress < 1 && !still ? 'incoming' : 'assembled') : 'connected';
+  return <div ref={host} className={`nvop-scene nvop-scene--${mode}`} aria-hidden="true" style={{ width: '100%', height: '100%', position: 'relative', pointerEvents: 'none' }}>
+    <svg className="nvop-scene-svg" data-scene-mode={mode} data-motion-phase={phase} viewBox="0 0 600 460" width="100%" height="100%" aria-hidden="true" focusable="false" style={{ display: 'block', overflow: 'hidden' }}>
+      <defs><linearGradient id={`${id}-face`} x1="0" y1="0" x2="1" y2="1"><stop stopColor="#ffffff" stopOpacity=".12" /><stop offset="1" stopColor="#ffffff" stopOpacity="0" /></linearGradient></defs>
+      {mode === 'hero' && <Hero id={id} time={time} still={still} />}
+      {mode === 'workspace' && <Workspace id={id} time={time} still={still} />}
+      {mode === 'knowledge' && <Knowledge id={id} time={time} still={still} />}
+      {mode === 'insights' && <Insights id={id} time={time} still={still} />}
+      {mode === 'automation' && <Automation id={id} time={time} still={still} />}
+      {mode === 'department' && <Department id={id} time={time} current={{ variant, labels }} outgoing={transition?.outgoing ?? null} progress={progress} still={still} />}
+    </svg>
+  </div>;
 }
