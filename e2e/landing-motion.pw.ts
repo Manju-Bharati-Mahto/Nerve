@@ -53,8 +53,8 @@ test('scrolling expands the illustrative sheet and advances the pinned workflow'
   for (const [index, name] of ['Workspace', 'Knowledge', 'Insights', 'Ask AI'].entries()) {
     await rail.locator(`a[href="#workflow-${index}"]`).click()
     await expect(rail.locator('[aria-current="step"]')).toContainText(name)
-    await expect(page.locator(`[data-workflow="${index}"] .nvop-workflow-visual`)).toHaveAttribute('aria-label', new RegExp(name))
-    await expect(page.locator(`[data-workflow="${index}"] .nvop-scene-svg`)).toBeVisible()
+    await expect(page.locator(`.nvop-workflow-visual`)).toHaveAttribute('aria-label', new RegExp(name))
+    await expect(page.locator(`.nvop-workflow-visual .nvop-scene-svg`)).toBeVisible()
   }
 })
 
@@ -139,21 +139,20 @@ test('department changes clear and reassemble the blocks while retaining their p
   await expect(page.getByRole('tab', { name: 'Design', exact: true })).toBeFocused()
 })
 
-test('the full-width outro pins and reveals the brand with scroll', async ({ page }) => {
+test('the full-width brand finish reveals on entry and stays legible', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 1000 })
   await page.goto(origin)
   const outro = page.locator('.nvop-outro')
   const mark = page.locator('.nvop-outro-mark')
-  const scroll = async (progress: number) => outro.evaluate((element, value) => {
-    window.scrollTo(0, element.getBoundingClientRect().top + scrollY + (element.clientHeight - innerHeight) * value)
-  }, progress)
-  await scroll(0)
+  await outro.evaluate(element => window.scrollTo(0, element.getBoundingClientRect().top + scrollY - innerHeight * .6))
   await expect(mark).toHaveCSS('opacity', '0')
-  await scroll(.65)
+  await outro.evaluate(element => window.scrollTo(0, element.getBoundingClientRect().top + scrollY))
   await expect(mark).toHaveCSS('opacity', '1')
   const pin = await page.locator('.nvop-outro-pin').boundingBox()
   expect(pin!.y).toBeCloseTo(0, 0)
   expect(pin!.width).toBe(1440)
+  await expect(page.locator('.nvop-outro-bars')).toHaveCount(0)
+  await expect(page.locator('.nvop-outro-backdrop')).toBeVisible()
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(1440)
   await page.emulateMedia({ reducedMotion: 'reduce' })
   await expect(page.locator('.nvop-outro-pin')).toHaveCSS('position', 'relative')
@@ -175,4 +174,86 @@ test('paused and rapid department selection show the newly selected blocks', asy
   await expect(scene).toHaveAttribute('data-motion-phase', 'assembled')
   await expect(scene.locator('[data-block-label="Shoots"]')).toHaveAttribute('opacity', '1')
   await expect(scene.locator('[data-block-set="outgoing"]')).toHaveCount(0)
+})
+
+test('black canvas reaches every viewport edge', async ({ page }) => {
+  for (const width of [320, 390, 1440, 1920]) {
+    await page.setViewportSize({ width, height: 1000 })
+    await page.goto(origin)
+    await expect(page.getByRole('heading', { level: 1 })).toBeVisible()
+    const stage = await page.locator('.nvop-stage').boundingBox()
+    expect(stage!.x).toBe(0)
+    expect(stage!.width).toBe(width)
+    await expect(page.locator('.nvop')).toHaveCSS('background-color', 'rgb(12, 13, 14)')
+    await expect(page.locator('.nvop')).toHaveCSS('padding', '0px')
+    await expect(page.locator('.nvop-studio-label')).toHaveCount(0)
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width)
+  }
+})
+
+test('operations title, copy and one continuously animated diagram stay in the same pinned stage', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 1000 })
+  await page.goto(origin)
+  const story = page.locator('#workflows')
+  const visual = page.locator('.nvop-workflow-visual')
+  const svg = visual.locator('.nvop-scene-svg')
+  const scroll = async (position: number) => story.evaluate((element, value) => {
+    const header = document.querySelector('.nvop-header')!.getBoundingClientRect().height
+    const pin = element.querySelector('.nvop-operations-pin')!.getBoundingClientRect().height
+    window.scrollTo(0, element.getBoundingClientRect().top + scrollY - header + (element.clientHeight - pin) * value / 3)
+  }, position)
+  await scroll(0)
+  await expect(svg).toBeVisible()
+  await svg.evaluate(element => element.setAttribute('data-test-identity', 'same-svg'))
+  const titleTop = (await page.locator('.nvop-operations-heading').boundingBox())!.y
+  for (const position of [0, .7, 1.35, 2.2, 3]) {
+    await scroll(position)
+    await expect.poll(async () => Number(await story.getAttribute('data-story-position'))).toBeCloseTo(position, 1)
+    await expect(svg).toHaveAttribute('data-test-identity', 'same-svg')
+    const title = await page.locator('.nvop-operations-heading').boundingBox()
+    expect(title!.y).toBeCloseTo(titleTop, 0)
+    for (const selector of ['.nvop-workflow-copy.is-active', '.nvop-workflow-rail', '.nvop-workflow-visual']) {
+      const box = await page.locator(selector).boundingBox()
+      expect(box!.y).toBeGreaterThanOrEqual(76)
+      expect(box!.y + box!.height).toBeLessThanOrEqual(1000)
+    }
+  }
+  await scroll(1.35)
+  await expect(svg.locator('[data-sequence-mode]')).toHaveCount(2)
+  const moving = await svg.innerHTML()
+  await expect.poll(() => svg.innerHTML()).not.toBe(moving)
+})
+
+test('manual operations navigation keeps copy and diagram grouped on mobile and short screens', async ({ page }) => {
+  for (const [width, height] of [[390, 844], [844, 390]]) {
+    await page.setViewportSize({ width, height })
+    await page.goto(origin)
+    const story = page.locator('#workflows')
+    await expect(story).not.toHaveClass(/is-scroll-story/)
+    const rail = page.getByRole('navigation', { name: 'Platform walkthrough' })
+    await rail.locator('a[href="#workflow-2"]').click()
+    await expect(page.locator('.nvop-workflow-copy.is-active')).toHaveAttribute('data-workflow', '2')
+    await expect(page.locator('.nvop-workflow-visual')).toHaveAttribute('aria-label', /Insights/)
+    await expect(page.locator('.nvop-workflow-visual .nvop-scene-svg')).toBeVisible()
+    const copy = await page.locator('.nvop-workflow-copy-stage').boundingBox()
+    const diagram = await page.locator('.nvop-workflow-visual').boundingBox()
+    if (width < 761) expect(diagram!.y - copy!.y - copy!.height).toBeLessThanOrEqual(25)
+    else expect(Math.abs(diagram!.y + diagram!.height / 2 - copy!.y - copy!.height / 2)).toBeLessThan(3)
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width)
+  }
+})
+
+test('workflow deep links work without resize or motion settings pulling the visitor back', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 1000 })
+  await page.goto(`${origin}/#workflow-2`)
+  await expect(page.locator('.nvop-workflow-copy.is-active')).toHaveAttribute('data-workflow', '2')
+  await expect(page.locator('.nvop-workflow-visual')).toHaveAttribute('aria-label', /Insights/)
+  await page.evaluate(() => window.scrollTo({ top: 0, behavior: 'instant' }))
+  await page.setViewportSize({ width: 390, height: 844 })
+  await expect.poll(() => page.evaluate(() => scrollY)).toBeLessThan(100)
+  await page.setViewportSize({ width: 1440, height: 1000 })
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  await expect(page.getByRole('button', { name: 'Animations disabled by reduced motion preference' })).toBeDisabled()
+  await expect.poll(() => page.evaluate(() => scrollY)).toBeLessThan(100)
+  await expect(page.getByRole('heading', { level: 1 })).toBeInViewport()
 })

@@ -8,6 +8,7 @@ interface OperationsSceneProps {
   reduced?: boolean;
   variant?: number;
   labels?: readonly string[];
+  sequenceProgress?: number;
 }
 
 type Point = [number, number];
@@ -15,6 +16,12 @@ const BLUE = '#2447f5';
 const INK = '#85909d';
 const SWAP_DURATION = 2.1;
 const DEFAULT_LABELS = ['People', 'Projects', 'Knowledge'];
+const WORKFLOW_SCENES = [
+  { mode: 'workspace', Scene: Workspace },
+  { mode: 'knowledge', Scene: Knowledge },
+  { mode: 'insights', Scene: Insights },
+  { mode: 'automation', Scene: Automation },
+] as const;
 const PALETTES = [
   ['#edbd3d', '#5475ee', '#ed6e79'],
   ['#add267', '#6680e3', '#d477b9'],
@@ -297,7 +304,7 @@ function Department({ time, id, current, outgoing, progress, still }: {
 }
 
 /** Decorative diagram. Its parent supplies a concrete height and background. */
-export default function OperationsScene({ mode = 'hero', paused = false, reduced = false, variant = 0, labels = DEFAULT_LABELS }: OperationsSceneProps) {
+export default function OperationsScene({ mode = 'hero', paused = false, reduced = false, variant = 0, labels = DEFAULT_LABELS, sequenceProgress }: OperationsSceneProps) {
   const id = `nvop-${useId().replace(/:/g, '')}`;
   const { host, time, elapsed } = useSceneClock(paused, reduced);
   const current = useRef<DepartmentSet>({ variant, labels });
@@ -311,20 +318,27 @@ export default function OperationsScene({ mode = 'hero', paused = false, reduced
     current.current = { variant, labels };
   }, [variant, labels, elapsed, paused, reduced, transition]);
   const still = reduced || typeof requestAnimationFrame !== 'function';
+  const sequencePosition = sequenceProgress === undefined ? undefined : Math.max(0, Math.min(WORKFLOW_SCENES.length - 1, Number.isFinite(sequenceProgress) ? sequenceProgress : 0));
+  const selectedMode = sequencePosition === undefined ? mode : WORKFLOW_SCENES[Math.round(sequencePosition)].mode;
   const progress = transition ? clamp((time - transition.started) / SWAP_DURATION) : 1;
   const heroTime = (time * 1.25) % 9.6;
   const phase = mode === 'hero'
     ? still ? 'layers' : ['globe', 'wireframes', 'orbit', 'gather', 'layers', 'unwind'][heroTime < .85 ? 0 : heroTime < 2.7 ? 1 : heroTime < 4.25 ? 2 : heroTime < 5.45 ? 3 : heroTime < 8.1 ? 4 : 5]
     : mode === 'department' ? (progress < .28 && !still ? 'outgoing' : progress < .58 && !still ? 'platform' : progress < 1 && !still ? 'incoming' : 'assembled') : 'connected';
-  return <div ref={host} className={`nvop-scene nvop-scene--${mode}`} aria-hidden="true" style={{ width: '100%', height: '100%', position: 'relative', pointerEvents: 'none' }}>
-    <svg className="nvop-scene-svg" data-scene-mode={mode} data-motion-phase={phase} viewBox="0 0 600 460" width="100%" height="100%" aria-hidden="true" focusable="false" style={{ display: 'block', overflow: 'hidden' }}>
+  return <div ref={host} className={`nvop-scene nvop-scene--${selectedMode}`} aria-hidden="true" style={{ width: '100%', height: '100%', position: 'relative', pointerEvents: 'none' }}>
+    <svg className="nvop-scene-svg" data-scene-mode={selectedMode} data-scene-position={sequencePosition} data-motion-phase={sequencePosition === undefined ? phase : 'connected'} viewBox="0 0 600 460" width="100%" height="100%" aria-hidden="true" focusable="false" style={{ display: 'block', overflow: 'hidden' }}>
       <defs><linearGradient id={`${id}-face`} x1="0" y1="0" x2="1" y2="1"><stop stopColor="#ffffff" stopOpacity=".12" /><stop offset="1" stopColor="#ffffff" stopOpacity="0" /></linearGradient></defs>
-      {mode === 'hero' && <Hero id={id} time={time} still={still} />}
-      {mode === 'workspace' && <Workspace id={id} time={time} still={still} />}
-      {mode === 'knowledge' && <Knowledge id={id} time={time} still={still} />}
-      {mode === 'insights' && <Insights id={id} time={time} still={still} />}
-      {mode === 'automation' && <Automation id={id} time={time} still={still} />}
-      {mode === 'department' && <Department id={id} time={time} current={{ variant, labels }} outgoing={transition?.outgoing ?? null} progress={progress} still={still} />}
+      {sequencePosition !== undefined ? WORKFLOW_SCENES.map(({ mode: sceneMode, Scene }, index) => {
+        const weight = Math.max(0, 1 - Math.abs(sequencePosition - index));
+        return weight > 0 ? <g key={sceneMode} data-sequence-mode={sceneMode} opacity={weight} transform={`translate(0 ${(index - sequencePosition) * 18})`}><Scene id={id} time={time} still={still} /></g> : null;
+      }) : <>
+        {mode === 'hero' && <Hero id={id} time={time} still={still} />}
+        {mode === 'workspace' && <Workspace id={id} time={time} still={still} />}
+        {mode === 'knowledge' && <Knowledge id={id} time={time} still={still} />}
+        {mode === 'insights' && <Insights id={id} time={time} still={still} />}
+        {mode === 'automation' && <Automation id={id} time={time} still={still} />}
+        {mode === 'department' && <Department id={id} time={time} current={{ variant, labels }} outgoing={transition?.outgoing ?? null} progress={progress} still={still} />}
+      </>}
     </svg>
   </div>;
 }
