@@ -1,237 +1,218 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { lazy, Suspense, useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
-import useEmblaCarousel from 'embla-carousel-react'
-import { Check, ChevronLeft, ChevronRight, CirclePause, CirclePlay, Layers3, Menu, Plus, Workflow, X } from 'lucide-react'
+import {
+  Award, BarChart3, Boxes, CalendarDays, Check, ChevronLeft, ChevronRight,
+  ClipboardList, Clapperboard, Download, FileCheck2, Images, KanbanSquare,
+  Layers3, Menu, Megaphone, Newspaper, Pause, Play, Plus, ReceiptText,
+  Send, ShieldCheck, Sparkles, Workflow, X,
+} from 'lucide-react'
 import BrandLogo from '@/components/BrandLogo'
-import './hope-landing.css'
+import './operations-landing.css'
 
+const OperationsScene = lazy(() => import('./OperationsScene'))
+const clamp = (value: number) => Math.max(0, Math.min(1, value))
 const departments = [
-  { name: 'Branding', image: 'team', title: 'Make every detail count.', description: 'Keep frame inventory, allocations, vendor work and branding requests connected.', steps: ['Frame inventory', 'Requests & quotations', 'Allocations & returns'] },
-  { name: 'Design', image: 'design', title: 'Give good ideas a clear path.', description: 'Bring briefs, projects, reviews and the design gallery into one creative workflow.', steps: ['Project briefs', 'Kanban board', 'Design gallery'] },
-  { name: 'Outreach', image: 'collaborate', title: 'Take your next story further.', description: 'Coordinate campaigns, creators, video approvals and the publishing queue.', steps: ['Campaign planning', 'Video approvals', 'Publishing queue'] },
-  { name: 'Media', image: 'media', title: 'From the first brief to the final cut.', description: 'Connect projects, shoots, equipment and deliverables without losing the context.', steps: ['Shoot calendar', 'Equipment tracking', 'Deliverable links'] },
-  { name: 'SMC', image: 'production', title: 'Keep campus stories connected.', description: 'Organise institute coverage, assigned work and submissions in a shared team workflow.', steps: ['Institute coverage', 'Work assignments', 'Submission reviews'] },
-  { name: 'Content', image: 'crew', title: 'Turn shared knowledge into better work.', description: 'Keep content, knowledge entries and daily reporting within reach of your team.', steps: ['Content workspace', 'Knowledge entries', 'Daily reporting'] },
+  { name: 'Branding', image: 'team', title: 'Every detail. Every request. Connected.', copy: 'Bring frame inventory, allocations, vendor work and branding requests into your team’s workspace.', blocks: ['Inventory', 'Requests', 'Quotations'] },
+  { name: 'Design', image: 'design', title: 'A clear path from brief to final design.', copy: 'Keep project briefs, Kanban boards, reviews and the design gallery close to the people creating the work.', blocks: ['Briefs', 'Kanban', 'Gallery'] },
+  { name: 'Outreach', image: 'collaborate', title: 'Move the next story forward.', copy: 'Coordinate campaigns, creators, video approvals and your publishing queue, with the context in one place.', blocks: ['Campaigns', 'Reviews', 'Publishing'] },
+  { name: 'Media', image: 'media', title: 'From the first shoot to the final cut.', copy: 'Connect projects, shoot calendars, equipment and deliverable links throughout the production workflow.', blocks: ['Projects', 'Shoots', 'Deliverables'] },
+  { name: 'SMC', image: 'production', title: 'Keep campus coverage connected.', copy: 'Organise institute coverage, assign work and bring submissions into a shared review process.', blocks: ['Institutes', 'Assignments', 'Submissions'] },
+  { name: 'Content', image: 'crew', title: 'Keep the knowledge with the work.', copy: 'Bring content, knowledge entries and daily reporting into a workspace your team can return to.', blocks: ['Content', 'Knowledge', 'Reports'] },
 ]
-const capabilities = ['Daily Reports', 'KRA Management', 'Frame Inventory', 'Branding Requests', 'Quotations', 'Design Gallery', 'Kanban Board', 'Outreach Campaigns', 'Video Workflow', 'Publishing Queue', 'Analytics', 'Ask AI', 'Newsletters', 'Leave & Calendar', 'Data Exports']
-const guides = [
-  { category: 'Plan your day', title: 'A clearer picture of the work ahead.', copy: 'Daily reports, KRAs and calendars keep priorities close.', image: 'team', tags: ['Daily Reports', 'KRA Management', 'Leave & Calendar'] },
-  { category: 'Move work forward', title: 'Every request has a next step.', copy: 'Keep requests, quotations and inventory in their team workspace.', image: 'design', tags: ['Branding Requests', 'Quotations', 'Frame Inventory'] },
-  { category: 'Create together', title: 'More room for your next good idea.', copy: 'Connect briefs, design reviews and production workflows.', image: 'production', tags: ['Design Gallery', 'Kanban Board', 'Video Workflow'] },
-  { category: 'Stay connected', title: 'Keep the knowledge with the team.', copy: 'Find information, follow campaigns and share updates.', image: 'collaborate', tags: ['Ask AI', 'Outreach Campaigns', 'Newsletters'] },
+const modules = [
+  { name: 'Daily Reports', icon: ClipboardList, copy: 'Record your work and keep daily activity with your team.' },
+  { name: 'KRA Management', icon: Award, copy: 'Keep responsibilities, scoring and reviews in the same workspace.' },
+  { name: 'Frame Inventory', icon: Boxes, copy: 'Track frames, allocations and returns for branding operations.' },
+  { name: 'Branding Requests', icon: FileCheck2, copy: 'Keep branding work organised from request through review.' },
+  { name: 'Quotations', icon: ReceiptText, copy: 'Manage quotations within the branding request workflow.' },
+  { name: 'Design Gallery', icon: Images, copy: 'Give the team a shared place to find and review design work.' },
+  { name: 'Kanban Board', icon: KanbanSquare, copy: 'Follow design tasks through the stages of the project.' },
+  { name: 'Outreach Campaigns', icon: Megaphone, copy: 'Coordinate campaigns, creators and publishing activity.' },
+  { name: 'Video Workflow', icon: Clapperboard, copy: 'Keep video submissions and approval steps connected.' },
+  { name: 'Publishing Queue', icon: Send, copy: 'Organise approved content and upcoming publishing work.' },
+  { name: 'Analytics', icon: BarChart3, copy: 'Review the operational and campaign information available to your role.' },
+  { name: 'Ask AI', icon: Sparkles, copy: 'Ask questions using your team’s knowledge base.' },
+  { name: 'Newsletters', icon: Newspaper, copy: 'Create updates from the knowledge your team has collected.' },
+  { name: 'Leave & Calendar', icon: CalendarDays, copy: 'Keep leave and calendar planning close to everyday work.' },
+  { name: 'Data Exports', icon: Download, copy: 'Export supported workspace records when you need them elsewhere.' },
 ]
-const clamp = (n: number) => Math.max(0, Math.min(1, n))
+const workflows = [
+  { name: 'Workspace', code: 'WRK', mode: 'workspace' as const, title: 'Manage the work that moves your day.', copy: 'Daily reports, KRAs, projects and approvals. Keep the next step with the work, so every handoff has its context.', tags: ['Daily reports', 'Projects', 'Approvals'] },
+  { name: 'Knowledge', code: 'KNW', mode: 'knowledge' as const, title: 'Bring the information together.', copy: 'From frame inventory and branding requests to uploaded documents, keep the records your team needs inside the same workspace.', tags: ['Documents', 'Inventory', 'Requests'] },
+  { name: 'Insights', code: 'INS', mode: 'insights' as const, title: 'See the picture behind the work.', copy: 'Explore dashboards, campaign activity and exports built around the information your team records and the access your role allows.', tags: ['Dashboards', 'Analytics', 'Exports'] },
+  { name: 'Ask AI', code: 'ASK', mode: 'automation' as const, title: 'Put your team’s knowledge to work.', copy: 'Ask questions from the knowledge base and use your shared information to support the next decision.', tags: ['Questions', 'Knowledge base', 'Answers'] },
+]
+const records = [
+  ['NRV–01', 'Campus branding request', 'Branding', 'Request review', 'In review'],
+  ['NRV–02', 'Event design brief', 'Design', 'Project board', 'In progress'],
+  ['NRV–03', 'Campaign video', 'Outreach', 'Video workflow', 'In review'],
+  ['NRV–04', 'Shoot planning', 'Media', 'Production', 'Planned'],
+  ['NRV–05', 'Institute coverage', 'SMC', 'Assignment', 'Assigned'],
+  ['NRV–06', 'Knowledge entry', 'Content', 'Knowledge base', 'Draft'],
+  ['NRV–07', 'Frame allocation', 'Branding', 'Inventory', 'Allocated'],
+  ['NRV–08', 'Artwork review', 'Design', 'Design gallery', 'In review'],
+  ['NRV–09', 'Publishing plan', 'Outreach', 'Publishing queue', 'Queued'],
+  ['NRV–10', 'Deliverable links', 'Media', 'Project delivery', 'In progress'],
+]
+const navigation = [{ name: 'Platform', href: '#platform' }, { name: 'Modules', href: '#modules' }, { name: 'Departments', href: '#departments' }]
 
 function useReducedMotion() {
   const [reduced, setReduced] = useState(() => window.matchMedia('(prefers-reduced-motion: reduce)').matches)
   useEffect(() => {
-    const query = window.matchMedia('(prefers-reduced-motion: reduce)')
-    const update = () => setReduced(query.matches)
-    query.addEventListener('change', update)
-    return () => query.removeEventListener('change', update)
+    const media = window.matchMedia('(prefers-reduced-motion: reduce)')
+    const update = () => setReduced(media.matches)
+    media.addEventListener('change', update)
+    return () => media.removeEventListener('change', update)
   }, [])
   return reduced
 }
 
-function MotionVideo({ label, reduced, className = '' }: { label: string; reduced: boolean; className?: string }) {
-  const ref = useRef<HTMLVideoElement>(null)
-  const [enabled, setEnabled] = useState(!reduced)
-  const [playing, setPlaying] = useState(false)
-  useEffect(() => setEnabled(!reduced), [reduced])
+function Scene({ mode = 'hero', paused, reduced }: { mode?: 'hero' | 'workspace' | 'knowledge' | 'insights' | 'automation' | 'department'; paused: boolean; reduced: boolean }) {
+  const host = useRef<HTMLDivElement>(null)
+  const [ready, setReady] = useState(false)
   useEffect(() => {
-    const video = ref.current
-    if (!video) return
     const observer = new IntersectionObserver(([entry]) => {
-      if (entry.isIntersecting && enabled) void video.play().catch(() => setPlaying(false))
-      else video.pause()
-    }, { threshold: 0.05 })
-    observer.observe(video)
-    return () => { observer.disconnect(); video.pause() }
-  }, [enabled])
-  return <div className={`nr-video ${className}`}>
-    <video ref={ref} muted loop playsInline preload="metadata" poster="/landing/teamwork-poster.jpg" aria-label={label} onPlay={() => setPlaying(true)} onPause={() => setPlaying(false)}>
-      <source src="/landing/teamwork.mp4" type="video/mp4" />
-    </video>
-    <button type="button" className="nr-video-control" onClick={() => {
-      setEnabled(!playing)
-      if (playing) ref.current?.pause()
-      else void ref.current?.play().catch(() => { setEnabled(false); setPlaying(false) })
-    }} aria-label={`${playing ? 'Pause' : 'Play'} ${label}`}>
-      {playing ? <CirclePause size={22} /> : <CirclePlay size={22} />}
-    </button>
-  </div>
-}
-
-function Count({ value, reduced }: { value: number; reduced: boolean }) {
-  const [count, setCount] = useState(reduced ? value : 0)
-  useEffect(() => {
-    if (reduced) { setCount(value); return }
-    const start = performance.now()
-    let frame: number
-    const tick = (now: number) => {
-      const progress = clamp((now - start) / 850)
-      setCount(Math.round(value * (1 - (1 - progress) ** 3)))
-      if (progress < 1) frame = requestAnimationFrame(tick)
-    }
-    frame = requestAnimationFrame(tick)
-    return () => cancelAnimationFrame(frame)
-  }, [value, reduced])
-  return <span aria-hidden="true">{String(count).padStart(2, '0')}</span>
-}
-
-function Impact({ reduced }: { reduced: boolean }) {
-  const section = useRef<HTMLElement>(null)
-  const [active, setActive] = useState(0)
-  const stats = [{ value: departments.length, label: 'departments. A shared direction.', copy: 'Different teams. Connected work.' }, { value: capabilities.length, label: 'capabilities for the everyday.', copy: 'From planning and approvals to knowledge and reporting.' }, { value: 1, label: 'place to bring it all together.', copy: 'Your people, your processes, your Nerve.' }]
-  useEffect(() => {
-    if (reduced) return
-    let frame = 0
-    const update = () => {
-      frame = 0
-      const element = section.current
-      if (!element) return
-      const rect = element.getBoundingClientRect()
-      const progress = clamp(-rect.top / (rect.height - window.innerHeight))
-      element.style.setProperty('--rise', `${70 - progress * 105}%`)
-      setActive(Math.min(2, Math.floor(progress * 3)))
-    }
-    const scroll = () => { if (!frame) frame = requestAnimationFrame(update) }
-    update()
-    window.addEventListener('scroll', scroll, { passive: true })
-    window.addEventListener('resize', scroll)
-    return () => { cancelAnimationFrame(frame); window.removeEventListener('scroll', scroll); window.removeEventListener('resize', scroll) }
-  }, [reduced])
-  return <section ref={section} className={`nr-impact ${reduced ? 'is-reduced' : ''}`} aria-labelledby="impact-title">
-    <div className="nr-impact-pin">
-      <div className="nr-wave" aria-hidden="true" />
-      <div className="nr-impact-content">
-        <span className="nr-eyebrow">A little more connected. A lot more possible.</span>
-        <h2 id="impact-title">Great work happens<br />when we work together.</h2>
-        {reduced ? <div className="nr-reduced-stats">{stats.map(stat => <div key={stat.value}><strong>{stat.value}</strong><p>{stat.label}</p></div>)}</div> : <div className="nr-stat" aria-hidden="true">
-          <div className="nr-stat-number" key={active}><Count value={stats[active].value} reduced={reduced} /></div>
-          <h3>{stats[active].label}</h3><p>{stats[active].copy}</p>
-          <div className="nr-progress">{stats.map((_, i) => <span key={i} className={i === active ? 'is-active' : ''} />)}</div>
-        </div>}
-        <p className="nr-sr-only">Six departments, fifteen capabilities, one connected workspace.</p>
-      </div>
-    </div>
-  </section>
-}
-
-function DepartmentCarousel({ reduced }: { reduced: boolean }) {
-  const [viewport, api] = useEmblaCarousel({ loop: true, align: 'center', duration: reduced ? 0 : 25 })
-  const [selected, setSelected] = useState(1)
-  const onSelect = useCallback(() => { if (api) setSelected(api.selectedScrollSnap()) }, [api])
-  useEffect(() => {
-    if (!api) return
-    api.scrollTo(1, true)
-    onSelect()
-    api.on('select', onSelect)
-    return () => { api.off('select', onSelect) }
-  }, [api, onSelect])
-  return <section id="departments" className="nr-departments" aria-labelledby="departments-title">
-    <div className="nr-section-heading"><span className="nr-eyebrow">People at the heart of every process</span><h2 id="departments-title">Different strengths.<br />One shared workspace.</h2><p>Built around the way your department works.</p></div>
-    <div className="nr-dept-viewport" ref={viewport} role="region" aria-roledescription="carousel" aria-label="Nerve departments" onKeyDown={event => { if (event.key === 'ArrowLeft') { event.preventDefault(); api?.scrollPrev() } if (event.key === 'ArrowRight') { event.preventDefault(); api?.scrollNext() } }} tabIndex={0}>
-      <div className="nr-dept-track">{departments.map((dept, i) => <article className={`nr-dept-card ${i === selected ? 'is-selected' : ''}`} key={dept.name} aria-label={`${i + 1} of ${departments.length}: ${dept.name}`}>
-        <img src={`/landing/${dept.image}.jpg`} alt="" loading="lazy" />
-        <div className="nr-dept-caption"><span>{dept.name}</span><h3>{dept.title}</h3><p>{dept.description}</p></div>
-      </article>)}</div>
-    </div>
-    <div className="nr-carousel-controls"><button onClick={() => api?.scrollPrev()} aria-label="Previous department"><ChevronLeft /></button><p aria-live="polite">{departments[selected].name} <span> / {String(selected + 1).padStart(2, '0')}</span></p><button onClick={() => api?.scrollNext()} aria-label="Next department"><ChevronRight /></button></div>
-  </section>
-}
-
-function Guides({ reduced }: { reduced: boolean }) {
-  const [viewport, api] = useEmblaCarousel({ align: 'start', containScroll: 'trimSnaps', duration: reduced ? 0 : 25 })
-  const [canPrev, setCanPrev] = useState(false)
-  const [canNext, setCanNext] = useState(true)
-  useEffect(() => {
-    if (!api) return
-    const update = () => { setCanPrev(api.canScrollPrev()); setCanNext(api.canScrollNext()) }
-    update()
-    api.on('select', update).on('reInit', update)
-    return () => { api.off('select', update).off('reInit', update) }
-  }, [api])
-  return <section id="possibilities" className="nr-guides nr-wrap" aria-labelledby="guides-title">
-    <div className="nr-guides-heading"><div><span className="nr-eyebrow">Less chasing. More creating.</span><h2 id="guides-title">Make space for<br />what comes next.</h2></div><div className="nr-carousel-controls"><button disabled={!canPrev} onClick={() => api?.scrollPrev()} aria-label="Previous capabilities"><ChevronLeft /></button><button disabled={!canNext} onClick={() => api?.scrollNext()} aria-label="Next capabilities"><ChevronRight /></button></div></div>
-    <div className="nr-guide-viewport" ref={viewport}><div className="nr-guide-track">{guides.map((guide, i) => <article className="nr-guide" key={guide.category}>
-      <div className={`nr-guide-image nr-guide-image-${i}`}><img src={`/landing/${guide.image}.jpg`} alt="" loading="lazy" /><span className="nr-guide-index">0{i + 1}</span></div>
-      <span className="nr-eyebrow">{guide.category}</span><h3>{guide.title}</h3><p>{guide.copy}</p><div className="nr-tags">{guide.tags.map(tag => <span key={tag}>{tag}</span>)}</div>
-    </article>)}</div></div>
-    <details className="nr-capabilities"><summary>Explore all {capabilities.length} capabilities <Plus size={18} /></summary><div>{capabilities.map(item => <span key={item}><Check size={16} />{item}</span>)}</div></details>
-  </section>
+      if (entry.isIntersecting) { setReady(true); observer.disconnect() }
+    }, { rootMargin: '300px' })
+    if (host.current) observer.observe(host.current)
+    return () => observer.disconnect()
+  }, [])
+  const placeholder = <div className="nvop-scene-placeholder" aria-hidden="true"><Layers3 size={72} strokeWidth={.7} /></div>
+  return <div ref={host} className="nvop-scene-slot">{ready ? <Suspense fallback={placeholder}><OperationsScene mode={mode} paused={paused} reduced={reduced} /></Suspense> : placeholder}</div>
 }
 
 export default function Landing() {
   const reduced = useReducedMotion()
+  const [paused, setPaused] = useState(false)
   const [menuOpen, setMenuOpen] = useState(false)
+  const [activeStep, setActiveStep] = useState(0)
   const [department, setDepartment] = useState(0)
-  const closing = useRef<HTMLElement>(null)
-  const chosen = departments[department]
+  const [spotlight, setSpotlight] = useState(0)
+  const [storyVisible, setStoryVisible] = useState(false)
+  const [storyHover, setStoryHover] = useState(false)
+  const [storyFocus, setStoryFocus] = useState(false)
+  const [storyManual, setStoryManual] = useState(false)
+  const page = useRef<HTMLDivElement>(null)
+  const sheet = useRef<HTMLElement>(null)
+  const outro = useRef<HTMLElement>(null)
+  const story = useRef<HTMLElement>(null)
+  const selectedDepartment = departments[department]
+  const selectedStory = departments[spotlight]
+  const motionStopped = reduced || paused
+
   useEffect(() => {
     const previous = document.title
-    document.title = 'Nerve — Great work, together. | Parul University'
+    document.title = 'Nerve — Your work, connected. | Parul University'
     return () => { document.title = previous }
   }, [])
+
   useEffect(() => {
-    if (reduced) return
+    if (!menuOpen) return
+    const root = page.current
+    root?.querySelector<HTMLAnchorElement>('#nvop-mobile-navigation a')?.focus()
+    const escape = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape') return
+      setMenuOpen(false)
+      root?.querySelector<HTMLButtonElement>('.nvop-menu-button')?.focus()
+    }
+    document.addEventListener('keydown', escape)
+    return () => document.removeEventListener('keydown', escape)
+  }, [menuOpen])
+
+  useEffect(() => {
+    const root = page.current
+    if (!root) return
     let frame = 0
-    const observer = new IntersectionObserver(entries => entries.forEach(entry => {
-      if (entry.isIntersecting) { entry.target.classList.add('nr-visible'); observer.unobserve(entry.target) }
-    }), { threshold: 0.12 })
-    document.querySelectorAll('.nr-page [data-reveal]').forEach(element => observer.observe(element))
+    const steps = Array.from(root.querySelectorAll<HTMLElement>('[data-workflow]'))
     const update = () => {
       frame = 0
-      const element = closing.current
-      if (element) element.style.setProperty('--float', `${(clamp((window.innerHeight - element.getBoundingClientRect().top) / (window.innerHeight + element.offsetHeight)) - .5) * 95}px`)
+      if (sheet.current) {
+        const rect = sheet.current.getBoundingClientRect()
+        const progress = clamp((window.innerHeight * .25 - rect.top) / Math.max(1, rect.height - window.innerHeight * .7))
+        sheet.current.style.setProperty('--sheet-progress', String(motionStopped ? 1 : progress))
+      }
+      if (outro.current) {
+        const rect = outro.current.getBoundingClientRect()
+        outro.current.style.setProperty('--outro-progress', String(motionStopped ? .5 : clamp((window.innerHeight - rect.top) / (window.innerHeight + rect.height))))
+      }
+      let current = 0
+      const followsArticleStart = reduced || window.innerWidth <= 760
+      const activationLine = followsArticleStart && steps[0] ? parseFloat(getComputedStyle(steps[0]).scrollMarginTop) + 2 : window.innerHeight * .48
+      steps.forEach((step, index) => { if (step.getBoundingClientRect().top <= activationLine) current = index })
+      setActiveStep(current)
     }
-    const scroll = () => { if (!frame) frame = requestAnimationFrame(update) }
+    const schedule = () => { if (!frame) frame = requestAnimationFrame(update) }
+    const reveals = new IntersectionObserver(entries => entries.forEach(entry => {
+      if (entry.isIntersecting) { entry.target.classList.add('is-visible'); reveals.unobserve(entry.target) }
+    }), { threshold: .08 })
+    root.querySelectorAll('[data-reveal]').forEach(element => reveals.observe(element))
+    const visibility = new IntersectionObserver(([entry]) => setStoryVisible(entry.isIntersecting), { threshold: .2 })
+    if (story.current) visibility.observe(story.current)
     update()
-    window.addEventListener('scroll', scroll, { passive: true })
-    return () => { observer.disconnect(); cancelAnimationFrame(frame); window.removeEventListener('scroll', scroll) }
-  }, [reduced])
-  return <div className={`nr-page ${reduced ? 'nr-reduced' : ''}`}>
-    <a href="#main" className="nr-skip">Skip to content</a>
-    <div className="nr-stage">
-      <header className="nr-header nr-wrap">
-        <a href="#top" aria-label="Nerve home" className="nr-logo"><BrandLogo /></a>
-        <nav className={menuOpen ? 'is-open' : ''} aria-label="Main navigation"><a href="#why-nerve" onClick={() => setMenuOpen(false)}>Why Nerve</a><a href="#departments" onClick={() => setMenuOpen(false)}>Our departments</a><a href="#possibilities" onClick={() => setMenuOpen(false)}>The possibilities</a></nav>
-        <Link className="nr-button nr-button-small nr-header-cta" to="/login">Open workspace</Link>
-        <button className="nr-menu" aria-label={menuOpen ? 'Close menu' : 'Open menu'} aria-expanded={menuOpen} onClick={() => setMenuOpen(!menuOpen)}>{menuOpen ? <X /> : <Menu />}</button>
+    window.addEventListener('scroll', schedule, { passive: true })
+    window.addEventListener('resize', schedule)
+    return () => { cancelAnimationFrame(frame); reveals.disconnect(); visibility.disconnect(); window.removeEventListener('scroll', schedule); window.removeEventListener('resize', schedule) }
+  }, [motionStopped, reduced])
+
+  useEffect(() => {
+    if (motionStopped || !storyVisible || storyHover || storyFocus || storyManual) return
+    const timer = window.setInterval(() => setSpotlight(index => (index + 1) % departments.length), 5000)
+    return () => window.clearInterval(timer)
+  }, [motionStopped, storyVisible, storyHover, storyFocus, storyManual])
+
+  const changeStory = (direction: number) => {
+    setStoryManual(true)
+    setSpotlight(index => (index + direction + departments.length) % departments.length)
+  }
+  const selectDepartment = (index: number) => setDepartment((index + departments.length) % departments.length)
+
+  return <div ref={page} className={`nvop ${motionStopped ? 'nvop-still' : ''} ${reduced ? 'nvop-reduced' : ''}`}>
+    <a href="#main-content" className="nvop-skip">Skip to content</a>
+    <div className="nvop-studio-label" aria-hidden="true">NERVE<br />YOUR WORK, CONNECTED.</div>
+    <div className="nvop-stage">
+      <header className="nvop-header">
+        <div className="nvop-wrap nvop-header-inner">
+          <a href="#top" className="nvop-logo" aria-label="Nerve home"><BrandLogo /></a>
+          <nav id="nvop-mobile-navigation" aria-label="Main navigation" className={menuOpen ? 'is-open' : ''}>{navigation.map(item => <a key={item.href} href={item.href} onClick={() => setMenuOpen(false)}>{item.name}</a>)}<Link to="/contact" onClick={() => setMenuOpen(false)}>Request access</Link></nav>
+          <div className="nvop-header-actions"><button className="nvop-motion-control" onClick={() => setPaused(value => !value)} disabled={reduced} aria-pressed={motionStopped} aria-label={reduced ? 'Animations disabled by reduced motion preference' : paused ? 'Play animations' : 'Pause animations'}>{motionStopped ? <Play size={15} /> : <Pause size={15} />}<span>{motionStopped ? 'Motion off' : 'Motion on'}</span></button><Link to="/login" className="nvop-button nvop-button-light">Sign in</Link><button className="nvop-menu-button" aria-expanded={menuOpen} aria-controls="nvop-mobile-navigation" aria-label={menuOpen ? 'Close menu' : 'Open menu'} onClick={() => setMenuOpen(!menuOpen)}>{menuOpen ? <X /> : <Menu />}</button></div>
+        </div>
       </header>
-      <main id="main">
-        <section id="top" className="nr-hero nr-wrap" aria-labelledby="hero-title">
-          <div className="nr-hero-topline"><span className="nr-eyebrow">Parul University's connected workspace</span><span className="nr-live"><i /> Made for our teams</span></div>
-          <h1 id="hero-title"><span className="nr-hero-line">Great <span className="nr-hero-film"><MotionVideo label="hero team footage" reduced={reduced} /></span></span><span className="nr-hero-line">work, together<span className="nr-period">.</span></span></h1>
-          <div className="nr-hero-bottom"><p>Ideas, people and everyday work.<br />A little closer. A lot more connected.</p><div className="nr-actions"><Link to="/login" className="nr-button">Find your workspace</Link><a className="nr-text-link" href="#why-nerve">Discover Nerve <span aria-hidden="true">↓</span></a></div></div>
-          <div className="nr-hero-strip"><span>One Nerve. Every team.</span><div>{departments.map(dept => <a href="#departments" key={dept.name}>{dept.name}</a>)}</div><span className="nr-scroll-cue">Scroll to explore <span aria-hidden="true">↓</span></span></div>
+      <main id="main-content">
+        <section id="top" className="nvop-hero nvop-dark" aria-labelledby="nvop-hero-title">
+          <div className="nvop-wrap nvop-hero-grid"><div className="nvop-hero-copy"><span className="nvop-eyebrow">Parul University / Connected operations</span><h1 id="nvop-hero-title">Your teams.<br />Your work.<br /><span>One Nerve.</span></h1><p>One workspace for the people behind the work. Bring projects, approvals, reporting and shared knowledge together, with tools shaped around your department.</p><div className="nvop-actions"><Link to="/login" className="nvop-button nvop-button-light">Open workspace</Link><a href="#platform" className="nvop-text-link">Explore the platform</a></div></div><div className="nvop-hero-art" role="img" aria-label="Connected blue blocks assembling into one operations workspace"><Scene paused={motionStopped} reduced={reduced} /><span className="nvop-diagram-label nvop-label-top">Six departments. Connected.</span><span className="nvop-diagram-label nvop-label-bottom">ONE SHARED WORKSPACE</span><div className="nvop-art-cross nvop-art-cross-one" /><div className="nvop-art-cross nvop-art-cross-two" /></div></div>
+          <div className="nvop-capabilities nvop-wrap">{[['Plan', 'the next step'], ['Create', 'with your team'], ['Review', 'with context'], ['Track', 'everyday work'], ['Explore', 'your information'], ['Ask', 'your knowledge base']].map(([verb, detail]) => <div key={verb}><strong>{verb}</strong><span>{detail}</span></div>)}</div>
         </section>
-        <section id="why-nerve" className="nr-intro nr-wrap" aria-labelledby="intro-title">
-          <div className="nr-section-heading" data-reveal><span className="nr-eyebrow">A better rhythm for everyday work</span><h2 id="intro-title">Big ideas need<br />a little less busywork.</h2><p>Nerve brings your department's work into one place,<br className="nr-desktop-break" /> so the next step is easier to see.</p></div>
-          <div className="nr-intro-cards">{[
-            { icon: Layers3, title: 'Bring work together.', copy: 'Keep projects, requests and team knowledge close, with the tools your department needs.', link: '#departments', label: 'Explore departments' },
-            { icon: Workflow, title: 'Keep things moving.', copy: 'Follow briefs, reviews and approvals through the workflows already built for your team.', link: '#in-motion', label: 'See the workflow' },
-            { icon: Check, title: 'See the bigger picture.', copy: 'Turn daily reports, KRAs and team activity into a clearer view of what comes next.', link: '#possibilities', label: 'Explore capabilities' },
-          ].map(card => <a className="nr-intro-card" href={card.link} key={card.title} data-reveal><card.icon size={28} strokeWidth={1.4} /><h3>{card.title}</h3><p>{card.copy}</p><span className="nr-card-bottom">{card.label}<span className="nr-circle"><Plus size={20} /></span></span></a>)}</div>
+        <section ref={sheet} className="nvop-sheet-scroll nvop-dark" aria-labelledby="nvop-sheet-title">
+          <div className="nvop-sheet-pin"><div className="nvop-wrap"><div className="nvop-sheet-heading"><h2 id="nvop-sheet-title">The work comes into focus.</h2><span className="nvop-eyebrow">An illustrative workspace preview</span></div><div className="nvop-sheet-perspective"><div className="nvop-sheet">
+            <div className="nvop-sheet-toolbar"><span><Layers3 size={18} /> Nerve / Work overview</span><span>Illustrative example · No live data</span></div><div className="nvop-sheet-tabs"><strong>All departments</strong><span>Projects</span><span>Requests</span><span>Reports</span><span className="nvop-sheet-view">Table view</span></div>
+            <div className="nvop-table-scroll" tabIndex={0} role="region" aria-label="Illustrative Nerve records"><table><caption className="nvop-sr-only">Illustrative Nerve workflow records, not live operational data.</caption><thead><tr>{['Reference', 'Work item', 'Department', 'Workflow', 'Status'].map(label => <th key={label} scope="col">{label}</th>)}</tr></thead><tbody>{records.map((row, i) => <tr key={row[0]}>{row.map((value, column) => <td key={column} className={column > 1 ? 'nvop-sheet-detail' : ''}>{column === 4 ? <span className={`nvop-status nvop-status-${i % 3}`}>{value}</span> : value}</td>)}</tr>)}</tbody></table></div><div className="nvop-sheet-bottom"><span>{records.length} illustrative records</span><span>Different workflows. A connected view.</span></div>
+          </div></div></div></div>
         </section>
-        <Impact reduced={reduced} />
-        <section id="workspace" className="nr-choose" aria-labelledby="choose-title">
-          <div className="nr-pebble nr-pebble-one" aria-hidden="true" /><div className="nr-pebble nr-pebble-two" aria-hidden="true" />
-          <div className="nr-section-heading" data-reveal><span className="nr-eyebrow">Your team. Your way of working.</span><h2 id="choose-title">There's a place<br />for your next idea.</h2></div>
-          <div className="nr-choose-card" data-reveal><span className="nr-eyebrow">Find your department</span><div className="nr-department-options" role="group" aria-label="Choose a department">{departments.map((dept, i) => <button key={dept.name} aria-pressed={i === department} onClick={() => setDepartment(i)}>{dept.name}</button>)}</div><div className="nr-chosen" aria-live="polite"><h3>{chosen.name}, connected.</h3><p>{chosen.description}</p><ul>{chosen.steps.map(step => <li key={step}><Check size={16} />{step}</li>)}</ul></div><Link to="/login" className="nr-button">Open workspace</Link><p className="nr-access-note">New to Nerve? <Link to="/contact">Request access from your administrator.</Link></p></div>
+        <section id="platform" className="nvop-editorial nvop-light" aria-labelledby="nvop-platform-title"><div className="nvop-wrap"><span className="nvop-eyebrow" data-reveal>Built around the work</span><h2 id="nvop-platform-title" className="nvop-editorial-title" data-reveal>Different tools. Scattered context.<br />There’s a more connected way.</h2><div className="nvop-principles">{[
+          { icon: Workflow, title: 'Your department.\nYour way of working.', lead: 'The right tools for the work at hand.', copy: 'Branding requests are different from a design brief. Media production is different from a content update. Nerve gives each department its own workflows inside one connected platform.' },
+          { icon: ShieldCheck, title: 'The right access.\nThe right context.', lead: 'Access follows your role.', copy: 'Your administrator grants department access, roles and capabilities. Nerve uses those permissions to determine the tools and records available to each person.' },
+          { icon: Layers3, title: 'Less switching.\nMore continuity.', lead: 'Keep the information with the work.', copy: 'Daily reporting, projects, approvals and shared knowledge belong close together. Bring them into your department’s workspace, so the next person can pick up the thread.' },
+        ].map(item => <article key={item.lead} data-reveal><div><item.icon size={24} strokeWidth={1.3} /><h3>{item.title}</h3></div><div><h4>{item.lead}</h4><p>{item.copy}</p></div></article>)}</div></div></section>
+        <section ref={story} className="nvop-stories nvop-light" aria-labelledby="nvop-stories-title" onMouseEnter={() => setStoryHover(true)} onMouseLeave={() => setStoryHover(false)} onFocusCapture={() => setStoryFocus(true)} onBlurCapture={event => { if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setStoryFocus(false) }}>
+          <div className="nvop-wrap"><div className="nvop-centered"><span className="nvop-eyebrow">Built for the teams behind Parul</span><h2 id="nvop-stories-title">One workspace.<br /><span className="nvop-changing-word" key={selectedStory.name}>{selectedStory.name}</span>, connected.</h2><p>Different responsibilities. A shared place to move them forward.</p></div><div className="nvop-department-strip" aria-label="Nerve departments">{departments.map((item, i) => <button key={item.name} aria-pressed={spotlight === i} onClick={() => { setStoryManual(true); setSpotlight(i) }}>{item.name}</button>)}</div><div className="nvop-story" key={spotlight}><div className="nvop-story-image"><img src={`/landing/${selectedStory.image}.jpg`} alt="" loading="lazy" /><span>Illustrative creative-team imagery</span></div><div className="nvop-story-copy"><span className="nvop-eyebrow">Workflow spotlight / {selectedStory.name}</span><h3>{selectedStory.title}</h3><p>{selectedStory.copy}</p><div className="nvop-story-tags">{selectedStory.blocks.map(block => <span key={block}>{block}</span>)}</div><a className="nvop-text-link" href="#departments" onClick={() => selectDepartment(spotlight)}>Explore your department</a></div></div><div className="nvop-story-controls"><button aria-label="Previous department preview" onClick={() => changeStory(-1)}><ChevronLeft size={20} /></button><span aria-live={storyManual ? 'polite' : 'off'}>{selectedStory.name} / {spotlight + 1} of {departments.length}</span><button aria-label="Next department preview" onClick={() => changeStory(1)}><ChevronRight size={20} /></button></div><div className="nvop-product-counts"><div><strong>{departments.length}</strong><span>departments, connected</span></div><div><strong>{modules.length}</strong><span>workspace capabilities</span></div><div><strong>1</strong><span>place to bring it together</span></div></div></div>
         </section>
-        <DepartmentCarousel reduced={reduced} />
-        <section id="in-motion" className="nr-cinema" aria-labelledby="cinema-title">
-          <MotionVideo label="workspace team footage" reduced={reduced} className="nr-cinema-film" />
-          <div className="nr-cinema-shade" aria-hidden="true" /><div className="nr-cinema-content nr-wrap"><span className="nr-eyebrow">Good work is a team effort</span><h2 id="cinema-title">From “what if”<br />to what's next.</h2><p>Plan it. Create it. Review it.<br />Keep the context with the work, every step of the way.</p><a href="#possibilities" className="nr-button">Explore the possibilities</a><div className="nr-workflow"><span><i /> A connected creative workflow</span><div><b>Brief</b><span>·</span><b>Create</b><span>·</span><b>Review</b><span>·</span><b>Deliver</b></div><p>Projects, design reviews and media deliverables in Nerve.</p></div></div><span className="nr-footage-note">Illustrative creative-team footage</span>
-        </section>
-        <Guides reduced={reduced} />
-        <section ref={closing} className="nr-closing" aria-labelledby="closing-title">
-          {['design', 'media', 'team', 'production', 'crew', 'collaborate'].map((image, i) => <img key={image} className={`nr-floating nr-floating-${i}`} src={`/landing/${image}.jpg`} alt="" loading="lazy" />)}
-          <div className="nr-closing-copy" data-reveal><span className="nr-eyebrow">Your next chapter starts together</span><h2 id="closing-title">More connected.<br />More possible.</h2><p>Bring your work to Nerve.<br />Let's make something move.</p><Link className="nr-button" to="/login">Open your workspace</Link><Link className="nr-text-link" to="/contact">Need access? Start here.</Link></div>
-        </section>
+        <section id="workflows" className="nvop-workflows nvop-dark" aria-labelledby="nvop-workflows-title"><div className="nvop-wrap"><div className="nvop-centered" data-reveal><span className="nvop-eyebrow">The work. The context. The next step.</span><h2 id="nvop-workflows-title">Keep your<br />operations connected.</h2></div><div className="nvop-walk-grid"><nav className="nvop-workflow-rail" aria-label="Platform walkthrough">{workflows.map((item, i) => <a key={item.code} href={`#workflow-${i}`} aria-current={activeStep === i ? 'step' : undefined} onClick={() => setActiveStep(i)}><span>{item.code}</span>{item.name}</a>)}</nav><div className="nvop-workflow-steps">{workflows.map((item, i) => <article id={`workflow-${i}`} data-workflow={i} key={item.code} className={activeStep === i ? 'is-active' : ''}><span className="nvop-eyebrow">{item.code} / {item.name}</span><h3>{item.title}</h3><p>{item.copy}</p><div className="nvop-workflow-tags">{item.tags.map(tag => <span key={tag}>{tag}</span>)}</div><a className="nvop-text-link" href="#modules">Explore the capabilities</a></article>)}</div><div className="nvop-workflow-visual" role="img" aria-label={`${workflows[activeStep].name}: ${workflows[activeStep].tags.join(', ')}`}><Scene mode={workflows[activeStep].mode} paused={motionStopped} reduced={reduced} /><div className="nvop-visual-labels">{workflows[activeStep].tags.map((tag, i) => <span className={`nvop-node-label nvop-node-label-${i}`} key={tag}>{tag}</span>)}</div><span className="nvop-scene-caption">NERVE / {workflows[activeStep].code}</span></div></div><div className="nvop-workflow-close"><h3>One place.<br />A clearer way forward.</h3><Link to="/login" className="nvop-button nvop-button-light">Open workspace</Link></div></div></section>
+        <section id="modules" className="nvop-modules nvop-light" aria-labelledby="nvop-modules-title"><div className="nvop-wrap"><span className="nvop-eyebrow" data-reveal>Tools for the everyday</span><div className="nvop-section-split"><h2 id="nvop-modules-title" data-reveal>The capabilities<br />behind the work.</h2><p data-reveal>Explore the tools available across Nerve.<br />Your role determines what appears in your workspace.</p></div><div className="nvop-module-grid">{modules.map(item => <details key={item.name} className="nvop-module"><summary><item.icon size={30} strokeWidth={1.15} /><span>{item.name}</span><Plus className="nvop-module-plus" size={16} /></summary><p>{item.copy}</p></details>)}</div></div></section>
+        <section id="departments" className="nvop-departments nvop-light" aria-labelledby="nvop-departments-title"><div className="nvop-wrap"><div className="nvop-centered" data-reveal><span className="nvop-eyebrow">Six departments. One connected platform.</span><h2 id="nvop-departments-title">Built for your team.<br />Shaped around your work.</h2><p>Keep the workflows that make your department yours.<br />Bring the context together in Nerve.</p></div><div role="tablist" aria-label="Choose your department" className="nvop-department-tabs" onKeyDown={event => {
+          const target = event.target as HTMLElement
+          const current = Number(target.dataset.department)
+          if (!Number.isInteger(current)) return
+          const next = event.key === 'ArrowRight' ? current + 1 : event.key === 'ArrowLeft' ? current - 1 : event.key === 'Home' ? 0 : event.key === 'End' ? departments.length - 1 : null
+          if (next === null) return
+          event.preventDefault()
+          const normalized = (next + departments.length) % departments.length
+          selectDepartment(normalized)
+          document.getElementById(`nvop-department-${normalized}`)?.focus()
+        }}>{departments.map((item, i) => <button key={item.name} id={`nvop-department-${i}`} data-department={i} role="tab" aria-selected={department === i} aria-controls="nvop-department-panel" tabIndex={department === i ? 0 : -1} onClick={() => selectDepartment(i)}>{item.name}</button>)}</div><div id="nvop-department-panel" role="tabpanel" aria-labelledby={`nvop-department-${department}`} tabIndex={0} className="nvop-department-panel"><div className="nvop-department-info"><span className="nvop-eyebrow">Nerve / {selectedDepartment.name}</span><h3>{selectedDepartment.title}</h3><p>{selectedDepartment.copy}</p><ul>{selectedDepartment.blocks.map(block => <li key={block}><Check size={15} />{block}</li>)}</ul><Link to="/login" className="nvop-button nvop-button-dark">Open workspace</Link></div><div className="nvop-department-art" role="img" aria-label={`${selectedDepartment.name} workflow: ${selectedDepartment.blocks.join(', ')}`}><Scene mode="department" paused={motionStopped} reduced={reduced} /><div className="nvop-block-labels" key={department}>{selectedDepartment.blocks.map(block => <span key={block}>{block}</span>)}</div></div></div></div></section>
+        <section className="nvop-access nvop-light" aria-labelledby="nvop-access-title"><div className="nvop-access-wire nvop-access-wire-left" aria-hidden="true"><Boxes strokeWidth={.4} /></div><div className="nvop-access-wire nvop-access-wire-right" aria-hidden="true"><Layers3 strokeWidth={.4} /></div><div className="nvop-centered" data-reveal><span className="nvop-eyebrow">Your next step, connected</span><h2 id="nvop-access-title">Bring your work<br />to Nerve.</h2><p>Already part of the team? Your workspace is ready.<br />Need access? Start with your department administrator.</p><div className="nvop-actions"><Link className="nvop-button nvop-button-dark" to="/login">Sign in to Nerve</Link><Link to="/contact" className="nvop-text-link">Request access</Link></div></div></section>
       </main>
-      <footer className="nr-footer nr-wrap"><div className="nr-footer-top"><a className="nr-logo" href="#top" aria-label="Nerve home"><BrandLogo /></a><p>A shared space for<br />the work we do together.</p><div><a href="#why-nerve">Why Nerve</a><a href="#departments">Departments</a><Link to="/contact">Request access</Link></div><Link className="nr-button" to="/login">Let's get to work</Link></div><div className="nr-footer-bottom"><span>© {new Date().getFullYear()} Parul University · Nerve</span><div><Link to="/privacy">Privacy</Link><Link to="/terms">Terms</Link><a href="#top">Back to top ↑</a></div></div></footer>
+      <footer className="nvop-footer nvop-dark"><div className="nvop-wrap nvop-footer-grid"><div><a href="#top" className="nvop-logo" aria-label="Nerve home"><BrandLogo /></a><p>Your people. Your processes.<br />Your work, connected.</p></div><div><span className="nvop-eyebrow">Platform</span>{navigation.map(item => <a key={item.href} href={item.href}>{item.name}</a>)}<a href="#workflows">How it connects</a></div><div><span className="nvop-eyebrow">Departments</span>{departments.map((item, i) => <a key={item.name} href="#departments" onClick={() => selectDepartment(i)}>{item.name}</a>)}</div><div><span className="nvop-eyebrow">Your workspace</span><Link to="/login">Sign in</Link><Link to="/contact">Request access</Link><Link to="/privacy">Privacy</Link><Link to="/terms">Terms</Link></div></div><div className="nvop-wrap nvop-footer-bottom"><span>© {new Date().getFullYear()} Parul University · Nerve</span><a href="#top">Back to top</a></div></footer>
+      <section ref={outro} className="nvop-outro nvop-dark" aria-label="Nerve: your work, connected"><div className="nvop-outro-meta"><span>NERVE</span><span>YOUR WORK, CONNECTED.<br />PARUL UNIVERSITY</span><a href="#top">Back to top</a></div><div className="nvop-outro-mark"><BrandLogo /></div><div className="nvop-outro-bars" aria-hidden="true"><i /><i /></div><span className="nvop-outro-caption">THE WORK CONNECTS HERE.</span></section>
     </div>
   </div>
 }
