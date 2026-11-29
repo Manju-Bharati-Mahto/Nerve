@@ -14,6 +14,13 @@ export interface WorkflowItem {
   tags: readonly string[];
 }
 
+const VIEW_TITLES = {
+  workspace: 'Work management',
+  knowledge: 'Shared information',
+  insights: 'Dashboards & reporting',
+  automation: 'Questions & knowledge',
+} as const;
+
 interface ConnectedOperationsProps {
   items: readonly WorkflowItem[];
   paused: boolean;
@@ -145,8 +152,10 @@ export default function ConnectedOperations({ items, paused, reduced }: Connecte
             </div>
             <a className="nvop-text-link" href="#modules">Explore the capabilities</a>
           </div>
-          <div ref={visual} className="nvop-workflow-visual" role="img" aria-label={current ? `${current.name}: ${current.tags.join(', ')}` : 'Connected operations'}>
+          <div ref={visual} className="nvop-workflow-visual nvop-diagram-frame" role="img" aria-label={current ? `${current.name}: ${current.tags.join(', ')}` : 'Connected operations'}>
+            <div className="nvop-diagram-heading"><span>{current ? VIEW_TITLES[current.mode] : 'Connected operations'}</span><span className="nvop-diagram-meta">{current?.name}</span></div>
             <div className="nvop-scene-slot">{ready && current ? <Suspense fallback={placeholder}><OperationsScene mode={current.mode} sequenceProgress={motionStopped ? active : currentPosition} paused={motionStopped} reduced={reduced} labels={current.tags} /></Suspense> : placeholder}</div>
+            <div className="nvop-diagram-footer"><span>Connected operations</span><span>Illustrative workflow</span></div>
           </div>
         </div>
       </div>

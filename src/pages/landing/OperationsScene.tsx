@@ -116,139 +116,174 @@ function Tag({ x, y, text = 'NERVE', light = false }: { x: number; y: number; te
   </g>;
 }
 
-function Hero({ time, id, still }: { time: number; id: string; still: boolean }) {
-  const t = still ? 6.65 : (time * 1.25) % 9.6;
-  const expand = ease((t - .85) / 1.65);
-  const blue = ease((t - 2.1) / 1.0);
-  const gather = ease((t - 4.25) / 1.2);
-  const layers = ease((t - 5.2) / .8) * (1 - ease((t - 8) / 1.05));
-  const unwind = ease((t - 8.1) / 1.3);
-  const dispersed = [[212, 192, 75], [350, 130, 65], [323, 270, 57], [411, 297, 29]];
-  const globeOpacity = 1 - ease((t - .8) / 1.2) + layers;
-  return <>
-    <g fill="none" stroke={INK} strokeWidth=".65" opacity={expand * .55 * (1 - unwind)}>
-      <ellipse cx="305" cy="228" rx="110" ry="151" transform="rotate(26 305 228)" />
-      <ellipse cx="305" cy="228" rx="68" ry="151" transform="rotate(-24 305 228)" />
-      <path d="M300 76V382M204 173V310M352 108V293M410 276V348" />
-      <path d="m183 286 118 62 133-67M219 122l82-42 98 49" strokeDasharray="2 5" />
-    </g>
-    <Tag x={323} y={77} />
-    {dispersed.map(([x, y, size], i) => {
-      const open = expand * (1 - gather) * (1 - unwind);
-      const cx = mix(300, x, open);
-      const cy = mix(212 + i * 17, y, open);
-      const opacity = expand * (1 - layers) * (1 - unwind);
-      return <g key={i}>
-        <Block id={id} x={cx} y={cy} width={mix(46, size, open)} depth={mix(23, size * .5, open)} height={mix(24, size * .67, open)} wire opacity={opacity * (1 - blue)} />
-        <Block id={id} x={cx} y={cy} width={mix(46, size, open)} depth={mix(23, size * .5, open)} height={mix(24, size * .67, open)} opacity={opacity * blue} />
-      </g>;
-    })}
-    <g opacity={layers}>
-      {Array.from({ length: 6 }, (_, i) => <Block key={i} id={id} x={300} y={291 - i * 17} width={mix(62, 139, ease((t - 5.45) / .95))} depth={mix(31, 69, ease((t - 5.45) / .95))} height={7} />)}
-      <path d="M300 147V169" stroke={INK} strokeWidth=".7" />
-    </g>
-    <Globe x={300} y={mix(220, 139, layers)} radius={mix(31, 18, layers)} opacity={Math.min(1, globeOpacity + unwind)} rotation={still ? 15 : time * 4} />
-    <g fill={INK} fontSize="7" letterSpacing="1" opacity={expand * (1 - unwind) * .7}>
-      <text x="405" y="357">01 / CONNECTED</text><text x="130" y="367">OPERATIONS SYSTEM</text>
-    </g>
-  </>;
-}
+interface DiagramNode { title: string; detail: string }
+const TEAM_NODES: readonly DiagramNode[] = [
+  { title: 'Branding', detail: 'Inventory · Requests' },
+  { title: 'Design', detail: 'Briefs · Reviews' },
+  { title: 'Outreach', detail: 'Campaigns · Publishing' },
+  { title: 'Media', detail: 'Shoots · Deliverables' },
+  { title: 'SMC', detail: 'Coverage · Submissions' },
+  { title: 'Content', detail: 'Knowledge · Reports' },
+];
+const WORK_NODES: readonly DiagramNode[] = [
+  { title: 'Daily reports', detail: 'Record team activity' },
+  { title: 'Projects', detail: 'Plan and track work' },
+  { title: 'Approvals', detail: 'Review with context' },
+  { title: 'KRAs', detail: 'Track responsibilities' },
+  { title: 'Team roles', detail: 'Assigned access' },
+  { title: 'Calendar', detail: 'Coordinate the team' },
+];
 
-function Pill({ x, y, text, opacity = 1 }: { x: number; y: number; text: string; opacity?: number }) {
-  const width = Math.min(142, text.length * 5.2 + 20);
-  return <g transform={`translate(${Math.max(72 + width / 2, Math.min(528 - width / 2, x))} ${Math.max(76, Math.min(389, y))})`} opacity={opacity}>
-    <rect x={-width / 2} y="-10" width={width} height="20" rx="10" fill="#e8e9e6" />
-    <text textAnchor="middle" y="3" fill="#2d343c" fontSize="8.5">{text}</text>
+const KNOWLEDGE_NODES: readonly DiagramNode[] = [{ title: 'Documents', detail: 'Uploaded information' }, { title: 'Frame inventory', detail: 'Assets and allocations' }, { title: 'Branding requests', detail: 'Requests and quotations' }, { title: 'Knowledge base', detail: 'Shared team context' }];
+const INSIGHT_NODES: readonly DiagramNode[] = [{ title: 'Daily reports', detail: 'Team activity' }, { title: 'Campaigns', detail: 'Outreach activity' }, { title: 'Dashboards', detail: 'Operational overview' }, { title: 'Data exports', detail: 'Workspace records' }];
+const AI_NODES: readonly DiagramNode[] = [{ title: 'Questions', detail: 'Ask your knowledge base' }, { title: 'Knowledge base', detail: 'Your team’s documents' }, { title: 'Answers', detail: 'Knowledge-backed context' }, { title: 'Team access', detail: 'Scoped to your role' }];
+
+function NodeCard({ x, y, title, detail, active = false }: DiagramNode & { x: number; y: number; active?: boolean }) {
+  return <g className="nvop-diagram-node" data-diagram-label={title} transform={`translate(${x} ${y})`}>
+    <rect width="146" height="54" rx="5" fill={active ? '#192340' : '#111820'} stroke={active ? '#7185ff' : '#475466'} strokeWidth="1" />
+    <rect x="0" y="13" width="2" height="28" rx="1" fill={active ? '#8798ff' : '#53647d'} />
+    <text className="nvop-node-title" x="12" y="22" fill="#eef2fa" fontSize="14" fontWeight="500" textLength={title.length > 13 ? 120 : undefined} lengthAdjust="spacingAndGlyphs">{title}</text>
+    <text className="nvop-node-detail" x="12" y="41" fill="#a7b4c6" fontSize="10.5" textLength={detail.length > 21 ? 122 : undefined} lengthAdjust="spacingAndGlyphs">{detail}</text>
   </g>;
 }
 
-function Workspace({ time, id, still }: { time: number; id: string; still: boolean }) {
-  const names = ['Daily reports', 'Projects', 'Approvals', 'KRAs', 'Team roles', 'Calendar'];
+function Flow({ route, time, offset = 0 }: { route: readonly Point[]; time: number; offset?: number }) {
+  const lengths = route.slice(1).map((point, index) => Math.hypot(point[0] - route[index][0], point[1] - route[index][1]));
+  let remaining = ((time * .22 + offset) % 1) * lengths.reduce((sum, length) => sum + length, 0);
+  let dot: Point = route[0];
+  for (let index = 0; index < lengths.length; index++) {
+    if (remaining <= lengths[index]) {
+      const fraction = lengths[index] ? remaining / lengths[index] : 0;
+      dot = [mix(route[index][0], route[index + 1][0], fraction), mix(route[index][1], route[index + 1][1], fraction)];
+      break;
+    }
+    remaining -= lengths[index];
+  }
+  return <g fill="none">
+    <path d={route.map(([x, y], index) => `${index ? 'L' : 'M'}${x} ${y}`).join(' ')} stroke="#56657c" strokeWidth="1.1" />
+    <circle cx={dot[0]} cy={dot[1]} r="7" fill="#5977ff" opacity=".13" /><circle cx={dot[0]} cy={dot[1]} r="2.8" fill="#8ca0ff" />
+  </g>;
+}
+
+function Hub({ nodes, time, still }: { nodes: readonly DiagramNode[]; time: number; still: boolean }) {
+  const active = still ? -1 : Math.floor(time * .7) % nodes.length;
   return <>
-    <g fill="none" stroke={INK} strokeWidth=".7" opacity=".65">
-      {[0, 60, -60].map(angle => <ellipse key={angle} cx="300" cy="236" rx="181" ry="59" transform={`rotate(${angle} 300 236)`} />)}
-    </g>
-    {names.map((name, i) => {
-      const a = Math.floor(i / 3) * Math.PI + time * .15 + (i % 3) * .12;
-      const rotation = [0, Math.PI / 3, -Math.PI / 3][i % 3];
-      const ox = Math.cos(a) * 181;
-      const oy = Math.sin(a) * 59;
-      const x = 300 + ox * Math.cos(rotation) - oy * Math.sin(rotation);
-      const y = 236 + ox * Math.sin(rotation) + oy * Math.cos(rotation);
-      const reveal = still ? 1 : .45 + .55 * ease((Math.sin(time * .6 + i) + .5) / 1.5);
-      return <g key={name}>
-        <Block id={id} x={x} y={y} width={13} depth={7} height={9} wire={i % 2 === 0} />
-        <path d={`M${x} ${y + 9}v13`} stroke={INK} strokeWidth=".6" />
-        <Pill x={x + (x < 300 ? -18 : 18)} y={y + (i % 2 ? 32 : -20)} text={name} opacity={reveal} />
-      </g>;
+    {nodes.map((node, index) => {
+      const left = index < 3;
+      const row = index % 3;
+      const x = left ? 20 : 434;
+      const y = 92 + row * 88;
+      const route: Point[] = left ? [[166, y + 27], [184, y + 27], [184, 225], [226, 225]] : [[374, 225], [416, 225], [416, y + 27], [434, y + 27]];
+      return <g key={node.title}><Flow route={route} time={time} offset={index / nodes.length} /><NodeCard {...node} x={x} y={y} active={active === index} /></g>;
     })}
-    <Block id={id} x={300} y={211} width={76} depth={38} height={52} />
-    <Tag x={284} y={203} />
+  </>;
+}
+
+function ViewCaption({ title, detail }: { title: string; detail: string }) {
+  return <g className="nvop-diagram-caption" textAnchor="middle"><text x="300" y="379" fill="#dbe3f0" fontSize="14" fontWeight="500">{title}</text><text x="300" y="405" fill="#98a8bd" fontSize="11.5">{detail}</text></g>;
+}
+
+function Hero({ time, id, still }: { time: number; id: string; still: boolean }) {
+  const t = still ? 6.65 : (time * 1.25) % 9.6;
+  const expand = ease((t - .85) / 1.65);
+  const blue = ease((t - 2.1) / 1);
+  const gather = ease((t - 4.25) / 1.2);
+  const layers = ease((t - 5.2) / .8) * (1 - ease((t - 8) / 1.05));
+  const unwind = ease((t - 8.1) / 1.3);
+  const dispersed = [[249, 155, 66], [353, 130, 60], [270, 264, 57], [364, 274, 38]];
+  return <>
+    <Hub nodes={TEAM_NODES} time={time} still={still} />
+    <g transform="translate(256 38)"><rect width="88" height="28" rx="4" fill="#202a51" stroke="#627aff" strokeWidth=".8" /><text x="44" y="19" textAnchor="middle" fill="#dfe5ff" fontSize="13" fontWeight="600" letterSpacing="1.5">NERVE</text></g>
+    <g fill="none" stroke="#7788a2" strokeWidth=".8" opacity={.3 + expand * .3}>
+      <ellipse cx="300" cy="222" rx="92" ry="128" transform="rotate(20 300 222)" />
+      <ellipse cx="300" cy="222" rx="57" ry="128" transform="rotate(-24 300 222)" />
+      <path d="M300 77V345" strokeDasharray="3 6" />
+    </g>
+    {dispersed.map(([x, y, size], index) => {
+      const open = expand * (1 - gather) * (1 - unwind);
+      const opacity = expand * (1 - layers) * (1 - unwind);
+      const props = { id, x: mix(300, x, open), y: mix(200 + index * 18, y, open), width: mix(44, size, open), depth: mix(22, size * .5, open), height: mix(24, size * .67, open) };
+      return <g key={index}><Block {...props} wire opacity={opacity * (1 - blue)} /><Block {...props} opacity={opacity * blue} /></g>;
+    })}
+    <g opacity={layers}>
+      {Array.from({ length: 6 }, (_, index) => <Block key={index} id={id} x={300} y={289 - index * 17} width={mix(62, 146, ease((t - 5.45) / .95))} depth={mix(31, 73, ease((t - 5.45) / .95))} height={7} />)}
+      <path d="M300 146V168" stroke={INK} strokeWidth=".9" />
+    </g>
+    <Globe x={300} y={mix(217, 130, layers)} radius={mix(42, 19, layers)} opacity={Math.min(1, 1 - ease((t - .8) / 1.2) + layers + unwind)} rotation={still ? 15 : time * 4} />
+    <ViewCaption title={layers > .5 ? 'One shared workspace' : blue > .5 ? 'Coordinate the work' : 'Connect your teams'} detail="Reports · Projects · Approvals · Knowledge" />
+  </>;
+}
+
+function Workspace({ time, id, still }: { time: number; id: string; still: boolean }) {
+  return <>
+    <Hub nodes={WORK_NODES} time={time} still={still} />
+    <g fill="none" stroke="#63738e" strokeWidth=".8" opacity=".6"><path d="m215 283 85-41 85 41-85 42Z" /><path d="m215 283 85 42 85-42v12l-85 42-85-42Z" /></g>
+    <Block id={id} x={300} y={185 + (still ? 0 : Math.sin(time * .7) * 3)} width={108} depth={54} height={74} />
+    <Tag x={282} y={178} />
+    <ViewCaption title="Work management" detail="Plan work. Share context. Review the next step." />
   </>;
 }
 
 function Knowledge({ time, id, still }: { time: number; id: string; still: boolean }) {
-  const build = still ? 1 : ease((Math.sin(time * .55 - .8) + 1) / 2);
+  const build = still ? 1 : .65 + Math.sin(time * .6) * .25;
+  const nodes = KNOWLEDGE_NODES;
   return <>
-    <g fill="none" stroke={INK} strokeWidth=".7">
-      {[0, 1, 2, 3].map(i => {
-        const w = mix(85, 196 + i * 36, build);
-        const d = w * .48;
-        const y = 239 + i * 16 * build;
-        return <g key={i} opacity={.3 + i * .13}>
-          <path d={`M300 ${y - d / 2}l${w / 2} ${d / 2}-${w / 2} ${d / 2}-${w / 2}-${d / 2}Z`} />
-          <path d={`M${300 - w / 2} ${y}v12l${w / 2} ${d / 2} ${w / 2}-${d / 2}v-12`} strokeDasharray="2 4" />
-        </g>;
-      })}
-    </g>
-    <Block id={id} x={300} y={mix(203, 224, build)} width={mix(76, 91, build)} depth={mix(38, 45, build)} height={mix(51, 7, build)} />
-    <Tag x={283} y={mix(196, 217, build)} />
-    <g opacity={build} fill={INK} fontSize="8" letterSpacing=".5" stroke={INK} strokeWidth=".6">
-      {['Documents', 'Decisions', 'Team context'].map((label, i) => <g key={label} transform={`translate(139 ${326 + i * 21})`}>
-        <circle cy="-2" r="2" fill={i === 1 ? BLUE : 'none'} /><path d="M8-2H43" /><text x="51" stroke="none">{label}</text><path d="M150-2h34" opacity=".4" />
-      </g>)}
-    </g>
+    {nodes.map((node, index) => {
+      const left = index < 2;
+      const y = 120 + (index % 2) * 132;
+      return <g key={node.title}><Flow route={left ? [[166, y + 27], [188, y + 27], [188, 225], [233, 225]] : [[367, 225], [412, 225], [412, y + 27], [434, y + 27]]} time={time} offset={index / 4} /><NodeCard {...node} x={left ? 20 : 434} y={y} active={!still && Math.floor(time * .65) % 4 === index} /></g>;
+    })}
+    {[0, 1, 2].map(index => <Block key={index} id={id} x={300} y={278 - index * (32 + build * 9)} width={154 + index * 11} depth={77 + index * 5.5} height={9} wire={index === 0} opacity={.55 + index * .2} />)}
+    <Globe x={300} y={129} radius={19} opacity={.7} rotation={still ? 0 : time * 3} />
+    <ViewCaption title="Connected information" detail="Documents · Inventory · Requests" />
   </>;
 }
 
 function Insights({ time, id, still }: { time: number; id: string; still: boolean }) {
-  const build = still ? 1 : ease((Math.sin(time * .5 - 1) + 1) / 2);
-  const height = mix(50, 112, build);
+  const nodes = INSIGHT_NODES;
   return <>
-    <g fill="none" stroke={INK} strokeWidth=".65" opacity=".65">
-      <path d="m128 312 171 82 174-84M300 394V99M180 287v55M420 286v51" />
-      <path d="M264 200V376M336 200V376M300 179V358" strokeDasharray="2 5" />
-      {[0, 1, 2, 3].map(i => <path key={i} d={`m${183 + i * 32} ${339 + i * 15} 6-3m${149 + i * 32} ${322 + i * 15} 6-3`} />)}
-    </g>
-    <Block id={id} x={300} y={284 - height} width={88} depth={44} height={height} wire opacity={1 - build} />
-    <Block id={id} x={300} y={284 - height} width={88} depth={44} height={height} opacity={build} />
-    <Tag x={284} y={275 - height} />
-    <g fill="none" stroke={INK} strokeWidth=".7" opacity={build}>
-      <path d={`M346 ${219 - height / 2}h41v-22h24M254 250h-45v25h-21`} />
-    </g>
-    <Pill x={438} y={193 - height / 2} text="Team insights" opacity={build} />
-    <text x="132" y="293" fill={INK} fontSize="8" opacity={build}>Team performance</text>
-    <text x="375" y="365" fill={INK} fontSize="8">WORK / TIME</text>
+    {nodes.map((node, index) => {
+      const left = index < 2;
+      const y = 120 + (index % 2) * 132;
+      return <g key={node.title}><Flow route={left ? [[166, y + 27], [192, y + 27], [192, 235], [222, 235]] : [[378, 235], [408, 235], [408, y + 27], [434, y + 27]]} time={time} offset={index / 4} /><NodeCard {...node} x={left ? 20 : 434} y={y} active={!still && Math.floor(time * .65) % 4 === index} /></g>;
+    })}
+    <g fill="none" stroke="#6a7b96" strokeWidth=".8"><path d="m212 300 88 44 88-44M224 283h152M224 251h152M224 219h152" opacity=".55" /></g>
+    {[0, 1, 2].map(index => {
+      const height = 45 + index * 29 + (still ? 0 : Math.sin(time * .65 + index) * 7);
+      return <Block key={index} id={id} x={247 + index * 53} y={300 - height} width={39} depth={19.5} height={height} />;
+    })}
+    <ViewCaption title="Insights and reporting" detail="Illustrative view · No live performance figures" />
   </>;
 }
 
 function Automation({ time, id, still }: { time: number; id: string; still: boolean }) {
-  const build = still ? 1 : ease((Math.sin(time * .5 - .8) + 1) / 2);
+  const nodes = AI_NODES;
   return <>
-    <g fill="none" stroke={INK} strokeWidth=".65" opacity=".6">
-      <path d="m124 266 70 35v37l106 51 162-81v-42M124 266v-42l62-31M462 266v-42l-62-31" />
-      <path d="m124 224 46 23m292-23-46 23" strokeDasharray="3 5" />
-      {[0, 1, 2].map(i => <path key={i} d={`m${137 + i * 11} ${292 + i * 5} 14 7v8l-14-7Z`} />)}
-    </g>
-    {[0, 1, 2].map(i => <Block key={i} id={id} x={300} y={296 - i * 21} width={181 - i * 42} depth={90 - i * 21} height={12} wire={build < .35} opacity={.35 + build * .65} />)}
-    <Block id={id} x={300} y={mix(181, 220, build)} width={mix(82, 54, build)} depth={mix(41, 27, build)} height={mix(56, 37, build)} />
-    <Tag x={284} y={mix(173, 212, build)} />
-    <g opacity={build}>
-      <Pill x={171} y={193} text="Questions" /><Pill x={429} y={193} text="Answers" />
-      <circle cx="186" cy="193" r="2" fill={BLUE} /><circle cx="415" cy="193" r="2" fill={BLUE} />
-      <text x="132" y="370" fill={INK} fontSize="8" letterSpacing="1">ASK NERVE AI</text>
-    </g>
+    {nodes.map((node, index) => {
+      const left = index < 2;
+      const y = 120 + (index % 2) * 132;
+      return <g key={node.title}><Flow route={left ? [[166, y + 27], [190, y + 27], [190, 224], [238, 224]] : [[362, 224], [410, 224], [410, y + 27], [434, y + 27]]} time={time} offset={index / 4} /><NodeCard {...node} x={left ? 20 : 434} y={y} active={!still && Math.floor(time * .65) % 4 === index} /></g>;
+    })}
+    {[0, 1, 2].map(index => <Block key={index} id={id} x={300} y={290 - index * 19} width={166 - index * 35} depth={83 - index * 17.5} height={10} opacity={.65 + index * .15} />)}
+    <Block id={id} x={300} y={193 + (still ? 0 : Math.sin(time * .7) * 3)} width={78} depth={39} height={54} />
+    <Tag x={282} y={186} text="ASK AI" />
+    <ViewCaption title="Ask Nerve AI" detail="Questions + Knowledge base → Answers" />
   </>;
+}
+
+function SceneAnnotations({ mode, time, still }: { mode: 'workspace' | 'knowledge' | 'insights' | 'automation'; time: number; still: boolean }) {
+  const views = {
+    workspace: { nodes: WORK_NODES, title: 'Work management', detail: 'Plan work. Share context. Review the next step.' },
+    knowledge: { nodes: KNOWLEDGE_NODES, title: 'Connected information', detail: 'Documents · Inventory · Requests' },
+    insights: { nodes: INSIGHT_NODES, title: 'Insights and reporting', detail: 'Illustrative view · No live performance figures' },
+    automation: { nodes: AI_NODES, title: 'Ask Nerve AI', detail: 'Questions + Knowledge base → Answers' },
+  };
+  const view = views[mode];
+  const rows = view.nodes.length / 2;
+  return <g className="nvop-diagram-annotations">
+    {view.nodes.map((node, index) => <NodeCard key={node.title} {...node} x={index < rows ? 20 : 434} y={rows === 3 ? 92 + index % rows * 88 : 120 + index % rows * 132} active={!still && Math.floor(time * .7) % view.nodes.length === index} />)}
+    <ViewCaption title={view.title} detail={view.detail} />
+  </g>;
 }
 
 interface DepartmentSet { variant: number; labels: readonly string[] }
@@ -330,7 +365,7 @@ export default function OperationsScene({ mode = 'hero', paused = false, reduced
       <defs><linearGradient id={`${id}-face`} x1="0" y1="0" x2="1" y2="1"><stop stopColor="#ffffff" stopOpacity=".12" /><stop offset="1" stopColor="#ffffff" stopOpacity="0" /></linearGradient></defs>
       {sequencePosition !== undefined ? WORKFLOW_SCENES.map(({ mode: sceneMode, Scene }, index) => {
         const weight = Math.max(0, 1 - Math.abs(sequencePosition - index));
-        return weight > 0 ? <g key={sceneMode} data-sequence-mode={sceneMode} opacity={weight} transform={`translate(0 ${(index - sequencePosition) * 18})`}><Scene id={id} time={time} still={still} /></g> : null;
+        return weight > 0 ? <g key={sceneMode} className="nvop-sequence-geometry" data-sequence-mode={sceneMode} opacity={weight} transform={`translate(0 ${(index - sequencePosition) * 18})`}><Scene id={id} time={time} still={still} /></g> : null;
       }) : <>
         {mode === 'hero' && <Hero id={id} time={time} still={still} />}
         {mode === 'workspace' && <Workspace id={id} time={time} still={still} />}
@@ -339,6 +374,7 @@ export default function OperationsScene({ mode = 'hero', paused = false, reduced
         {mode === 'automation' && <Automation id={id} time={time} still={still} />}
         {mode === 'department' && <Department id={id} time={time} current={{ variant, labels }} outgoing={transition?.outgoing ?? null} progress={progress} still={still} />}
       </>}
+      {sequencePosition !== undefined && <SceneAnnotations mode={WORKFLOW_SCENES[Math.round(sequencePosition)].mode} time={time} still={still} />}
     </svg>
   </div>;
 }

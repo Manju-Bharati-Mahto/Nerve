@@ -257,3 +257,50 @@ test('workflow deep links work without resize or motion settings pulling the vis
   await expect.poll(() => page.evaluate(() => scrollY)).toBeLessThan(100)
   await expect(page.getByRole('heading', { level: 1 })).toBeInViewport()
 })
+
+test('wider page proportions reduce gutters and keep structured hero departments visible', async ({ page }) => {
+  for (const width of [1440, 1920]) {
+    await page.setViewportSize({ width, height: 1000 })
+    await page.goto(origin)
+    const wrap = await page.locator('.nvop-header-inner').boundingBox()
+    expect(wrap!.x).toBeLessThan(width * .05)
+    expect(wrap!.width).toBeGreaterThan(width * .9)
+    const frame = page.locator('.nvop-hero-art')
+    const scene = frame.locator('.nvop-scene-svg')
+    await expect(scene).toBeVisible()
+    for (const name of ['Branding', 'Design', 'Outreach', 'Media', 'SMC', 'Content']) {
+      const node = scene.locator(`[data-diagram-label="${name}"]`)
+      await expect(node).toBeVisible()
+      const card = await node.boundingBox()
+      const bounds = await frame.boundingBox()
+      expect(card!.x).toBeGreaterThan(bounds!.x)
+      expect(card!.x + card!.width).toBeLessThan(bounds!.x + bounds!.width)
+    }
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width)
+  }
+})
+
+test('structured operations views use matching Nerve keywords without label overlap', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 1000 })
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  await page.goto(origin)
+  const rail = page.getByRole('navigation', { name: 'Platform walkthrough' })
+  const views = [
+    ['Work management', ['Daily reports', 'Projects', 'Approvals', 'KRAs', 'Team roles', 'Calendar']],
+    ['Shared information', ['Documents', 'Frame inventory', 'Branding requests', 'Knowledge base']],
+    ['Dashboards & reporting', ['Daily reports', 'Campaigns', 'Dashboards', 'Data exports']],
+    ['Questions & knowledge', ['Questions', 'Knowledge base', 'Answers', 'Team access']],
+  ] as const
+  for (const [index, [title, keywords]] of views.entries()) {
+    await rail.locator(`a[href="#workflow-${index}"]`).click()
+    const view = page.locator('.nvop-workflow-visual')
+    await expect(view.locator('.nvop-diagram-heading')).toContainText(title)
+    const annotations = view.locator('.nvop-diagram-annotations')
+    for (const keyword of keywords) await expect(annotations.locator(`[data-diagram-label="${keyword}"]`)).toBeVisible()
+    const cards = await annotations.locator('[data-diagram-label]').evaluateAll(elements => elements.map(element => element.getBoundingClientRect().toJSON()))
+    for (let a = 0; a < cards.length; a++) for (let b = a + 1; b < cards.length; b++) {
+      const overlap = Math.min(cards[a].right, cards[b].right) > Math.max(cards[a].left, cards[b].left) && Math.min(cards[a].bottom, cards[b].bottom) > Math.max(cards[a].top, cards[b].top)
+      expect(overlap).toBe(false)
+    }
+  }
+})

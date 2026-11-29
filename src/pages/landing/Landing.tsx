@@ -202,7 +202,11 @@ export default function Landing() {
       </header>
       <main id="main-content">
         <section id="top" className="nvop-hero nvop-dark" aria-labelledby="nvop-hero-title">
-          <div className="nvop-wrap nvop-hero-grid"><div className="nvop-hero-copy"><span className="nvop-eyebrow">Parul University / Connected operations</span><h1 id="nvop-hero-title">Your teams.<br />Your work.<br /><span>One Nerve.</span></h1><p>One workspace for the people behind the work. Bring projects, approvals, reporting and shared knowledge together, with tools shaped around your department.</p><div className="nvop-actions"><Link to="/login" className="nvop-button nvop-button-light">Open workspace</Link><a href="#platform" className="nvop-text-link">Explore the platform</a></div></div><div className="nvop-hero-art" role="img" aria-label="A wire globe unfolds into orbiting blue blocks and assembles into a layered workspace"><Scene paused={motionStopped} reduced={reduced} /></div></div>
+          <div className="nvop-wrap nvop-hero-grid"><div className="nvop-hero-copy"><span className="nvop-eyebrow">Parul University / Connected operations</span><h1 id="nvop-hero-title">Your teams.<br />Your work.<br /><span>One Nerve.</span></h1><p>One workspace for the people behind the work. Bring projects, approvals, reporting and shared knowledge together, with tools shaped around your department.</p><div className="nvop-actions"><Link to="/login" className="nvop-button nvop-button-light">Open workspace</Link><a href="#platform" className="nvop-text-link">Explore the platform</a></div></div><div className="nvop-hero-art nvop-diagram-frame" role="img" aria-label="Six Nerve departments connected through reports, projects, approvals and shared knowledge">
+              <div className="nvop-diagram-heading"><span>Connected workspace</span><span className="nvop-diagram-meta">6 departments</span></div>
+              <Scene paused={motionStopped} reduced={reduced} />
+              <div className="nvop-diagram-footer"><span>Department workflows</span><span>Role-based access</span></div>
+            </div></div>
           <div className="nvop-capabilities nvop-wrap">{[['Plan', 'the next step'], ['Create', 'with your team'], ['Review', 'with context'], ['Track', 'everyday work'], ['Explore', 'your information'], ['Ask', 'your knowledge base']].map(([verb, detail]) => <div key={verb}><strong>{verb}</strong><span>{detail}</span></div>)}</div>
         </section>
         <section ref={sheet} className="nvop-sheet-scroll nvop-dark" aria-labelledby="nvop-sheet-title">
