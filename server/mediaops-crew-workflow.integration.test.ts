@@ -800,20 +800,14 @@ maybe("Phase 2 — the self-naming, bypass and routing holes stay closed", () =>
       `UPDATE mo_deliverables SET owner_id=$1 WHERE project_id=$2 RETURNING id`,
       [ACTORS.leadA.id, pid]);
     const did = Number(own.rows[0].id);
-    /* The Admins there both before and after the version goes in: suites
-       running alongside add and remove their own Admins, and one added after
-       the submit, or gone before the check, was never going to be told. */
-    const adminIds = async () => (await pool.query(
-      `SELECT id FROM users WHERE team='media' AND role IN ('admin','super_admin')`)).rows.map((r) => String(r.id));
-    const before = await adminIds();
+    /* THIS SUITE'S OWN ADMIN, and only that one. "Every Admin was told" is a
+       claim about every other suite's fixtures on a shared database: they add
+       Admins, sweep those Admins' notices and remove them while this runs, and
+       an Admin who is still there with their notices already swept reads as
+       "not told". Taking the Admins present before and after did not close
+       that. docs/TEST_STABILITY.md §25. */
     await as("leadA", "POST", `/deliverables/${did}/versions`, drive("own"));
-    const after = new Set(await adminIds());
-    for (const a of before.filter((id) => after.has(id)).map((id) => ({ id }))) {
-      const n = await pool.query(
-        `SELECT COUNT(*)::int c FROM mo_notifications WHERE user_id=$1 AND entity_type='deliverable' AND entity_id=$2`,
-        [a.id, did]);
-      expect(Number(n.rows[0].c), `admin ${a.id} not told`).toBeGreaterThanOrEqual(1);
-    }
+    expect((await notes(ACTORS.admin.id, "deliverable", did)).length, "the Admin was not told").toBeGreaterThanOrEqual(1);
     const leadNotes = await pool.query(
       `SELECT COUNT(*)::int c FROM mo_notifications WHERE user_id=$1 AND entity_type='deliverable' AND entity_id=$2`,
       [ACTORS.leadA.id, did]);
@@ -1201,17 +1195,10 @@ maybe("notifications — payload, recipients, no duplicates", () => {
   }
   const titles = async (actor: ActorName, entityType: string, id: number) =>
     (await notes(ACTORS[actor].id, entityType, id)).map((n) => String(n.title));
-  const admins = async () => (await pool.query(
-    `SELECT id FROM users WHERE team='media' AND role IN ('admin','super_admin')`)).rows.map((r) => String(r.id));
-  /* The Admins there both before and after an act: suites running alongside
-     add and remove their own Admins, and one added after it (or gone before
-     the check) was never going to show the notice. */
-  const adminsAround = async (act: () => Promise<void>) => {
-    const before = await admins();
-    await act();
-    const after = new Set(await admins());
-    return before.filter((a) => after.has(a));
-  };
+  /* "The Admins" below is this suite's own Admin: a notice about a deliverable
+     this suite made, in the inbox of an Admin this suite made. Nobody else's
+     fixture is read — see docs/TEST_STABILITY.md §25 for why the Admins that
+     other suites create cannot be part of the claim. */
 
   it("the bell gets numeric ids, the project's name and the true unread count", async () => {
     const { pid, did } = await teamed();
@@ -1273,12 +1260,9 @@ maybe("notifications — payload, recipients, no duplicates", () => {
 
   it("a version the project's own lead submits goes to the Admins, never back to that lead", async () => {
     const { did } = await teamed();
-    const told = await adminsAround(async () => {
-      expect((await as("leadA", "POST", `/deliverables/${did}/versions`, drive("lead-push"))).status).toBe(201);
-    });
+    expect((await as("leadA", "POST", `/deliverables/${did}/versions`, drive("lead-push"))).status).toBe(201);
     expect(await titles("leadA", "deliverable", did)).toEqual([]);
-    for (const a of told)
-      expect((await notes(a, "deliverable", did)).map((n) => n.title), a).toContain("Version submitted for review");
+    expect(await titles("admin", "deliverable", did)).toContain("Version submitted for review");
   });
 
   it("marking it delivered asks the project's lead to sign off — the Admins when the lead delivered it", async () => {
@@ -1292,12 +1276,9 @@ maybe("notifications — payload, recipients, no duplicates", () => {
     const second = await teamed();
     await as("empA1", "POST", `/deliverables/${second.did}/versions`, drive("d2"));
     await as("leadB", "POST", `/deliverables/${second.did}/review`, { outcome: "approved" });
-    const told = await adminsAround(async () => {
-      expect((await as("leadA", "POST", `/deliverables/${second.did}/deliver`, {})).status).toBe(200);
-    });
+    expect((await as("leadA", "POST", `/deliverables/${second.did}/deliver`, {})).status).toBe(200);
     expect(await titles("leadA", "deliverable", second.did)).not.toContain("Deliverable delivered — needs sign-off");
-    for (const a of told)
-      expect((await notes(a, "deliverable", second.did)).map((n) => n.title), a).toContain("Deliverable delivered — needs sign-off");
+    expect(await titles("admin", "deliverable", second.did)).toContain("Deliverable delivered — needs sign-off");
   });
 
   it("a sign-off reaches the whole team, and a send-back must say what to change and carries it", async () => {
