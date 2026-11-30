@@ -108,7 +108,7 @@
 .nvop-centered { text-align: center; }
 .nvop-centered > p { max-width: 550px; margin: 25px auto 0; color: var(--nvop-muted); }
 .nvop-stories { padding-block: 80px 110px; }
-.nvop-changing-word { display: inline-block; color: #4530ba; }
+.nvop-changing-word { display: inline-block; color: var(--nerve-selected-ink, #4530ba); }
 .nvop-department-strip { display: flex; justify-content: space-between; gap: 20px; padding-block: 30px; margin-top: 50px; border-bottom: 1px solid var(--nvop-line); }
 .nvop-department-strip button { background: none; padding: 5px 0; border: 0; font-family: 'Space Grotesk', sans-serif; font-size: clamp(17px, 1.7vw, 24px); letter-spacing: -.04em; color: #71766b; }
 .nvop-department-strip button[aria-pressed=true] { color: #252622; }

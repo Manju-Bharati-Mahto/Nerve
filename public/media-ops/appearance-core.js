@@ -188,6 +188,7 @@ function deriveRamp(hex, darkMode = false) {
 function applyPrimary(hex, selected = true) {
     const darkMode = isDark();
     const p = derivePalette(hex, darkMode);
+    const ink = darkMode ? derivePalette(hex, false).text : p.text;
     const s = document.documentElement.style;
     for (const [step, value] of Object.entries(deriveRamp(hex, darkMode))) {
         s.setProperty(`--bp-${step}`, value);
@@ -200,7 +201,7 @@ function applyPrimary(hex, selected = true) {
     }
     const illustration = {
         primary: p.primary, light: mix(p.primary, '#FFFFFF', .4), dark: mix(p.primary, '#000000', .3),
-        panel: mix(p.primary, '#0c0d0e', .8), 'on-primary': p.onPrimary,
+        panel: mix(p.primary, '#0c0d0e', .8), 'on-primary': p.onPrimary, ink,
     };
     for (const [name, value] of Object.entries(illustration)) {
         if (selected)
@@ -213,7 +214,7 @@ function applyPrimary(hex, selected = true) {
     s.setProperty('--nerve-primary-soft', p.soft);
     s.setProperty('--nerve-primary-soft-border', p.softBorder);
     s.setProperty('--nerve-primary-text', p.text);
-    s.setProperty('--nerve-primary-ink', darkMode ? derivePalette(hex, false).text : p.text);
+    s.setProperty('--nerve-primary-ink', ink);
     s.setProperty('--primary-foreground', hexToHslTriplet(p.onPrimary));
     s.setProperty('--sidebar-primary-foreground', hexToHslTriplet(p.onPrimary));
     s.setProperty('--nerve-on-primary', p.onPrimary);
