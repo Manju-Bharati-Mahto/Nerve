@@ -14,5 +14,5 @@
     "types": ["node"]
   },
   "include": ["server/**/*.ts", "server/**/*.d.ts"],
-  "exclude": ["server/**/*.test.ts", "server/**/*.spec.ts"]
+  "exclude": ["server/**/*.test.ts", "server/**/*.spec.ts", "server/**/__testkit__/**"]
 }

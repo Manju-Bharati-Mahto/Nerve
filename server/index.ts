@@ -164,7 +164,7 @@ import {
 } from "./branding-db.js";
 import * as designDb from "./design-db.js";
 import { bootstrapMediaOpsDatabase } from "./mediaops-db.js";
-import { registerMediaOpsApi, runMediaOpsAutomations, creatorStandingOf } from "./mediaops-api.js";
+import { registerMediaOpsApi, runMediaOpsAutomations, creatorStandingOf, moRoleOf, isMcpEligible } from "./mediaops-api.js";
 import { CASTING_PHOTO_MIME, CASTING_PHOTO_MAX_BYTES } from "./casting-photos.js";
 import { registerOutreachVideoApi, isAcceptedVideoUpload, videoFileName } from "./outreach-video/routes.js";
 import { registerOutreachAccessApi } from "./outreach-access-routes.js";
@@ -172,6 +172,10 @@ import { bootstrapBrandOpsDatabase } from "./brandops-db.js";
 import { registerBrandOpsApi } from "./brandops-api.js";
 import { acceptUpload, imageFileFilter, safeImageName, jsonErrorHandler } from "./upload-guard.js";
 import { runCreatorNetworkAutomations } from "./creator-automations.js";
+import { bootstrapMcpDatabase, pruneMcpStorageIfDue } from "./mcp-db.js";
+import { bearerTokenOf, createMcpBearerGate } from "./mcp-access.js";
+import { registerMcpOAuthApi } from "./mcp-oauth-routes.js";
+import { protectedResourceMetadataUrl } from "./mcp-oauth-metadata.js";
 import { runOutreachVideoAutomations } from "./outreach-video/automations.js";
 
 const app = express();
@@ -524,27 +528,40 @@ app.get("/api/auth/me", asyncHandler(async (req, res) => {
   res.json({ user: { ...user, password_hash: undefined, capabilities, creator } });
 }));
 
-app.post("/api/auth/login", loginLimiter, asyncHandler(async (req, res) => {
-  const parsed = loginSchema.safeParse(req.body);
-  if (!parsed.success) return sendError(res, 400, "Invalid login payload.");
+/* The credential check, shared by the two places a Nerve password is typed:
+   the ordinary sign-in page and the consent page a connected AI application
+   sends people to (server/mcp-oauth-routes.ts). One function so the two can
+   never disagree about who may sign in. */
+type LoginUser = NonNullable<Awaited<ReturnType<typeof getUserByEmail>>>;
+async function checkCredentials(email: string, password: string):
+    Promise<{ ok: true; user: LoginUser } | { ok: false; status: number; message: string }> {
+  const user = await getUserByEmail(email);
+  if (!user) return { ok: false, status: 401, message: "Invalid email or password." };
 
-  const user = await getUserByEmail(parsed.data.email);
-  if (!user) return sendError(res, 401, "Invalid email or password.");
-
-  const valid = await verifyPassword(parsed.data.password, user.password_hash);
-  if (!valid) return sendError(res, 401, "Invalid email or password.");
+  const valid = await verifyPassword(password, user.password_hash);
+  if (!valid) return { ok: false, status: 401, message: "Invalid email or password." };
 
   // A removed account cannot sign in. Deliberately the same generic message as a
   // bad password: whether an account still exists is not something an anonymous
   // caller should be able to probe.
   if ((user as { status?: string }).status && (user as { status?: string }).status !== "active")
-    return sendError(res, 401, "Invalid email or password.");
+    return { ok: false, status: 401, message: "Invalid email or password." };
 
   // Check email verification if enabled
   const emailVerificationRequired = (await getSetting("auth.email_verification")) === "true";
   if (emailVerificationRequired && !user.email_verified && user.role !== "super_admin") {
-    return sendError(res, 403, "EMAIL_NOT_VERIFIED");
+    return { ok: false, status: 403, message: "EMAIL_NOT_VERIFIED" };
   }
+  return { ok: true, user };
+}
+
+app.post("/api/auth/login", loginLimiter, asyncHandler(async (req, res) => {
+  const parsed = loginSchema.safeParse(req.body);
+  if (!parsed.success) return sendError(res, 400, "Invalid login payload.");
+
+  const checked = await checkCredentials(parsed.data.email, parsed.data.password);
+  if (!checked.ok) return sendError(res, checked.status, checked.message);
+  const user = checked.user;
 
   (req as SessionRequest).session.userId = user.id;
   /* Same standing as /auth/me, so the first navigation after signing in is
@@ -680,12 +697,60 @@ app.get("/api/auth/verify-email", asyncHandler(async (req, res) => {
   res.json({ ok: true });
 }));
 
+// ── Connected AI applications (MCP) — Media Ops only ───────────────────────
+// The sign-in server a client such as Claude or ChatGPT uses to obtain a token
+// for ONE Media Ops person. Registered before the /api gate: its machine
+// endpoints are public by nature, and the ones that need a person resolve the
+// session themselves. See server/mcp-oauth-routes.ts.
+type McpUser = Parameters<Parameters<typeof createMcpBearerGate>[0]["eligible"]>[0];
+const mcpEligible = (u: McpUser) => isMcpEligible({ id: u.id, role: u.role, team: u.team });
+registerMcpOAuthApi(app, {
+  issuer: config.mcp.issuer,
+  resourceUrl: config.mcp.publicUrl,
+  secret: config.sessionSecret,
+  loginLimiter,
+  getSessionUser: (req) => getSessionUser(req as SessionRequest),
+  loadUser: (id) => getUserById(id),
+  login: async (req, email, password) => {
+    if (!z.string().email().safeParse(email).success || !password)
+      return { ok: false, message: "Enter your Nerve email and password." };
+    const checked = await checkCredentials(email, password);
+    if (!checked.ok)
+      return { ok: false, message: checked.message === "EMAIL_NOT_VERIFIED"
+        ? "Verify your email address in Nerve first, then try again." : checked.message };
+    (req as SessionRequest).session.userId = checked.user.id;
+    return { ok: true };
+  },
+  logout: (req, res) => new Promise<void>((resolve) => {
+    req.session.destroy(() => { res.clearCookie("connect.sid"); resolve(); });
+  }),
+  eligible: mcpEligible,
+  isAdmin: (u) => moRoleOf({ id: u.id, role: u.role, team: u.team }) === "admin",
+  auditRoleOf: (u) => moRoleOf({ id: u.id, role: u.role, team: u.team }) ?? (u.team === "creator" ? "creator" : null),
+});
+
+/* A connected application presents a bearer token instead of a session. The
+   gate resolves it to the same res.locals.currentUser a session would, and
+   then holds it to an allow-list of Media Ops routes — see server/mcp-access.ts
+   for everything it checks, and server/mcp-allowlist.ts for the list. */
+const mcpBearerGate = createMcpBearerGate({
+  loadUser: (id) => getUserById(id),
+  eligible: mcpEligible,
+  resourceMetadataUrl: protectedResourceMetadataUrl(config.mcp.publicUrl),
+  perMinute: config.mcp.perMinute,
+  writesPerMinute: config.mcp.writesPerMinute,
+});
+
 app.use("/api", asyncHandler(async (req, res, next) => {
   if (req.path === "/health" || req.path.startsWith("/auth/")) return next();
   // The external casting registration is opened by university people who have no
   // NERVE account (§7). Identity is proven per-request by a verified Google token
   // inside the handler — never by a session — so these routes bypass the guard.
   if (req.path.startsWith("/v1/public/")) return next();
+  /* A bearer token is never combined with a session: if one is presented, it
+     alone decides, under the token's narrower rules. A browser tab that is
+     signed in cannot widen what a token may reach. */
+  if (bearerTokenOf(req) !== null) return mcpBearerGate(req, res, next);
   const user = await getSessionUser(req as SessionRequest);
   if (!user) return sendError(res, 401, "Authentication required.");
   res.locals.currentUser = user;
@@ -704,6 +769,10 @@ const mediaApiLimiter = rateLimit({
   standardHeaders: true,
   legacyHeaders: false,
   keyGenerator: (req, res) => (res.locals.currentUser?.id as string) || req.ip || "anon",
+  /* A connected AI application has budgets of its own, per person per
+     application (server/mcp-access.ts). Counting it here as well would let an
+     assistant spend the allowance of the browser tab its person is using. */
+  skip: (_req, res) => !!res.locals.mcp,
   message: { message: "Too many requests — please slow down." },
 });
 app.use("/api/v1/media", mediaApiLimiter);
@@ -3481,6 +3550,7 @@ bootstrapDatabase()
   .then(() => bootstrapOutreach())
   .then(() => designDb.bootstrapDesignDatabase())
   .then(() => bootstrapMediaOpsDatabase())
+  .then(() => bootstrapMcpDatabase())
   .then(async () => {
     // Catch up on any reports whose 21:00 IST submit cutoff or 17:00 IST
     // auto-pause cutoff already passed while the server was down, then keep an
@@ -3536,6 +3606,11 @@ bootstrapDatabase()
       runCreatorNetworkAutomations()
         .then(r => { if (r.notified || r.failures.length) console.log(`Creator Network automations: ${r.notified} notification(s) queued${r.failures.length ? `, ${r.failures.length} rule(s) failed` : ''}.`); })
         .catch(e => console.error('Creator Network automations failed:', e));
+      /* Connected applications ride the same tick too: expired tokens, spent
+         codes and old idempotency rows are dropped. The function does the work
+         at most once an hour — nothing reads an expired row, so there is no
+         hurry — and is a no-op on the ticks in between. */
+      pruneMcpStorageIfDue().catch(e => console.error('MCP housekeeping failed:', e));
     }, 5 * 60 * 1000).unref();
     // Boot run so notifications / auto-approve don't wait for the first 5-min tick.
     setTimeout(() => { runMediaOpsAutomations().catch(e => console.error('Media Ops automations (boot) failed:', e)); }, 8000).unref();

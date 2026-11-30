@@ -78,6 +78,12 @@ export interface AppUser {
   team_joined_at: string | null;
   /** Dashboard look the user last chose (primary colour, light/dark mode). */
   appearance: UserAppearance | null;
+  /* 'active' | 'inactive' | 'archived'. Carried on the record because the
+     guards that end a removed person's access — getSessionUser(), the sign-in
+     check, the connected-application gate — all read it from here. It was
+     selected and then dropped by mapUser(), which left those guards comparing
+     against undefined: a removed person's open session kept working. */
+  status?: string | null;
 }
 
 export interface UserAppearance {
@@ -162,6 +168,7 @@ interface UserRow {
   updated_at: string;
   team_joined_at: string | null;
   appearance: UserAppearance | null;
+  status?: string | null;
 }
 
 interface EntryRow {
@@ -237,6 +244,7 @@ function mapUser(row: UserRow): AppUser {
     updated_at: row.updated_at,
     team_joined_at: row.team_joined_at ?? null,
     appearance: row.appearance ?? null,
+    status: row.status ?? null,
   };
 }
 

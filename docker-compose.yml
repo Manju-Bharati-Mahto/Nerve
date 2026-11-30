@@ -54,10 +54,47 @@ services:
       APIFY_IG_SESSION_COOKIE: ${APIFY_IG_SESSION_COOKIE:-}
       OUTREACH_AUTO_SYNC: ${OUTREACH_AUTO_SYNC:-true}
       OUTREACH_SYNC_DEBUG: ${OUTREACH_SYNC_DEBUG:-false}
+      # Connected AI applications (MCP) — Media Ops. Both follow APP_BASE_URL
+      # when empty, which is right behind one nginx vhost. See docs/MCP.md.
+      OAUTH_ISSUER: ${OAUTH_ISSUER:-}
+      MCP_PUBLIC_URL: ${MCP_PUBLIC_URL:-}
+      MCP_RATE_PER_MINUTE: ${MCP_RATE_PER_MINUTE:-120}
+      MCP_WRITES_PER_MINUTE: ${MCP_WRITES_PER_MINUTE:-30}
     volumes:
       - ${UPLOADS_DIR:-/srv/nerve/data/uploads}:/app/uploads
     ports:
       - "127.0.0.1:${API_PORT:-3001}:${API_PORT:-3001}"
+    networks:
+      - nerve
+
+  # ── MCP gateway: how Claude, ChatGPT and Claude Code reach Nerve Media Ops ──
+  # Opt-in (`--profile mcp`): it will not start without MCP_SIGNING_SECRET, and
+  # a host that has not set one should not be left with a crash-looping
+  # container. deploy.sh starts it when the secret is present.
+  #
+  # Note what this service is NOT given: DATABASE_URL, SESSION_SECRET, SMTP, AI
+  # or Drive credentials. It can only call the API above, as the person it is
+  # serving, with that person's token.
+  mcp:
+    profiles: ["mcp"]
+    build:
+      context: .
+      dockerfile: Dockerfile.api
+    container_name: nerve-mcp
+    restart: unless-stopped
+    command: ["npm", "run", "start:mcp"]
+    depends_on:
+      - api
+    environment:
+      APP_BASE_URL: ${APP_BASE_URL}
+      OAUTH_ISSUER: ${OAUTH_ISSUER:-}
+      MCP_PUBLIC_URL: ${MCP_PUBLIC_URL:-}
+      MCP_SIGNING_SECRET: ${MCP_SIGNING_SECRET:-}
+      NERVE_API_BASE_URL: http://api:${API_PORT:-3001}
+      MCP_HOST: 0.0.0.0
+      MCP_PORT: ${MCP_PORT:-3002}
+    ports:
+      - "127.0.0.1:${MCP_PORT:-3002}:${MCP_PORT:-3002}"
     networks:
       - nerve
 

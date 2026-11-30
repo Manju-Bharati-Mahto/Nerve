@@ -1303,3 +1303,57 @@ assertion's date must come from the same timezone the server uses. A date helper
 built on `toISOString()` is a UTC helper, and this product does not have a UTC
 day. When a date test fails by exactly one day, check the clock before checking
 the logic.
+
+## 25. A notice in your fixture's inbox is not your row
+
+Adding the connected-applications (MCP) suites put seven more files on the
+shared database, five of them with a Media Admin of their own. Two tests that
+had been passing each failed once in the first four full runs with them:
+
+```
+× crew-workflow > marking it delivered asks the project's lead to sign off — the Admins when the lead delivered it
+  → zma-admin: expected [] to include 'Deliverable delivered — needs sign-off'
+
+× asset-360 > the inventory dashboard > writes nothing — no rows, no notifications, no audit
+  → the dashboard wrote something: expected { items: 0, txns: 0, … } to deeply equal { items: 0, txns: 0, … }
+```
+
+Following entry 22, the wrong values were read before anything was scoped. The
+first names another suite's prefix (`zma` is the MCP sign-in suite), which is
+the diagnosis, exactly as in entry 8. Both are the same fact seen from two
+sides: **Nerve tells every Media Admin on the database**, and an Admin is a row
+any suite may create.
+
+*From the sender's side (crew-workflow).* The test asserted that every Admin
+present both before and after the act held the notice. That closed "an Admin
+who arrived late" and "an Admin who had left", and missed the one in between: a
+suite's cleanup deletes its Admin's notifications and, several statements
+later, the Admin. For those few milliseconds the Admin is still there with
+nothing to show. The check now reads this suite's own Admin and nobody else's:
+a notice about a deliverable this file made, in the inbox of an Admin this file
+made.
+
+*From the receiver's side (asset-360).* "Viewing the dashboard writes nothing"
+counted every notification addressed to a `zar-` user. A damage report opened
+by any suite goes to every Admin who can see the asset, which is every Admin,
+so a sibling's repair between the two reads moved the count. It now counts
+notices about this file's own assets and maintenance records. The
+assurance-page test in the same file was fixed for the same reason under
+entry 17 and says so in its comment; this one had been left behind.
+
+**What changed on the MCP side.** Their cleanups deleted
+`mo_notifications WHERE user_id LIKE '<px>-%'` before deleting the users. That
+line was redundant (`mo_notifications.user_id` is `ON DELETE CASCADE`, so the
+notices go with the user, in one statement) and it was what opened the window
+in the first failure. It is gone from all six, and
+`server/mcp/__testkit__/harness.ts` says why. The other suites still carry the
+same line; removing it there would narrow the window for everyone, and is not
+needed for correctness once nobody reads another suite's Admin.
+
+**The rule.** §17 lists a captured user id as owning a notification. It does
+not, for anyone in a population the product broadcasts to: Admins, custodians,
+coordinators, active creators. For those, own **both ends** — your recipient
+*and* the thing the notice is about — or the assertion is about every suite
+that can make the product speak.
+
+Validated with three consecutive full-suite runs after the change.

@@ -1164,7 +1164,17 @@ maybe("the inventory dashboard", () => {
        shared database: a sibling suite checking a camera out between the two
        reads fails the assertion for a reason that has nothing to do with the
        dashboard. Scoped to this file's category, users and actors, which no
-       other suite can write into. TEST_STABILITY entry 17. */
+       other suite can write into. TEST_STABILITY entry 17.
+
+       NOTICES ARE COUNTED BY WHAT THEY ARE ABOUT, not only by whose inbox they
+       are in. "Every notice addressed to this file's users" was still a shared
+       figure: a damage report opened by any suite is sent to every Admin on
+       the database, this file's included, so a sibling's repair landing
+       between the two reads failed this for a reason that has nothing to do
+       with the dashboard. An equipment notice names an asset or one of its
+       maintenance records, so the count is of notices about THIS file's
+       assets and records — as the assurance-page test below already counts.
+       Entry 25. */
     const counts = async () => (await pool.query(
       `WITH mine AS (SELECT id FROM mo_equipment_items WHERE category_id=$1)
        SELECT (SELECT COUNT(*)::int FROM mine)                                      AS items,
@@ -1176,7 +1186,12 @@ maybe("the inventory dashboard", () => {
                 WHERE equipment_item_id IN (SELECT id FROM mine))                   AS maint,
               (SELECT COUNT(*)::int FROM mo_asset_inspections
                 WHERE equipment_item_id IN (SELECT id FROM mine))                   AS insp,
-              (SELECT COUNT(*)::int FROM mo_notifications WHERE user_id LIKE $2)     AS notes,
+              (SELECT COUNT(*)::int FROM mo_notifications n
+                WHERE n.user_id LIKE $2
+                  AND ((n.entity_type IN ('equipment','equipment_item') AND n.entity_id IN (SELECT id FROM mine))
+                    OR (n.entity_type = 'maintenance'
+                        AND n.entity_id IN (SELECT m.id FROM mo_maintenance_records m
+                                             WHERE m.equipment_item_id IN (SELECT id FROM mine))))) AS notes,
               (SELECT COUNT(*)::int FROM mo_audit_logs WHERE actor_id LIKE $2)       AS audit`,
       [categoryId, `${PX}-%`])).rows[0];
     const before = await counts();

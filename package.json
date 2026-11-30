@@ -6,6 +6,7 @@
   "scripts": {
     "dev": "vite",
     "dev:server": "tsx watch server/index.ts",
+    "dev:mcp": "tsx watch server/mcp/gateway.ts",
     "dev:local": "bash ./scripts/dev-local.sh",
     "dev:native": "bash ./scripts/dev-native.sh",
     "seed:creator": "tsx scripts/seed-creator-demo.ts",
@@ -26,6 +27,7 @@
     "typecheck": "tsc --noEmit -p tsconfig.json && tsc --noEmit -p tsconfig.server.json",
     "preview": "vite preview",
     "start:server": "node dist-server/server/index.js",
+    "start:mcp": "node dist-server/server/mcp/gateway.js",
     "test": "vitest run",
     "test:watch": "vitest",
     "test:db:setup": "bash ./scripts/test-db-setup.sh",
@@ -35,6 +37,9 @@
   },
   "dependencies": {
     "@hookform/resolvers": "^3.10.0",
+    "@modelcontextprotocol/express": "^2.0.2",
+    "@modelcontextprotocol/node": "^2.1.2",
+    "@modelcontextprotocol/server": "^2.4.0",
     "@radix-ui/react-accordion": "^1.2.11",
     "@radix-ui/react-alert-dialog": "^1.1.14",
     "@radix-ui/react-aspect-ratio": "^1.1.7",
@@ -104,6 +109,7 @@
   },
   "devDependencies": {
     "@eslint/js": "^9.32.0",
+    "@modelcontextprotocol/client": "^2.4.0",
     "@playwright/test": "^1.57.0",
     "@tailwindcss/typography": "^0.5.16",
     "@testing-library/jest-dom": "^6.6.0",

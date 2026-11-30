@@ -204,6 +204,17 @@ Rollback steps
 - `systemctl reload nginx`
 - `docker compose --env-file /srv/nerve/shared/env/.env up -d api`
 
+### Connected AI applications (MCP) — optional
+
+Media Ops people can connect Claude, ChatGPT or Claude Code to their own Nerve account. It is off until the host is given a signing secret. Full guide, including what an Admin controls: [docs/MCP.md](docs/MCP.md).
+
+1. Add `MCP_SIGNING_SECRET=<openssl rand -base64 48>` to `/srv/nerve/shared/env/.env`. `APP_BASE_URL` must be the public https address.
+2. Deploy as usual. `deploy.sh` sees the secret, starts the `mcp` container (`docker compose --profile mcp up -d --build mcp`) and runs `deploy/scripts/add-mcp-routes.sh`, which adds three routes to the live vhost (`/.well-known/oauth-authorization-server` → API; `/.well-known/oauth-protected-resource` and `/mcp` → gateway on `127.0.0.1:3002`), validates, and restores its backup if `nginx -t` fails.
+3. Check: `curl -s https://<nerve>/.well-known/oauth-protected-resource/mcp` returns JSON, and `curl -s -o /dev/null -w '%{http_code}' -X POST https://<nerve>/mcp` prints `401`.
+4. Connect an application as a Media Ops Admin (the address is `https://<nerve>/mcp`) and approve it when asked. Nobody can connect an application an Admin has not approved.
+
+To turn it off: switch it off on the Connected apps page (`/api/oauth/apps`), or `docker stop nerve-mcp`. Removing `MCP_SIGNING_SECRET` keeps it from starting on the next deploy.
+
 ### Rolling back past a new role
 
 `bootstrapDatabase()` drops and re-creates `users_role_check` on every boot,

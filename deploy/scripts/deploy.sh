@@ -54,6 +54,19 @@ npm run build
 
 docker compose --env-file "$SHARED_ENV_FILE" up -d --build db api
 
+# The MCP gateway (connected AI applications for Media Ops) is opt-in: it runs
+# only on a host that has given it a signing secret. Without one the gateway
+# refuses to start, so starting it here regardless would leave a crash-looping
+# container on every host that never asked for it. See docs/MCP.md.
+MCP_ENABLED=0
+if grep -Eq '^MCP_SIGNING_SECRET=.{32,}' "$SHARED_ENV_FILE"; then
+  MCP_ENABLED=1
+  docker compose --env-file "$SHARED_ENV_FILE" --profile mcp up -d --build mcp \
+    || echo "⚠⚠ The MCP gateway did not start — connected AI applications are unavailable. Check: docker logs nerve-mcp"
+else
+  echo "MCP gateway not started: MCP_SIGNING_SECRET is not set in $SHARED_ENV_FILE (connected AI applications stay off)."
+fi
+
 release_dir="$RELEASES_DIR/release-$(date +%Y%m%d%H%M%S)"
 mkdir -p "$release_dir"
 rsync -a --delete dist/ "$release_dir"/
@@ -76,6 +89,14 @@ case "$limits_rc" in
     echo "⚠⚠ set-upload-limits.sh FAILED (exit $limits_rc) — uploads over 1 MB and direct video uploads to Google Drive may be blocked."
     echo "⚠⚠ Read its output above, then re-run: sudo bash $APP_ROOT/deploy/scripts/set-upload-limits.sh" ;;
 esac
+
+# The three nginx routes an AI client needs (sign-in discovery, resource
+# discovery, the MCP endpoint). Idempotent and self-validating like the script
+# above; non-fatal for the same reason — the release is already live.
+if [ "$MCP_ENABLED" = 1 ]; then
+  sudo bash "$APP_ROOT/deploy/scripts/add-mcp-routes.sh" \
+    || echo "⚠⚠ add-mcp-routes.sh FAILED — AI clients cannot reach the MCP gateway until its nginx routes are in place. Read its output above."
+fi
 
 sudo nginx -t
 sudo systemctl reload nginx

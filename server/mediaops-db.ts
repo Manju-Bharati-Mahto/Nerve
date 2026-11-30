@@ -1331,6 +1331,13 @@ async function bootstrapMediaOpsDatabaseUnlocked() {
      vocabulary ('user' stays 'user'), no event was renamed, and every existing
      reader names its columns explicitly, so nothing sees this unless it asks. */
   await pool.query(`ALTER TABLE mo_audit_logs ADD COLUMN IF NOT EXISTS entity_uid TEXT`);
+  /* The channel a change arrived by. NULL for the browser — which is every row
+     written before these columns existed — and 'mcp' with the application's
+     client id when a person made the change through a connected AI
+     application. The ACTOR is always the person; this records only how. */
+  await pool.query(`ALTER TABLE mo_audit_logs ADD COLUMN IF NOT EXISTS via TEXT`);
+  await pool.query(`ALTER TABLE mo_audit_logs ADD COLUMN IF NOT EXISTS client_id TEXT`);
+  await pool.query(`CREATE INDEX IF NOT EXISTS idx_mo_audit_via ON mo_audit_logs(via, occurred_at DESC) WHERE via IS NOT NULL`);
   // D4 / §11.1 — ONE role vocabulary in the audit trail: migrate historical rows
   // written with the platform's raw roles, then constrain so a 4th value can
   // never be written. (users.role stays platform-wide — it is shared with the

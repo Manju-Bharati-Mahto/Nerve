@@ -63,6 +63,7 @@ import {
 } from "./casting-drive.js";
 import { promises as fsp } from "node:fs";
 import { Readable } from "node:stream";
+import { registerMediaOpsMcpApi } from "./mediaops-mcp-api.js";
 
 type Handlers = {
   asyncHandler: (fn: (req: express.Request, res: express.Response, next: express.NextFunction) => Promise<unknown>) =>
@@ -114,6 +115,20 @@ export function moRoleOf(u: CurrentUser): MoRole {
   return "employee";                                  // 'user'
 }
 export const isMoAdmin = (u: CurrentUser) => moRoleOf(u) === "admin";
+
+/**
+ * May this person connect an AI application (MCP) to their account?
+ *
+ * The integration is Media Ops only, so the answer is the same question every
+ * route here already asks — are they Media Crew or SMC (moRoleOf) — plus the
+ * Creator Network, which lives inside this application and resolves its own
+ * membership. A Branding, Design or Outreach account answers no, and is never
+ * issued a token.
+ */
+export async function isMcpEligible(u: CurrentUser): Promise<boolean> {
+  if (moRoleOf(u)) return true;
+  return (await creatorRoleOf(u)) !== null;
+}
 
 const MO_DEFAULT_SETTINGS: Record<string, unknown> = {
   department_name: "Media Crew",
@@ -1175,9 +1190,16 @@ export function registerMediaOpsApi(app: express.Express, h: Handlers) {
                        before: unknown, after: unknown, req: express.Request,
                        entityUid: string | null = null) {
     try {
+      /* A change made through a connected AI application is still made BY the
+         person — actor_id is theirs, and nothing is ever attributed to an
+         assistant. What the trail adds is the channel: via='mcp' and which
+         application, so "what did Claude do for Asha on Tuesday" is a query.
+         The bearer gate sets res.locals.mcp; a browser request has none and
+         writes NULL in both, exactly as every row did before these columns. */
+      const mcp = (req.res?.locals?.mcp ?? null) as { clientId?: string } | null;
       await pool.query(
-        `INSERT INTO mo_audit_logs (actor_id, actor_role, action, entity_type, entity_id, before, after, ip, user_agent, entity_uid)
-         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)`,
+        `INSERT INTO mo_audit_logs (actor_id, actor_role, action, entity_type, entity_id, before, after, ip, user_agent, entity_uid, via, client_id)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)`,
         /* D4: one role vocabulary in the trail. A Creator Network member has no
            Media Ops tier, so they are recorded as 'creator' rather than as the
            raw platform role — which the CHECK rejects, silently costing us
@@ -1185,9 +1207,22 @@ export function registerMediaOpsApi(app: express.Express, h: Handlers) {
            an unknown role can never make the insert fail again. */
         [actor.id, moRoleOf(actor) ?? (actor.team === "creator" ? "creator" : null), action, entityType, entityId,
          before ? JSON.stringify(before) : null, after ? JSON.stringify(after) : null,
-         req.ip ?? null, (req.headers["user-agent"] as string) ?? null, entityUid],
+         req.ip ?? null, (req.headers["user-agent"] as string) ?? null, entityUid,
+         mcp ? "mcp" : null, mcp?.clientId ?? null],
       );
-    } catch { /* audit must never break the request */ }
+    } catch (e) {
+      /* audit must never break the request. One case is worth a second try:
+         a database whose schema predates the channel columns (a test database
+         nobody has re-migrated). Losing the channel there is acceptable;
+         silently losing the whole trail is not. */
+      if ((e as { code?: string } | null)?.code === "42703")
+        await pool.query(
+          `INSERT INTO mo_audit_logs (actor_id, actor_role, action, entity_type, entity_id, before, after, ip, user_agent, entity_uid)
+           VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)`,
+          [actor.id, moRoleOf(actor) ?? (actor.team === "creator" ? "creator" : null), action, entityType, entityId,
+           before ? JSON.stringify(before) : null, after ? JSON.stringify(after) : null,
+           req.ip ?? null, (req.headers["user-agent"] as string) ?? null, entityUid]).catch(() => {});
+    }
   }
 
   // ── Reference lookups (one call powers all pickers) ───────────────────────
@@ -13082,6 +13117,10 @@ ${ok ? "setTimeout(function(){window.close()},1500);" : ""}</script></body></htm
     if (q.entity_type) { conds.push(`a.entity_type=$${i++}`); vals.push(String(q.entity_type)); }
     if (q.action) { conds.push(`a.action ILIKE $${i++}`); vals.push("%" + String(q.action) + "%"); }
     if (q.actor) { conds.push(`us.full_name ILIKE $${i++}`); vals.push("%" + String(q.actor) + "%"); }
+    /* The channel: ?via=mcp is every change a person made through a connected
+       AI application; ?client_id narrows it to one application. */
+    if (q.via) { conds.push(`a.via=$${i++}`); vals.push(String(q.via)); }
+    if (q.client_id) { conds.push(`a.client_id=$${i++}`); vals.push(String(q.client_id)); }
     /* PHASE 17N — A DATE RANGE, AND A WAY PAST THE FIRST PAGE.
 
        This was ORDER BY occurred_at DESC LIMIT 300 with no offset and no date
@@ -13113,7 +13152,7 @@ ${ok ? "setTimeout(function(){window.close()},1500);" : ""}</script></body></htm
       vals)).rows[0].c);
     const { rows } = await pool.query(
       `SELECT a.id, a.actor_id, us.full_name AS actor_name, a.actor_role, a.action, a.entity_type, a.entity_id,
-              a.before, a.after, a.occurred_at, a.ip, a.user_agent
+              a.before, a.after, a.occurred_at, a.ip, a.user_agent, a.via, a.client_id
        FROM mo_audit_logs a LEFT JOIN users us ON us.id=a.actor_id ${where}
        /* id DESC breaks the tie: two events in the same millisecond must not
           swap places between page one and page two, which is how a paged read
@@ -19619,6 +19658,24 @@ ${ok ? "setTimeout(function(){window.close()},1500);" : ""}</script></body></htm
     res.json({ ok: true });
   }));
 
+  /* ── Connected AI applications (MCP) ──────────────────────────────────────
+     The scoped reads an external assistant needs live in their own file, and
+     are handed the predicates above rather than re-deriving them — so a
+     connected application is held to exactly the rules the browser is, and a
+     rule changed here changes there. Registered last because it takes
+     everything this function has defined. */
+  registerMediaOpsMcpApi(app, {
+    P, asyncHandler, sendError, getSingleParam, moRoleOf,
+    requireMedia, requireModule, allowsModule, effectiveModules,
+    isCoordinator, isSmcManager, isSmcMember,
+    seesProject, canManageProject, canAssignOnProject, leadsProjectOrAdmin,
+    deliverableTeamIds, reviewerRefusal, deliverRefusal, projectClosureBlockers,
+    canDecideLeaveFor, canManageEquipment, canManageCasting,
+    requireEquipment, inventoryScopeOf: (u) => inventoryScopeOf(u),
+    assetScopeOk: (scope, assetId) => assetScopeOk(scope as Awaited<ReturnType<typeof inventoryScopeOf>>, assetId),
+    coordOnly, requireSmcManager, requireCreatorNetwork, requireCreatorReviewer, creatorScopeOf,
+    creatorRoleOf, canUseCreatorAi, buildAiUserContext, aiRegistry, audit, nerveToday,
+  });
 }
 
 // ── date/time utils ─────────────────────────────────────────────────────────
