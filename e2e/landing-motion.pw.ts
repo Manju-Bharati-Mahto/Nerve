@@ -23,6 +23,20 @@ async function gotoLanding(page: Page, url = origin) {
   await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))))
 }
 
+async function scrollHero(page: Page, progress: number) {
+  await page.locator('.nvop-hero').evaluate((element, value) => {
+    const header = document.querySelector('.nvop-header')!.getBoundingClientRect().height
+    const pin = element.querySelector('.nvop-hero-pin')!
+    const track = element.querySelector('.nvop-hero-art-track')!
+    const artwork = element.querySelector('.nvop-hero-art')!
+    const pinned = getComputedStyle(pin).position === 'sticky'
+    const source = (pinned ? element : track).getBoundingClientRect()
+    const height = (pinned ? pin : artwork).getBoundingClientRect().height
+    window.scrollTo({ top: scrollY + source.top - header + (source.height - height) * value, behavior: 'instant' })
+  }, progress)
+  await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))))
+}
+
 async function scrollWorkflow(page: Page, timeline: number, wait = true) {
   await page.locator('#workflows').evaluate((element, value) => {
     const header = document.querySelector('.nvop-header')!.getBoundingClientRect().height
@@ -119,10 +133,7 @@ test('hero frames follow scroll, reverse exactly and freeze when paused', async 
   await page.setViewportSize({ width: 1440, height: 1000 })
   await gotoLanding(page)
   const scene = page.locator('.nvop-hero-art .nvop-scene-svg')
-  const scroll = async (progress: number) => page.locator('.nvop-hero').evaluate((element, value) => {
-    const header = document.querySelector('.nvop-header')!.getBoundingClientRect().height
-    window.scrollTo(0, element.getBoundingClientRect().top + scrollY - header + element.clientHeight * .55 * value)
-  }, progress)
+  const scroll = (progress: number) => scrollHero(page, progress)
   await expect(scene).toHaveAttribute('data-motion-phase', 'globe')
   await scroll(.5)
   await expect(scene).toHaveAttribute('data-motion-phase', 'orbit')
@@ -510,4 +521,68 @@ test('mobile manual selection joins the scroll timeline without jumping backward
   await page.evaluate(value => window.scrollTo({ top: value, behavior: 'instant' }), anchor)
   await expect(scene).toHaveAttribute('data-motion-phase', 'assembled')
   expect(await scene.innerHTML()).toBe(complete)
+})
+
+
+test('the complete opening drawing and copy stay visible through desktop scroll phases', async ({ page }) => {
+  for (const [width, height] of [[1440, 1000], [1920, 800], [901, 800]]) {
+    await page.setViewportSize({ width, height })
+    await gotoLanding(page)
+    const scene = page.locator('.nvop-hero-art .nvop-scene-svg')
+    const header = await page.locator('.nvop-header').boundingBox()
+    await expect(page.locator('.nvop-hero-pin')).toHaveCSS('position', 'sticky')
+    for (const [progress, phase] of [[0, 'globe'], [.22, 'wireframes'], [.5, 'orbit'], [.7, 'gather'], [.95, 'layers'], [1, 'layers']] as const) {
+      await scrollHero(page, progress)
+      await expect(scene).toHaveAttribute('data-motion-phase', phase)
+      for (const selector of ['.nvop-hero-art', '#nvop-hero-title', '.nvop-hero .nvop-actions']) {
+        const box = await page.locator(selector).boundingBox()
+        expect(box!.y).toBeGreaterThanOrEqual(header!.height - 1)
+        expect(box!.y + box!.height).toBeLessThanOrEqual(height + 1)
+      }
+    }
+    const pin = await page.locator('.nvop-hero-pin').boundingBox()
+    await page.evaluate(() => window.scrollBy({ top: 60, behavior: 'instant' }))
+    await expect.poll(async () => (await page.locator('.nvop-hero-pin').boundingBox())!.y).toBeLessThan(pin!.y - 50)
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width)
+  }
+})
+
+test('mobile and short opening diagrams start at their own pin and remain visible through every phase', async ({ page }) => {
+  for (const [width, height] of [[390, 844], [320, 700], [844, 390]]) {
+    await page.setViewportSize({ width, height })
+    await gotoLanding(page)
+    const scene = page.locator('.nvop-hero-art .nvop-scene-svg')
+    const header = await page.locator('.nvop-header').boundingBox()
+    await expect(page.locator('.nvop-hero-pin')).toHaveCSS('position', 'relative')
+    await scrollHero(page, -.15)
+    await expect(scene).toHaveAttribute('data-motion-phase', 'globe')
+    await expect(scene).toHaveAttribute('data-frame-progress', '0')
+    for (const [progress, phase] of [[0, 'globe'], [.22, 'wireframes'], [.5, 'orbit'], [.7, 'gather'], [.95, 'layers'], [1, 'layers']] as const) {
+      await scrollHero(page, progress)
+      await expect(scene).toHaveAttribute('data-motion-phase', phase)
+      const art = await page.locator('.nvop-hero-art').boundingBox()
+      expect(art!.y).toBeGreaterThanOrEqual(header!.height - 1)
+      expect(art!.y + art!.height).toBeLessThanOrEqual(height + 1)
+    }
+    await scrollHero(page, .5)
+    const middle = await scene.innerHTML()
+    await scrollHero(page, .95)
+    await scrollHero(page, .5)
+    expect(await scene.innerHTML()).toBe(middle)
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width)
+  }
+})
+
+test('reduced motion keeps the completed opening without extra pin travel', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  for (const width of [1440, 390]) {
+    await page.setViewportSize({ width, height: 1000 })
+    await gotoLanding(page)
+    await expect(page.locator('.nvop-hero-pin')).toHaveCSS('position', 'relative')
+    await expect(page.locator('.nvop-hero-art')).toHaveCSS('position', 'relative')
+    await expect(page.locator('.nvop-hero-art .nvop-scene-svg')).toHaveAttribute('data-motion-phase', 'layers')
+    const track = await page.locator('.nvop-hero-art-track').boundingBox()
+    const artwork = await page.locator('.nvop-hero-art').boundingBox()
+    expect(Math.abs(track!.height - artwork!.height)).toBeLessThan(1)
+  }
 })

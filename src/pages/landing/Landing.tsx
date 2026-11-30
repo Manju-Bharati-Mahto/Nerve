@@ -137,9 +137,15 @@ export default function Landing() {
       frame = 0
       if (paused && !reduced) return
       if (hero.current) {
-        const rect = hero.current.getBoundingClientRect()
         const header = root.querySelector('.nvop-header')?.getBoundingClientRect().height ?? 0
-        setHeroFrame(reduced ? 1 : clamp((header - rect.top) / (rect.height * .55)))
+        hero.current.style.setProperty('--nvop-hero-header-height', `${header}px`)
+        const pin = hero.current.querySelector('.nvop-hero-pin')!
+        const track = hero.current.querySelector('.nvop-hero-art-track')!
+        const artwork = hero.current.querySelector('.nvop-hero-art')!
+        const pinned = getComputedStyle(pin).position === 'sticky'
+        const source = (pinned ? hero.current : track).getBoundingClientRect()
+        const height = (pinned ? pin : artwork).getBoundingClientRect().height
+        setHeroFrame(reduced ? 1 : clamp((header - source.top) / Math.max(1, source.height - height)))
       }
       const departmentArt = departmentSection.current?.querySelector('.nvop-department-art')
       if (departmentArt) setDepartmentFrame(reduced ? 1 : entryProgress(departmentArt))
@@ -191,13 +197,15 @@ export default function Landing() {
         </div>
       </header>
       <main id="main-content">
-        <section ref={hero} id="top" className="nvop-hero nvop-dark" aria-labelledby="nvop-hero-title">
-          <div className="nvop-wrap nvop-hero-grid"><div className="nvop-hero-copy"><span className="nvop-eyebrow">Parul University / Connected operations</span><h1 id="nvop-hero-title">Your teams.<br />Your work.<br /><span>One Nerve.</span></h1><p>One workspace for the people behind the work. Bring projects, approvals, reporting and shared knowledge together, with tools shaped around your department.</p><div className="nvop-actions"><Link to="/login" className="nvop-button nvop-button-light">Open workspace</Link><a href="#platform" className="nvop-text-link">Explore the platform</a></div></div><div className="nvop-hero-art nvop-diagram-frame" role="img" aria-label="Six Nerve departments connected through reports, projects, approvals and shared knowledge">
+        <section ref={hero} id="top" className="nvop-hero nvop-dark" aria-labelledby="nvop-hero-title" data-hero-progress={heroFrame}>
+          <div className="nvop-hero-pin">
+          <div className="nvop-wrap nvop-hero-grid"><div className="nvop-hero-copy"><span className="nvop-eyebrow">Parul University / Connected operations</span><h1 id="nvop-hero-title">Your teams.<br />Your work.<br /><span>One Nerve.</span></h1><p>One workspace for the people behind the work. Bring projects, approvals, reporting and shared knowledge together, with tools shaped around your department.</p><div className="nvop-actions"><Link to="/login" className="nvop-button nvop-button-light">Open workspace</Link><a href="#platform" className="nvop-text-link">Explore the platform</a></div></div><div className="nvop-hero-art-track"><div className="nvop-hero-art nvop-diagram-frame" role="img" aria-label="Six Nerve departments connected through reports, projects, approvals and shared knowledge">
               <div className="nvop-diagram-heading"><span>Connected workspace</span><span className="nvop-diagram-meta">6 departments</span></div>
               <Scene reduced={reduced} frameProgress={heroFrame} />
               <div className="nvop-diagram-footer"><span>Department workflows</span><span>Role-based access</span></div>
-            </div></div>
+            </div></div></div>
           <div className="nvop-capabilities nvop-wrap">{[['Plan', 'the next step'], ['Create', 'with your team'], ['Review', 'with context'], ['Track', 'everyday work'], ['Explore', 'your information'], ['Ask', 'your knowledge base']].map(([verb, detail]) => <div key={verb}><strong>{verb}</strong><span>{detail}</span></div>)}</div>
+          </div>
         </section>
         <section ref={sheet} className="nvop-sheet-scroll nvop-dark" aria-labelledby="nvop-sheet-title">
           <div className="nvop-sheet-pin"><div className="nvop-wrap"><div className="nvop-sheet-heading"><h2 id="nvop-sheet-title">The work comes into focus.</h2><span className="nvop-eyebrow">An illustrative workspace preview</span></div><div className="nvop-sheet-perspective"><div className="nvop-sheet">
