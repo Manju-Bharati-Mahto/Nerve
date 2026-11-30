@@ -56,7 +56,7 @@ for u in "$H/casting/register/$CT" "$H/request/register/$RT"; do
 done
 
 echo "══ G. Normal NERVE routes must still be the React SPA ══"
-for u in / /login /media /dashboard; do
+for u in / /login /signin /media /dashboard; do
   code=$(get "$H$u"); t=$(title)
   printf "    %-12s HTTP %s | %s\n" "$u" "$code" "$t"
   { [ "$code" = 200 ] && case "$t" in *"Parul Nerve"*) true;; *) false;; esac; } \

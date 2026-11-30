@@ -1,7 +1,7 @@
 /**
  * /reset-password — landing point after a user clicks the password-reset
  * link from their email. Token comes in via ?token=<jwt>. Uses the clean
- * Nerve-Light chrome (same as the /login page): one centred white card on
+ * Nerve-Light chrome (same as the /signin page): one centred white card on
  * the grey canvas with the Parul University wordmark above it.
  */
 import { useEffect, useState } from 'react'
@@ -36,7 +36,7 @@ export default function ResetPasswordPage() {
     try {
       await api.resetPassword(token, password)
       setDone(true)
-      setTimeout(() => navigate('/login'), 3000)
+      setTimeout(() => navigate('/signin'), 3000)
     } catch (err: unknown) {
       setError(err instanceof Error ? err.message : 'Reset failed.')
     }
@@ -72,7 +72,7 @@ export default function ResetPasswordPage() {
               {!token ? (
                 <div className="text-center space-y-4">
                   <p className="text-[13px] text-[#6B7280]">This reset link is invalid or missing a token.</p>
-                  <Link to="/login" className={linkCls}>Back to sign in</Link>
+                  <Link to="/signin" className={linkCls}>Back to sign in</Link>
                 </div>
               ) : done ? (
                 <div className="text-center space-y-3">
@@ -121,7 +121,7 @@ export default function ResetPasswordPage() {
                     {loading ? 'Saving…' : 'Update password'}
                   </button>
                   <p className="text-center">
-                    <Link to="/login" className={linkCls}>Back to sign in</Link>
+                    <Link to="/signin" className={linkCls}>Back to sign in</Link>
                   </p>
                 </form>
               )}

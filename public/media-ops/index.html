@@ -72,7 +72,7 @@
      apply(), so a layout or theme change moves it too. */
   function themeColor(l){
     var m=d.getAttribute('data-theme')==='dark';
-    var c=l==='mobile'?(m?'#131A24':'#E9E8E1'):'#0E1512';
+    var c=l==='mobile'?(m?'#131A24':'#FFFFFF'):'#0E1512';
     var tag=document.getElementById('tc-phone'); if(tag) tag.setAttribute('content',c);
   }
   window.moThemeColor=function(){ themeColor(d.getAttribute('data-layout')); };
@@ -157,7 +157,7 @@
   --ring-glow:rgba(var(--mo-accent-500-rgb, 59,130,246),.34);
 
   /* Surfaces — blue-grey neutrals so the brand sits in its own family */
-  --bg:#E9E8E1; --surface:#E9E8E1; --surface-2:#E9E8E1; --surface-3:#E2E1DA;
+  --bg:#F8FAFC; --surface:#FFFFFF; --surface-2:#F4F7FB; --surface-3:#EAEFF6;
   --border:#E2E8F0; --border-strong:#CBD5E1; --overlay:rgba(15,23,42,.45);
   /* The hairline INSIDE a card (a footer rule, a row divider) — one step
      quieter than the card's own edge, so the card still reads as one object. */
@@ -28336,7 +28336,7 @@ const MO_API = {
 /* ── Session / logout (auth) ──────────────────────────────────────────────
    Explicit logout ends the session server-side and wipes every client cache so
    the browser Back button can't resurface protected data. Any 401 (expired /
-   destroyed session) triggers the same wipe + a redirect to /login with notice. */
+   destroyed session) triggers the same wipe + a redirect to the landing page with notice. */
 let _loggingOut=false;
 async function clearClientAuth(){
   const preferences=[];
@@ -28358,12 +28358,12 @@ async function doLogout(){
   if(_loggingOut)return; _loggingOut=true; window.__MO_LIVE__=false;
   try{ await fetch('/api/auth/logout',{method:'POST',credentials:'same-origin'}); }catch(_){}
   await clearClientAuth();
-  window.location.replace('/login');       // replace() → Back can't return to the dashboard
+  window.location.replace('/');       // replace() → Back can't return to the dashboard
 }
 function handle401(){
   if(_loggingOut)return; _loggingOut=true; window.__MO_LIVE__=false;
   clearClientAuth();
-  window.location.replace('/login?expired=1');
+  window.location.replace('/?expired=1');
 }
 /* Upload an image file → returns its URL (add-member + profile photos). */
 async function uploadImage(file){

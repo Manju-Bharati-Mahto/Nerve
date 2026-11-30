@@ -1,10 +1,11 @@
-import { useId } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 
 type SceneMode = 'hero' | 'workspace' | 'knowledge' | 'insights' | 'automation' | 'department' | 'overview' | 'upgrade';
 
 interface OperationsSceneProps {
   mode?: SceneMode;
   reduced?: boolean;
+  paused?: boolean;
   variant?: number;
   labels?: readonly string[];
   sequenceProgress?: number;
@@ -326,7 +327,7 @@ function Department({ id, variant, labels, progress }: { id: string; variant: nu
     const baseY = 226 + index * 23;
     const name = labels[index] || DEFAULT_LABELS[index];
     return <g key={index} data-block-label={name} data-block-set="current" opacity={entered} transform={`translate(0 ${-(1 - entered) * 68})`}>
-      <Block id={id} x={x} y={baseY} width={69} depth={31} height={54} color={`var(--nerve-selected-${['primary', 'light', 'dark'][index]}, ${palette[index]})`} />
+      <Block id={id} x={x} y={baseY} width={69} depth={31} height={54} color={palette[index]} />
       <path d={`M${x} ${baseY - 16}V${baseY - 39}`} fill="none" stroke="#74797b" strokeWidth=".65" />
       <rect x={x - 42} y={baseY - 60} width="84" height="23" rx="1.5" fill="#41474b" />
       <text x={x} y={baseY - 46} textAnchor="middle" fill="#f1f2ed" fontSize="8" textLength={name.length > 15 ? 74 : undefined} lengthAdjust="spacingAndGlyphs">{name}</text>
@@ -355,12 +356,35 @@ function Department({ id, variant, labels, progress }: { id: string; variant: nu
   </>;
 }
 
-/** Every drawing is a pure scroll frame, with no autonomous animation clock. */
-export default function OperationsScene({ mode = 'hero', reduced = false, variant = 0, labels = DEFAULT_LABELS, sequenceProgress, assemblyProgress = 0, frameProgress = 0, sequenceTimeline }: OperationsSceneProps) {
+/** Scroll frames drive every scene except the department cube drop. */
+export default function OperationsScene({ mode = 'hero', reduced = false, paused = false, variant = 0, labels = DEFAULT_LABELS, sequenceProgress, assemblyProgress = 0, frameProgress = 0, sequenceTimeline }: OperationsSceneProps) {
   const id = `nvop-${useId().replace(/:/g, '')}`;
   const still = reduced;
+  const host = useRef<HTMLDivElement>(null);
+  const elapsed = useRef(0);
+  const [dropProgress, setDropProgress] = useState(0);
+  useEffect(() => {
+    if (mode !== 'department' || reduced || paused || elapsed.current >= 1) return;
+    let frame = 0;
+    let started: number | undefined;
+    const initial = elapsed.current;
+    const animate = (now: number) => {
+      started ??= now;
+      const next = clamp(initial + (now - started) / 1500);
+      elapsed.current = next;
+      setDropProgress(next);
+      if (next < 1) frame = requestAnimationFrame(animate);
+    };
+    const observer = new IntersectionObserver(([entry]) => {
+      if (!entry.isIntersecting) return;
+      observer.disconnect();
+      frame = requestAnimationFrame(animate);
+    }, { threshold: .15 });
+    if (host.current) observer.observe(host.current);
+    return () => { observer.disconnect(); cancelAnimationFrame(frame); };
+  }, [mode, reduced, paused]);
   const finiteFrame = (value: number) => clamp(Number.isFinite(value) ? value : 0);
-  const frame = still ? 1 : finiteFrame(frameProgress);
+  const frame = still || (mode === 'department' && paused && dropProgress === 0) ? 1 : mode === 'department' ? dropProgress : finiteFrame(frameProgress);
   const sequencePosition = sequenceProgress === undefined ? undefined : Math.max(0, Math.min(WORKFLOW_SCENES.length - 1, Number.isFinite(sequenceProgress) ? sequenceProgress : 0));
   const selectedMode = sequencePosition === undefined ? mode : WORKFLOW_SCENES[Math.round(sequencePosition)].mode;
   const workflowFrame = (index: number) => still ? 1 : sequenceTimeline === undefined ? frame : finiteFrame((sequenceTimeline - index) / .72);
@@ -373,7 +397,7 @@ export default function OperationsScene({ mode = 'hero', reduced = false, varian
     : mode === 'department' ? frame < .18 ? 'platform' : frame < .78 ? 'incoming' : 'assembled'
       : mode === 'overview' ? assembly > .999 ? 'aligned' : assembly < .001 ? 'dispersed' : 'gathering'
         : selectedFrame >= 1 ? 'assembled' : selectedFrame === 0 ? 'wireframe' : 'transforming';
-  return <div className={`nvop-scene nvop-scene--${selectedMode}`} aria-hidden="true" style={{ width: '100%', height: '100%', position: 'relative', pointerEvents: 'none' }}>
+  return <div ref={host} className={`nvop-scene nvop-scene--${selectedMode}`} aria-hidden="true" style={{ width: '100%', height: '100%', position: 'relative', pointerEvents: 'none' }}>
     <svg className="nvop-scene-svg" data-scene-mode={selectedMode} data-scene-position={sequencePosition} data-frame-progress={selectedFrame} data-motion-phase={phase} viewBox="0 0 600 460" width="100%" height="100%" aria-hidden="true" focusable="false" style={{ display: 'block', overflow: 'hidden' }}>
       <defs>
         <linearGradient id={`${id}-face`} x1="0" y1="0" x2="1" y2="1"><stop stopColor="#ffffff" stopOpacity=".12" /><stop offset="1" stopColor="#ffffff" stopOpacity="0" /></linearGradient>

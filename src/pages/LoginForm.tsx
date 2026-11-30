@@ -1,10 +1,4 @@
-/**
- * The login form extracted from the standalone Login page so it can be
- * embedded inside the landing page (where it fades in over the neuron
- * animation at the end of scroll). Owns the full forgot-password / OTP /
- * verify-resend flow. The standalone Login page wraps this in its own
- * page chrome; the landing page wraps it in a glass card over the canvas.
- */
+/** Shared sign-in form with password reset, OTP and email verification flows. */
 import { useState, useEffect, useRef } from 'react'
 import { useAuth } from '@/hooks/useAuth'
 import { api } from '@/lib/api'
@@ -79,7 +73,7 @@ export interface LoginFormProps {
    *  form sits on top of the landing-page neuron canvas. */
   dark?: boolean
   /** 'nerve' renders with the Nerve Light design system (ds2) — plain
-   *  fields on a white card, the primary-colour button. Used by /login. */
+   *  fields on a white card, the primary-colour button. Used by /signin. */
   variant?: 'nerve'
 }
 

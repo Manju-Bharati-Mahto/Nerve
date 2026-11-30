@@ -23,14 +23,13 @@
     --brand-900: 224 64% 33%;   /* #1E3A8A */
 
     /* Blue-grey neutrals so the brand lives in one colour family */
-    --light-surface: 52.5 15.3846% 89.8039%;
-    --background: var(--light-surface);
+    --background: 210 40% 98%;
     --foreground: 222 47% 11%;
 
-    --card: var(--light-surface);
+    --card: 0 0% 100%;
     --card-foreground: 222 47% 11%;
 
-    --popover: var(--light-surface);
+    --popover: 0 0% 100%;
     --popover-foreground: 222 47% 11%;
 
     /* Filled controls carry white text → brand-600 (5.17:1), not brand-500 */
@@ -67,7 +66,7 @@
     --brand-light: var(--brand-50);
     --brand-dark: var(--brand-700);
 
-    --sidebar-background: var(--light-surface);
+    --sidebar-background: 0 0% 100%;
     --sidebar-foreground: 215 16% 35%;
     --sidebar-primary: var(--brand-600);
     --sidebar-primary-foreground: 0 0% 100%;
@@ -297,9 +296,9 @@
 
   /* Neutrals for charts and inline SVG, which cannot use Tailwind classes.
      src/dark.css (generated) sets the dark values on `.dark`. */
-  --nv-surface: #E9E8E1;
-  --nv-canvas: #E9E8E1;
-  --nv-raised: #E2E1DA;
+  --nv-surface: #FFFFFF;
+  --nv-canvas: #F9FAFB;
+  --nv-raised: #F3F4F6;
   --nv-line: #E5E7EB;
   --nv-line-strong: #D1D5DB;
   --nv-border: #C5CAD1;

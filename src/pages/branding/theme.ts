@@ -31,7 +31,7 @@ const MODE_KEY = 'nerve.mode'
 export type ThemeMode = 'light' | 'dark' | 'system'
 /** Card surface in dark mode; tints and text contrast are computed against it. */
 export const DARK_SURFACE = '#171B24'
-export const LIGHT_SURFACE = '#E9E8E1'
+export const LIGHT_SURFACE = '#FFFFFF'
 let sessionMode: ThemeMode = 'dark'
 let sessionPrimary = DEFAULT_PRIMARY
 let sessionPrimarySelected = false

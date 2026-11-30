@@ -30,7 +30,7 @@ describe('platform appearance', () => {
     const restored = await import('./theme')
     expect(restored.loadMode()).toBe('light')
     expect(restored.applySavedMode()).toBe('light')
-    expect(theme.LIGHT_SURFACE).toBe('#E9E8E1')
+    expect(theme.LIGHT_SURFACE).toBe('#FFFFFF')
   })
 
   it('restores mode and primary on account sign-in and email preview', () => {
@@ -158,7 +158,7 @@ describe('platform appearance', () => {
     vi.unstubAllGlobals()
   })
 
-  it('keeps primary text readable against the reference white and current dark surface', () => {
+  it('keeps primary text readable against the original white and current dark surface', () => {
     for (const primary of [...theme.PRIMARY_PRESETS.map(value => value.hex), '#FFFFFF', '#000000', '#FFFF00']) {
       for (const dark of [false, true]) {
         const palette = theme.derivePalette(primary, dark)

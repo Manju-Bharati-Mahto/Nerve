@@ -89,7 +89,7 @@ export function Contact() {
       <Block h="Already have an account?">
         If your Super Admin has set you up, you can sign in now.
         <div style={{ marginTop: 18 }}>
-          <Link to="/login" className="nrv-btn nrv-btn-primary">Sign in <ArrowRight size={14} /></Link>
+          <Link to="/signin" className="nrv-btn nrv-btn-primary">Sign in <ArrowRight size={14} /></Link>
         </div>
       </Block>
       <Block h="Need access?">Access, roles and per-tab capabilities are granted by your department’s Super Admin. Reach out to the Super Admin or team lead for your department — Branding, Design, Outreach, Media, SMC or Content — and ask them to create your account and assign your role.</Block>

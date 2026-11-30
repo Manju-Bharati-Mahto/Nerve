@@ -122,7 +122,7 @@ describe("the service worker and the manifest agree", () => {
   });
 
   it("was version-bumped along with them", () => {
-    expect(SW).toContain('const CACHE = "mo-v5"');
+    expect(SW).toContain('const CACHE = "mo-v6"');
   });
 
   /* The first screen is set in two self-hosted faces. A font the shell names

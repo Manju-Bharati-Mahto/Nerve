@@ -25,10 +25,11 @@ interface ConnectedOperationsProps {
   items: readonly WorkflowItem[];
   paused: boolean;
   reduced: boolean;
+  signInHref?: string;
 }
 
 /** One persistent stage: native document scroll advances its shared diagram. */
-export default function ConnectedOperations({ items, paused, reduced }: ConnectedOperationsProps) {
+export default function ConnectedOperations({ items, paused, reduced, signInHref = '/signin' }: ConnectedOperationsProps) {
   const opening = useRef<HTMLElement>(null);
   const section = useRef<HTMLElement>(null);
   const pin = useRef<HTMLDivElement>(null);
@@ -203,7 +204,7 @@ export default function ConnectedOperations({ items, paused, reduced }: Connecte
     </section>
     <section ref={closing} className="nvop-operations-upgrade nvop-dark" aria-labelledby="nvop-operations-upgrade-title">
       <div className="nvop-upgrade-lines" aria-hidden="true">{ready && <Suspense fallback={null}><OperationsScene mode="upgrade" frameProgress={closingProgress} reduced={reduced} /></Suspense>}</div>
-      <div className="nvop-upgrade-copy"><h2 id="nvop-operations-upgrade-title">Upgrade your operations.</h2><p>Your teams. Your knowledge.<br />One connected workspace.</p><Link className="nvop-button nvop-button-light" to="/login">Open workspace</Link></div>
+      <div className="nvop-upgrade-copy"><h2 id="nvop-operations-upgrade-title">Upgrade your operations.</h2><p>Your teams. Your knowledge.<br />One connected workspace.</p><Link className="nvop-button nvop-button-light" to={signInHref}>Open workspace</Link></div>
     </section>
   </>;
 }

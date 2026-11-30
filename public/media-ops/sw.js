@@ -5,7 +5,7 @@
    require connectivity.
 
    Bump CACHE whenever the shell list, the manifest or the icons change. */
-const CACHE = "mo-v5";
+const CACHE = "mo-v6";
 const PAGE = "/api/media-ops/index.html";
 const SHELL = [
   PAGE,

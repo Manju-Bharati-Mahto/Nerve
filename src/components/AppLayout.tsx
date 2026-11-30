@@ -15,7 +15,7 @@ export default function AppLayout() {
   const [themeOpen, setThemeOpen] = useState(false)
 
   useEffect(() => {
-    if (!loading && !user) navigate('/login')
+    if (!loading && !user) navigate('/', { replace: true })
   }, [user, loading, navigate])
 
   if (loading || dataLoading) {

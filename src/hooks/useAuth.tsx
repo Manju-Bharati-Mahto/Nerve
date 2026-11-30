@@ -157,5 +157,5 @@ export function getRoleDashboard(
   if (role === 'task_owner')            return team === 'design' ? '/design/user' : '/branding/user'
   if (role === 'task_manager')          return team === 'design' ? '/design/user' : '/branding/user'
   if (role === 'user')                  return team === 'content' ? '/content/user'        : team === 'design' ? '/design/user' : '/branding/user'
-  return '/login'
+  return '/'
 }

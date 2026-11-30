@@ -1,13 +1,4 @@
-/**
- * Standalone /login route, in the Nerve Light design system (ds2): one
- * centred white card on the grey canvas, the Parul University logo above
- * it, and the same inputs and primary
- * button the dashboard uses. The landing page still embeds LoginForm in its
- * own dark chrome; this page is what a bounced deep link or a logout lands on.
- *
- * The form (with forgot-password / OTP / resend-verify flow and the Google
- * option) lives in LoginForm.tsx; this page only supplies the chrome.
- */
+/** /signin supplies the chrome; LoginForm owns sign-in, reset, OTP and verification. */
 import { useEffect } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import { Clock } from 'lucide-react'
@@ -27,7 +18,7 @@ export default function LoginPage() {
   useEffect(() => {
     // Keep our team + Creator-Network routing: passing null here sent an
     // already-signed-in media/creator user to the branding dashboard.
-    if (user && role) navigate(getRoleDashboard(role, team, user.creator))
+    if (user && role) navigate(getRoleDashboard(role, team, user.creator), { replace: true })
   }, [user, role, team, navigate])
 
   // The user's chosen primary colour applies here too, so the button on the

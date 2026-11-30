@@ -4,18 +4,23 @@ import { extname, resolve, sep } from 'node:path'
 
 const origin = 'http://nerve-appearance.test'
 const root = resolve('dist')
-const offWhite = 'rgb(233, 232, 225)'
+const white = 'rgb(255, 255, 255)'
+const canvas = 'rgb(249, 250, 251)'
 const teal = 'rgb(15, 118, 110)'
 const types: Record<string, string> = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.woff2': 'font/woff2' }
 const account = (appearance: object | null = null) => ({ id: 'appearance-user', full_name: 'Theme User', email: 'theme@example.test', role: 'super_admin', team: 'content', department: 'Content', capabilities: [], creator: null, appearance, created_at: '2026-01-01' })
 
-async function serve(page: Page, initialUser: ReturnType<typeof account> | null = null) {
+async function serve(page: Page, initialUser: ReturnType<typeof account> | null = null, signInUser = account({ mode: 'light', primary: '#0F766E' })) {
   let user = initialUser
+  let logins = 0
   const saves: Array<{ primary?: string; mode?: string }> = []
   await page.route(`${origin}/**`, route => {
     const request = route.request()
     const pathname = new URL(request.url()).pathname
     if (pathname.startsWith('/api/') && !pathname.startsWith('/api/media-ops/')) {
+      if (pathname === '/api/auth/login' && request.method() === 'POST') {
+        logins++; user = signInUser; return route.fulfill({ json: { user } })
+      }
       if (pathname === '/api/auth/me') return route.fulfill({ json: { user } })
       if (pathname === '/api/auth/logout') { user = null; return route.fulfill({ json: { ok: true } }) }
       if (pathname === '/api/users/me' && request.method() === 'PATCH') {
@@ -33,7 +38,7 @@ async function serve(page: Page, initialUser: ReturnType<typeof account> | null 
     if (!file.startsWith(root + sep)) return route.fulfill({ status: 404 })
     return route.fulfill({ body: readFileSync(file), contentType: types[extname(file)] || 'application/octet-stream' })
   })
-  return { saves }
+  return { saves, get logins() { return logins } }
 }
 
 async function screenshot(page: Page, path: string) {
@@ -51,16 +56,16 @@ async function expectLogo(page: Page, color = teal) {
   await expect(page.locator('svg path[fill="var(--nerve-primary)"]').first()).toHaveCSS('fill', color)
 }
 
-test('login defaults dark and explicitly selected reference light survives reload and public auth routes', async ({ page }) => {
+test('signin defaults dark and original light surfaces survive reload and public auth routes', async ({ page }) => {
   await serve(page)
-  await page.goto(`${origin}/login`)
+  await page.goto(`${origin}/signin`)
   await expect(page.getByRole('heading', { name: 'Welcome back' })).toBeVisible()
   await expect(page.locator('html')).toHaveClass('dark')
   await expect(page.locator('main section')).toHaveCSS('background-color', 'rgb(23, 27, 36)')
   await page.getByRole('button', { name: 'Switch to light mode' }).click()
-  await expect(page.locator('.nerve-light')).toHaveCSS('background-color', offWhite)
-  await expect(page.locator('main section')).toHaveCSS('background-color', offWhite)
-  await expect(page.locator('input[type=email]')).toHaveCSS('background-color', offWhite)
+  await expect(page.locator('.nerve-light')).toHaveCSS('background-color', canvas)
+  await expect(page.locator('main section')).toHaveCSS('background-color', white)
+  await expect(page.locator('input[type=email]')).toHaveCSS('background-color', white)
   const statusColors = await page.evaluate(() => ['bg-green-50', 'bg-red-50', 'bg-violet-50'].map(className => {
     const element = document.createElement('div'); element.className = className; document.body.append(element)
     const color = getComputedStyle(element).backgroundColor; element.remove(); return color
@@ -68,11 +73,11 @@ test('login defaults dark and explicitly selected reference light survives reloa
   expect(statusColors).toEqual(['rgb(240, 253, 244)', 'rgb(254, 242, 242)', 'rgb(245, 243, 255)'])
   await page.reload()
   await expect(page.getByRole('button', { name: 'Switch to dark mode' })).toBeVisible()
-  await expect(page.locator('main section')).toHaveCSS('background-color', offWhite)
+  await expect(page.locator('main section')).toHaveCSS('background-color', white)
   await screenshot(page, '/tmp/nerve-login-light.png')
   for (const path of ['/reset-password', '/verify-email']) {
     await page.goto(origin + path)
-    await expect(page.locator('.nerve-light')).toHaveCSS('background-color', offWhite)
+    await expect(page.locator('.nerve-light')).toHaveCSS('background-color', canvas)
     await expect(page.locator('html')).not.toHaveClass('dark')
   }
 })
@@ -86,7 +91,7 @@ test('account mode and palette persist through navigation, reload and sign-out',
   await page.getByRole('button', { name: 'Done', exact: true }).click()
   await expect.poll(() => saves.at(-1)).toEqual({ primary: '#0F766E', mode: 'light' })
   await expectLogo(page)
-  await expect(page.locator('header').first()).toHaveCSS('background-color', offWhite)
+  await expect(page.locator('header').first()).toHaveCSS('background-color', white)
   await page.goto(`${origin}/super-admin/settings`)
   await expectPrimary(page)
   await expectLogo(page)
@@ -95,24 +100,27 @@ test('account mode and palette persist through navigation, reload and sign-out',
   await expectLogo(page)
   await screenshot(page, '/tmp/nerve-dashboard-light.png')
   await page.getByRole('button', { name: 'Sign out', exact: true }).click()
-  await expect(page).toHaveURL(`${origin}/login`)
+  await expect(page).toHaveURL(`${origin}/`)
+  await expect(page.locator('.nvop-hero h1')).toBeVisible()
   await expectLogo(page)
-  await expect(page.locator('main section')).toHaveCSS('background-color', offWhite)
+  await page.locator('.nvop-header').getByRole('link', { name: 'Sign in', exact: true }).click()
+  await expect(page).toHaveURL(`${origin}/signin`)
+  await expect(page.locator('main section')).toHaveCSS('background-color', white)
 })
 
 for (const path of ['/branding/categories', '/branding/account', '/design/categories', '/content/dashboard', '/outreach/dashboard']) {
-  test(`shared reference surfaces and palette reach ${path}`, async ({ page }) => {
+  test(`original light surfaces and palette reach ${path}`, async ({ page }) => {
     const errors: string[] = []
     page.on('pageerror', error => errors.push(error.message))
     await serve(page, account({ mode: 'light', primary: '#0F766E' }))
     await page.goto(origin + path)
-    await expect(page.locator('header').first()).toHaveCSS('background-color', offWhite)
+    await expect(page.locator('header').first()).toHaveCSS('background-color', white)
     await expectLogo(page)
     await expectPrimary(page)
     await expect(page.locator('.nerve-light').first()).toBeVisible()
     if (path === '/branding/account') {
       await page.getByRole('button', { name: 'Edit Profile', exact: true }).click()
-      await expect(page.locator('input[readonly]').first()).toHaveCSS('background-color', offWhite)
+      await expect(page.locator('input[readonly]').first()).toHaveCSS('background-color', canvas)
     }
     expect(errors).toEqual([])
   })
@@ -133,10 +141,10 @@ test('Media, SMC and Creator shell use the same appearance and retain it through
   const { saves } = await serve(page, account({ mode: 'light', primary: '#0F766E' }))
   await page.goto(`${origin}/api/media-ops/`)
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'light')
-  await expect(page.locator('#sidebar')).toHaveCSS('background-color', offWhite)
+  await expect(page.locator('#sidebar')).toHaveCSS('background-color', white)
   await expectPrimary(page)
   await expect(page.locator('.brand-mark')).toHaveCSS('color', 'rgb(255, 255, 255)')
-  await expect.poll(() => page.locator('.brand-mark').evaluate(element => getComputedStyle(element).backgroundImage)).toContain('37, 129, 122')
+  await expect.poll(() => page.locator('.brand-mark').evaluate(element => getComputedStyle(element).backgroundImage)).toContain('39, 132, 125')
   await screenshot(page, '/tmp/nerve-media-light.png')
   await page.locator('#btn-theme').click()
   await expect.poll(() => saves.at(-1)?.mode).toBe('dark')
@@ -150,7 +158,8 @@ test('Media, SMC and Creator shell use the same appearance and retain it through
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark')
   await expectPrimary(page)
   await page.evaluate(() => (window as unknown as { doLogout(): Promise<void> }).doLogout())
-  await expect(page).toHaveURL(`${origin}/login`)
+  await expect(page).toHaveURL(`${origin}/`)
+  await expect(page.locator('.nvop-hero h1')).toBeVisible()
   await expect(page.locator('html')).toHaveClass('dark')
   await expectLogo(page)
 })
@@ -163,9 +172,51 @@ test('standalone shell starts with the existing dark palette when no preference 
   await page.locator('#btn-theme').click()
   await page.reload()
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'light')
-  await expect(page.locator('#sidebar')).toHaveCSS('background-color', offWhite)
+  await expect(page.locator('#sidebar')).toHaveCSS('background-color', white)
   await page.evaluate("NerveAppearance.saveMode('system'); NerveAppearance.applyMode('system'); ACTIONS.setTheme({v:'light'})")
   expect(await page.evaluate(() => localStorage.getItem('nerve.mode'))).toBe('light')
   await page.emulateMedia({ colorScheme: 'dark' })
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'light')
+})
+
+test('saved login bookmarks lead through landing and signin to the authorized dashboard', async ({ page }) => {
+  const session = await serve(page)
+  await page.goto(`${origin}/login`)
+  await expect(page).toHaveURL(`${origin}/`)
+  await expect(page.locator('.nvop-hero h1')).toBeVisible()
+  await page.locator('.nvop-header').getByRole('link', { name: 'Sign in', exact: true }).click()
+  await expect(page).toHaveURL(`${origin}/signin`)
+  await page.locator('input[type=email]').fill('theme@example.test')
+  await page.locator('input[type=password]').fill('test-password-only')
+  await page.getByRole('button', { name: 'Sign in', exact: true }).click()
+  await expect(page).toHaveURL(`${origin}/super-admin/dashboard`)
+  await expectPrimary(page)
+  await expect(page.locator('html')).not.toHaveClass('dark')
+  expect(session.logins).toBe(1)
+})
+
+test('landing stays public for active sessions and signin preserves dashboard routing', async ({ page }) => {
+  const session = await serve(page, account({ mode: 'dark', primary: '#0F766E' }))
+  await page.goto(`${origin}/login`)
+  await expect(page).toHaveURL(`${origin}/`)
+  await expect(page.locator('.nvop-hero h1')).toBeVisible()
+  await page.locator('.nvop-header').getByRole('link', { name: 'Sign in', exact: true }).click()
+  await expect(page).toHaveURL(`${origin}/super-admin/dashboard`)
+  expect(session.logins).toBe(0)
+})
+
+test('expired bookmarks preserve the notice when entering the renamed signin page', async ({ page }) => {
+  await serve(page)
+  await page.goto(`${origin}/login?expired=1`)
+  await expect(page).toHaveURL(`${origin}/?expired=1`)
+  await page.locator('.nvop-header').getByRole('link', { name: 'Sign in', exact: true }).click()
+  await expect(page).toHaveURL(`${origin}/signin?expired=1`)
+  await expect(page.getByRole('alert')).toContainText('Your session has expired')
+})
+
+test('a protected bookmark without a session opens the landing page', async ({ page }) => {
+  await serve(page)
+  await page.goto(`${origin}/super-admin/users`)
+  await expect(page).toHaveURL(`${origin}/`)
+  await expect(page.locator('.nvop-hero h1')).toBeVisible()
 })
