@@ -56,10 +56,12 @@ export default function VideoDashboard() {
       <section className="space-y-3">
         <h2 className="text-[11px] uppercase tracking-widest text-muted-foreground">Campaigns</h2>
         <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
-          <Kpi label="Total campaigns" value={kpis.campaignsTotal ?? 0} to="/outreach/video/campaigns" />
-          <Kpi label="Running" value={kpis.campaignsRunning ?? 0} to="/outreach/video/campaigns" />
-          <Kpi label="Upcoming" value={kpis.campaignsUpcoming ?? 0} to="/outreach/video/campaigns" />
-          <Kpi label="Completed" value={kpis.campaignsCompleted ?? 0} to="/outreach/video/campaigns" />
+          {/* FR-03 — campaign counts stay as at-a-glance stats, but no longer
+              link to the removed Video Campaigns page (de-linked, not deleted). */}
+          <Kpi label="Total campaigns" value={kpis.campaignsTotal ?? 0} />
+          <Kpi label="Running" value={kpis.campaignsRunning ?? 0} />
+          <Kpi label="Upcoming" value={kpis.campaignsUpcoming ?? 0} />
+          <Kpi label="Completed" value={kpis.campaignsCompleted ?? 0} />
         </div>
         <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
           <Kpi label="Today's posts" value={kpis.todaysPosts} to="/outreach/video/scheduled" />
