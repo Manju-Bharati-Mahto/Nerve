@@ -412,7 +412,7 @@ html, body {
   height: 100%;
   top: -35%;
   left: -25%;
-  background: radial-gradient(circle, rgba(0,119,182,0.85) 0%, rgba(0,97,148,0.55) 45%, transparent 75%);
+  background: radial-gradient(circle, rgb(var(--nerve-selected-600-rgb, 0 119 182) / 0.85) 0%, rgb(var(--nerve-selected-700-rgb, 0 97 148) / 0.55) 45%, transparent 75%);
   animation: aurora-blob-1 7s ease-in-out infinite;
 }
 
@@ -421,7 +421,7 @@ html, body {
   height: 80%;
   bottom: -30%;
   right: -20%;
-  background: radial-gradient(circle, rgba(6,148,224,0.70) 0%, rgba(0,78,120,0.40) 50%, transparent 78%);
+  background: radial-gradient(circle, rgb(var(--nerve-selected-500-rgb, 6 148 224) / 0.70) 0%, rgb(var(--nerve-selected-800-rgb, 0 78 120) / 0.40) 50%, transparent 78%);
   animation: aurora-blob-2 9s ease-in-out infinite;
   animation-delay: -3s;
 }
@@ -431,7 +431,7 @@ html, body {
   height: 65%;
   top: 20%;
   left: 25%;
-  background: radial-gradient(circle, rgba(0,119,182,0.50) 0%, rgba(0,97,148,0.28) 55%, transparent 85%);
+  background: radial-gradient(circle, rgb(var(--nerve-selected-600-rgb, 0 119 182) / 0.50) 0%, rgb(var(--nerve-selected-700-rgb, 0 97 148) / 0.28) 55%, transparent 85%);
   animation: aurora-blob-3 8s ease-in-out infinite;
   animation-delay: -5s;
 }
@@ -441,7 +441,7 @@ html, body {
   height: 55%;
   top: -10%;
   right: 5%;
-  background: radial-gradient(circle, rgba(255,255,255,0.65) 0%, rgba(181,226,249,0.35) 45%, transparent 78%);
+  background: radial-gradient(circle, rgba(255,255,255,0.65) 0%, rgb(var(--nerve-selected-200-rgb, 181 226 249) / 0.35) 45%, transparent 78%);
   animation: aurora-blob-2 10s ease-in-out infinite;
   animation-delay: -1.5s;
   filter: blur(22px);
@@ -470,7 +470,7 @@ html, body {
   height: 95%;
   top: -28%;
   left: -18%;
-  background: radial-gradient(circle, rgba(0,140,214,0.95) 0%, rgba(0,97,148,0.60) 45%, transparent 74%);
+  background: radial-gradient(circle, rgb(var(--nerve-selected-500-rgb, 0 140 214) / 0.95) 0%, rgb(var(--nerve-selected-700-rgb, 0 97 148) / 0.60) 45%, transparent 74%);
   animation: aurora-blob-1 19s ease-in-out infinite;
 }
 
@@ -479,7 +479,7 @@ html, body {
   height: 85%;
   bottom: -32%;
   right: -14%;
-  background: radial-gradient(circle, rgba(6,148,224,0.88) 0%, rgba(0,78,120,0.50) 50%, transparent 80%);
+  background: radial-gradient(circle, rgb(var(--nerve-selected-500-rgb, 6 148 224) / 0.88) 0%, rgb(var(--nerve-selected-800-rgb, 0 78 120) / 0.50) 50%, transparent 80%);
   animation: aurora-blob-2 23s ease-in-out infinite;
   animation-delay: -7s;
 }
@@ -489,7 +489,7 @@ html, body {
   height: 65%;
   top: 12%;
   left: 30%;
-  background: radial-gradient(circle, rgba(0,119,182,0.62) 0%, rgba(0,97,148,0.32) 55%, transparent 85%);
+  background: radial-gradient(circle, rgb(var(--nerve-selected-600-rgb, 0 119 182) / 0.62) 0%, rgb(var(--nerve-selected-700-rgb, 0 97 148) / 0.32) 55%, transparent 85%);
   animation: aurora-blob-3 21s ease-in-out infinite;
   animation-delay: -12s;
 }
@@ -499,7 +499,7 @@ html, body {
   height: 45%;
   top: -12%;
   right: 12%;
-  background: radial-gradient(circle, rgba(255,255,255,0.45) 0%, rgba(181,226,249,0.26) 45%, transparent 78%);
+  background: radial-gradient(circle, rgba(255,255,255,0.45) 0%, rgb(var(--nerve-selected-200-rgb, 181 226 249) / 0.26) 45%, transparent 78%);
   animation: aurora-blob-2 26s ease-in-out infinite;
   animation-delay: -3s;
   filter: blur(110px);
@@ -531,7 +531,7 @@ html, body {
   height: 90%;
   top: -35%;
   left: -20%;
-  background: radial-gradient(circle, rgba(0,119,182,0.48) 0%, rgba(58,179,242,0.24) 50%, transparent 78%);
+  background: radial-gradient(circle, rgb(var(--nerve-selected-600-rgb, 0 119 182) / 0.48) 0%, rgb(var(--nerve-selected-400-rgb, 58 179 242) / 0.24) 50%, transparent 78%);
   filter: blur(24px);
   animation: aurora-blob-1 7s ease-in-out infinite;
 }
@@ -541,7 +541,7 @@ html, body {
   height: 70%;
   bottom: -25%;
   right: -15%;
-  background: radial-gradient(circle, rgba(255,255,255,0.80) 0%, rgba(181,226,249,0.40) 45%, transparent 78%);
+  background: radial-gradient(circle, rgba(255,255,255,0.80) 0%, rgb(var(--nerve-selected-200-rgb, 181 226 249) / 0.40) 45%, transparent 78%);
   filter: blur(26px);
   animation: aurora-blob-2 9s ease-in-out infinite;
   animation-delay: -2s;
@@ -552,7 +552,7 @@ html, body {
   height: 60%;
   top: 20%;
   left: 30%;
-  background: radial-gradient(circle, rgba(181,226,249,0.55) 0%, rgba(0,119,182,0.18) 58%, transparent 85%);
+  background: radial-gradient(circle, rgb(var(--nerve-selected-200-rgb, 181 226 249) / 0.55) 0%, rgb(var(--nerve-selected-600-rgb, 0 119 182) / 0.18) 58%, transparent 85%);
   filter: blur(22px);
   animation: aurora-blob-3 8s ease-in-out infinite;
   animation-delay: -4.5s;
@@ -563,7 +563,7 @@ html, body {
   height: 50%;
   top: -5%;
   right: 10%;
-  background: radial-gradient(circle, rgba(255,255,255,0.70) 0%, rgba(128,204,245,0.30) 50%, transparent 80%);
+  background: radial-gradient(circle, rgba(255,255,255,0.70) 0%, rgb(var(--nerve-selected-300-rgb, 128 204 245) / 0.30) 50%, transparent 80%);
   filter: blur(20px);
   animation: aurora-blob-1 10s ease-in-out infinite;
   animation-delay: -1s;

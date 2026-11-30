@@ -198,6 +198,32 @@ describe("signing out keeps how this device shows Nerve", () => {
     expect(b.dom.window.localStorage.getItem("mo_crud_filter")).toBeNull();
   });
 
+  it("keeps account appearance while clearing authenticated business caches", async () => {
+    const b = await boot({ pref: "mobile" });
+    const storage = b.dom.window.localStorage;
+    storage.setItem("nerve.mode", "light");
+    storage.setItem("nerve.primary", "#0F766E");
+    storage.setItem("nerve.appearance.one", JSON.stringify({mode: "light", primary: "#0F766E"}));
+    storage.setItem("nerve.appearance.pending.one", JSON.stringify({mode: "light", primary: "#0F766E"}));
+    storage.setItem("mo_crud_filter", "{}");
+    await b.ev("clearClientAuth()");
+    expect(storage.getItem("nerve.mode")).toBe("light");
+    expect(storage.getItem("nerve.primary")).toBe("#0F766E");
+    expect(storage.getItem("nerve.appearance.one")).not.toBeNull();
+    expect(storage.getItem("nerve.appearance.pending.one")).not.toBeNull();
+    expect(storage.getItem("mo_crud_filter")).toBeNull();
+  });
+
+  it("still clears authenticated caches if reading an appearance preference fails", async () => {
+    const b = await boot();
+    b.ev(`localStorage.setItem('nerve.mode','light');
+      localStorage.setItem('mo_private_cache','private'); sessionStorage.setItem('private','value');
+      Storage.prototype.getItem=function(){throw new Error('blocked read');}`);
+    await b.ev("clearClientAuth()");
+    expect(b.dom.window.localStorage.length).toBe(0);
+    expect(b.dom.window.sessionStorage.length).toBe(0);
+  });
+
   it("does not invent a preference that was never chosen", async () => {
     const b = await boot();
     await b.ev("clearClientAuth()");

@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="en" data-theme="light">
+<html lang="en" data-theme="dark">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
@@ -27,6 +27,8 @@
 <link rel="preload" href="fonts/plus-jakarta-sans-latin.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="fonts/caveat-latin.woff2" as="font" type="font/woff2" crossorigin>
 <title>Nerve Media Ops — Media Crew, Parul University</title>
+<script src="appearance-core.js"></script>
+<script src="appearance-bridge.js"></script>
 <script>
 /* ═══ LAYOUT SWITCH ═══════════════════════════════════════════════════════════
    One application, two presentations. This sets <html data-layout="mobile|desktop">
@@ -83,11 +85,6 @@
     pending=false;
     if(vp) vp.setAttribute('content',(p==='desktop'&&narrow0)?'width=1280, viewport-fit=cover':VP0);
     d.setAttribute('data-layout',l); d.setAttribute('data-layout-pref',p);
-    /* Theme is remembered per device on a PHONE only (Q17): a home-screen app
-       should reopen in the theme you left it in. On desktop the theme is not
-       persisted, so nothing here touches it. */
-    if(l==='mobile'){ try{ var t=localStorage.getItem('mo_theme');
-      if(t==='dark'||t==='light') d.setAttribute('data-theme',t); }catch(_){} }
     themeColor(l);
     if(was&&was!==l) window.dispatchEvent(new Event('mo:layout'));
   }
@@ -149,7 +146,7 @@
   --primary-surface:var(--brand-50);     /* tinted background               */
   --primary-surface-2:var(--brand-100);  /* tinted background, stronger     */
   --primary-border:var(--brand-200);     /* tinted border                   */
-  --primary-ring:rgba(59,130,246,.32);   /* focus ring halo                 */
+  --primary-ring:rgba(var(--mo-accent-500-rgb, 59,130,246),.32);   /* focus ring halo                 */
   --primary-muted:var(--brand-300);      /* de-emphasised brand             */
 
   /* Progress ring — the shared circular percentage component (.nring). The
@@ -157,7 +154,7 @@
   --ring-track:var(--surface-3);
   --ring-from:var(--brand-400);
   --ring-to:var(--brand-700);
-  --ring-glow:rgba(59,130,246,.34);
+  --ring-glow:rgba(var(--mo-accent-500-rgb, 59,130,246),.34);
 
   /* Surfaces — blue-grey neutrals so the brand sits in its own family */
   --bg:#F8FAFC; --surface:#FFFFFF; --surface-2:#F4F7FB; --surface-3:#EAEFF6;
@@ -206,7 +203,7 @@
   --sh-drag:0 12px 28px rgba(15,23,42,.20);
   /* Resting card, and the brand-tinted lift a card takes on hover. */
   --sh-card:0 4px 18px -2px rgba(15,23,42,.05), 0 2px 6px -1px rgba(15,23,42,.02);
-  --sh-float:0 12px 30px -4px rgba(37,99,235,.13);
+  --sh-float:0 12px 30px -4px rgba(var(--mo-accent-600-rgb, 37,99,235),.13);
 
   /* Type. One family for the whole interface — heavy weights for headings,
      tight tracking for the large ones — and a hand-written face that is only
@@ -250,12 +247,12 @@ html[data-theme="dark"]{
   --primary-surface:var(--brand-50);
   --primary-surface-2:var(--brand-100);
   --primary-border:var(--brand-200);
-  --primary-ring:rgba(96,165,250,.34);
+  --primary-ring:rgba(var(--mo-accent-400-rgb, 96,165,250),.34);
   --primary-muted:#6E86A8;
   /* Ring sweep peaks at 300/500 in dark — the 700 end would go muddy. */
   --ring-from:var(--brand-300);
   --ring-to:var(--brand-500);
-  --ring-glow:rgba(96,165,250,.30);
+  --ring-glow:rgba(var(--mo-accent-400-rgb, 96,165,250),.30);
   --success:#4ADE80; --success-bg:#0E2A1C;
   --warn:#FBBF24;    --warn-bg:#332510;
   --danger:#F87171;  --danger-bg:#361715;
@@ -269,7 +266,7 @@ html[data-theme="dark"]{
   --sh-1:0 1px 2px rgba(0,0,0,.44); --sh-2:0 2px 8px rgba(0,0,0,.5);
   --sh-3:0 10px 32px rgba(0,0,0,.58); --sh-drag:0 14px 30px rgba(0,0,0,.62);
   --sh-card:inset 0 1px 0 rgba(255,255,255,.055), 0 18px 40px -16px rgba(0,0,0,.65);
-  --sh-float:inset 0 1px 0 rgba(255,255,255,.08), 0 18px 44px -12px rgba(0,0,0,.7), 0 0 26px -6px rgba(59,130,246,.30);
+  --sh-float:inset 0 1px 0 rgba(255,255,255,.08), 0 18px 44px -12px rgba(0,0,0,.7), 0 0 26px -6px rgba(var(--mo-accent-500-rgb, 59,130,246),.30);
 }
 
 /* ===== Reset ===== */
@@ -281,7 +278,7 @@ body{margin:0;background:var(--bg);color:var(--text);font-family:var(--font-ui);
 /* The ambient light of the dark canvas. The body never scrolls (#content
    does), so these sit still behind everything like a lit room. */
 html[data-theme=dark] body{background:
-  radial-gradient(900px 640px at 92% -12%,rgba(59,130,246,.13),transparent 62%),
+  radial-gradient(900px 640px at 92% -12%,rgba(var(--mo-accent-500-rgb, 59,130,246),.13),transparent 62%),
   radial-gradient(720px 560px at 0% 108%,rgba(6,182,212,.085),transparent 60%),
   var(--bg)}
 button,input,select,textarea{font:inherit;color:inherit}
@@ -315,7 +312,7 @@ body.nav-collapsed #sidebar{width:var(--sidebar-collapsed);flex-basis:var(--side
   border-bottom:1px solid var(--border-soft)}
 .brand-mark{width:36px;height:36px;flex:0 0 36px;border-radius:12px;
   background:linear-gradient(45deg,var(--brand-700),var(--brand-500));
-  display:grid;place-items:center;color:#fff;box-shadow:0 4px 12px -2px rgba(59,130,246,.45)}
+  display:grid;place-items:center;color:var(--primary-contrast);box-shadow:0 4px 12px -2px rgba(var(--mo-accent-500-rgb, 59,130,246),.45)}
 .brand-mark svg{width:19px;height:19px}
 .brand-txt{min-width:0;line-height:1.08}
 .brand-txt b{display:block;font-size:15px;font-weight:800;letter-spacing:-.01em}
@@ -334,10 +331,10 @@ body.nav-collapsed .nav-group-label{opacity:0;height:10px;overflow:hidden}
 .nav-item:hover{background:var(--surface-2);color:var(--text);text-decoration:none}
 .nav-item:hover .nav-ico{color:var(--primary-text)}
 .nav-item.active{background:var(--primary-solid);color:var(--primary-contrast);font-weight:700;
-  box-shadow:0 1px 2px rgba(37,99,235,.25),0 6px 16px -6px rgba(37,99,235,.6)}
+  box-shadow:0 1px 2px rgba(var(--mo-accent-600-rgb, 37,99,235),.25),0 6px 16px -6px rgba(var(--mo-accent-600-rgb, 37,99,235),.6)}
 /* Dark: the liquid button — a translucent cobalt gradient with a lit top edge. */
-html[data-theme=dark] .nav-item.active{background:linear-gradient(135deg,rgba(59,130,246,.88),rgba(37,99,235,.96));
-  color:#fff;box-shadow:inset 0 1px 0 rgba(255,255,255,.28),0 8px 22px -8px rgba(59,130,246,.65)}
+html[data-theme=dark] .nav-item.active{background:linear-gradient(135deg,rgba(var(--mo-accent-500-rgb, 59,130,246),.88),rgba(var(--mo-accent-600-rgb, 37,99,235),.96));
+  color:#fff;box-shadow:inset 0 1px 0 rgba(255,255,255,.28),0 8px 22px -8px rgba(var(--mo-accent-500-rgb, 59,130,246),.65)}
 .nav-item.active .nav-badge,.nav-item.active .nav-badge.muted{background:rgba(255,255,255,.24);color:var(--primary-contrast)}
 html[data-theme=dark] .nav-item.active .nav-badge,html[data-theme=dark] .nav-item.active .nav-badge.muted{background:rgba(255,255,255,.2);color:#fff}
 .nav-item.active .nav-ico,.nav-item.active:hover .nav-ico{color:inherit}
@@ -385,7 +382,7 @@ html[data-theme=dark] #sidebar{background:rgba(13,19,32,.74);border-right-color:
 .icon-btn:hover{background:var(--surface-2);color:var(--text)}
 .icon-btn.on{background:var(--primary-surface);color:var(--primary-text)}
 .icon-btn.solid{background:var(--primary-solid);color:var(--primary-contrast);width:34px;height:34px;border-radius:10px;
-  box-shadow:0 1px 2px rgba(37,99,235,.3),0 6px 14px -4px rgba(37,99,235,.5)}
+  box-shadow:0 1px 2px rgba(var(--mo-accent-600-rgb, 37,99,235),.3),0 6px 14px -4px rgba(var(--mo-accent-600-rgb, 37,99,235),.5)}
 .icon-btn.solid:hover{background:var(--primary-hover);color:var(--primary-contrast);transform:scale(1.05)}
 html[data-theme=dark] .icon-btn.solid{color:var(--primary-contrast)}
 .dot-badge{position:absolute;top:-4px;right:-5px;min-width:18px;height:17px;padding:0 4px;
@@ -401,7 +398,7 @@ html[data-theme=dark] .icon-btn.solid{color:var(--primary-contrast)}
 .search-wrap input::placeholder{color:var(--text-3)}
 .search-wrap input:focus{border-color:var(--primary-solid);background:var(--surface);outline:none;box-shadow:0 0 0 3px var(--primary-ring)}
 html[data-theme=dark] .search-wrap input{background:rgba(15,23,42,.5);border-color:rgba(255,255,255,.1)}
-html[data-theme=dark] .search-wrap input:focus{border-color:var(--brand-500);background:rgba(15,23,42,.7);box-shadow:0 0 16px rgba(59,130,246,.3)}
+html[data-theme=dark] .search-wrap input:focus{border-color:var(--brand-500);background:rgba(15,23,42,.7);box-shadow:0 0 16px rgba(var(--mo-accent-500-rgb, 59,130,246),.3)}
 .search-wrap .s-ico{position:absolute;left:13px;top:50%;transform:translateY(-50%);
   color:var(--text-3);pointer-events:none;display:grid}
 .search-wrap .s-ico svg{width:16px;height:16px}
@@ -526,7 +523,7 @@ html[data-theme=dark] .card{border-color:rgba(255,255,255,.07)}
 button.stat:hover{box-shadow:var(--sh-float);transform:translateY(-2px);border-color:var(--primary-border)}
 html[data-theme=dark] .stat{border-color:rgba(255,255,255,.07);
   background:linear-gradient(180deg,rgba(255,255,255,.03),rgba(255,255,255,0) 55%),var(--surface)}
-html[data-theme=dark] button.stat:hover{border-color:rgba(96,165,250,.35)}
+html[data-theme=dark] button.stat:hover{border-color:rgba(var(--mo-accent-400-rgb, 96,165,250),.35)}
 .stat-ico{width:40px;height:40px;flex:0 0 40px;border-radius:12px;display:grid;place-items:center;
   background:var(--primary-surface);color:var(--primary-text);
   box-shadow:inset 0 0 0 1px color-mix(in srgb,currentColor 20%,transparent)}
@@ -566,20 +563,20 @@ html[data-theme=dark] .stat.alert{border-color:#4A2320} html[data-theme=dark] .s
 .btn:active{transform:translateY(1px)}
 .btn[disabled],.btn.disabled{opacity:.45;cursor:not-allowed;pointer-events:none}
 .btn.primary{background:var(--primary-solid);border-color:var(--primary-solid);color:var(--primary-contrast);
-  box-shadow:0 1px 2px rgba(37,99,235,.2),0 6px 16px -6px rgba(37,99,235,.55)}
+  box-shadow:0 1px 2px rgba(var(--mo-accent-600-rgb, 37,99,235),.2),0 6px 16px -6px rgba(var(--mo-accent-600-rgb, 37,99,235),.55)}
 .btn.primary:hover{background:var(--primary-hover);border-color:var(--primary-hover)}
 /* Dark: the liquid primary — translucent cobalt with a lit top edge. */
 html[data-theme=dark] .btn.primary{color:var(--primary-contrast);
-  background:linear-gradient(135deg,rgba(59,130,246,.88),rgba(37,99,235,.96));border-color:rgba(255,255,255,.16);
-  box-shadow:inset 0 1px 0 rgba(255,255,255,.3),0 8px 20px -8px rgba(59,130,246,.6)}
-html[data-theme=dark] .btn.primary:hover{background:linear-gradient(135deg,rgba(96,165,250,.92),rgba(37,99,235,1))}
+  background:linear-gradient(135deg,rgba(var(--mo-accent-500-rgb, 59,130,246),.88),rgba(var(--mo-accent-600-rgb, 37,99,235),.96));border-color:rgba(255,255,255,.16);
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.3),0 8px 20px -8px rgba(var(--mo-accent-500-rgb, 59,130,246),.6)}
+html[data-theme=dark] .btn.primary:hover{background:linear-gradient(135deg,rgba(var(--mo-accent-400-rgb, 96,165,250),.92),rgba(var(--mo-accent-600-rgb, 37,99,235),1))}
 /* Dark: the secondary glass button, brightening to a cyan perimeter on hover. */
 html[data-theme=dark] .btn:not(:is(.primary,.danger,.ghost)){background:rgba(255,255,255,.04);border-color:rgba(255,255,255,.12)}
 html[data-theme=dark] .btn:not(:is(.primary,.danger,.ghost)):hover{background:rgba(255,255,255,.08);border-color:rgba(76,215,246,.35)}
 /* The brand-outlined secondary ("Log Task") — a step quieter than primary. */
 .btn.brand-outline{border-color:var(--primary-border);color:var(--primary-text)}
 .btn.brand-outline:hover{background:var(--primary-surface);border-color:var(--primary-muted)}
-html[data-theme=dark] .btn.brand-outline{border-color:rgba(96,165,250,.4)}
+html[data-theme=dark] .btn.brand-outline{border-color:rgba(var(--mo-accent-400-rgb, 96,165,250),.4)}
 .btn.danger{background:var(--danger);border-color:var(--danger);color:#fff}
 .btn.ghost{background:transparent;border-color:transparent;color:var(--text-2);box-shadow:none}
 .btn.ghost:hover{background:var(--surface-2);color:var(--text)}
@@ -1576,19 +1573,19 @@ html[data-theme=dark] .opp-pts{color:var(--brand-400)}
 .hero{position:relative;overflow:hidden;isolation:isolate;border-radius:var(--r-xl);padding:30px 32px;margin-bottom:28px;
   border:1px solid color-mix(in srgb,var(--border) 75%,transparent);
   background:
-    radial-gradient(400px 300px at 97% -20%,rgba(59,130,246,.14),transparent 70%),
+    radial-gradient(400px 300px at 97% -20%,rgba(var(--mo-accent-500-rgb, 59,130,246),.14),transparent 70%),
     radial-gradient(320px 220px at 72% 125%,rgba(99,102,241,.10),transparent 70%),
     linear-gradient(115deg,var(--surface) 45%,color-mix(in srgb,var(--brand-50) 70%,var(--surface)) 100%);
   box-shadow:var(--sh-float),var(--sh-1)}
 html[data-theme=dark] .hero{border:0;
   background:
-    radial-gradient(420px 320px at 97% -22%,rgba(59,130,246,.30),transparent 70%),
+    radial-gradient(420px 320px at 97% -22%,rgba(var(--mo-accent-500-rgb, 59,130,246),.30),transparent 70%),
     radial-gradient(360px 240px at 70% 128%,rgba(6,182,212,.16),transparent 70%),
     linear-gradient(135deg,rgba(30,41,69,.82),rgba(17,24,39,.66));
-  box-shadow:inset 0 1px 1px rgba(255,255,255,.14),0 16px 48px -8px rgba(0,0,0,.55),0 0 24px -2px rgba(59,130,246,.15)}
+  box-shadow:inset 0 1px 1px rgba(255,255,255,.14),0 16px 48px -8px rgba(0,0,0,.55),0 0 24px -2px rgba(var(--mo-accent-500-rgb, 59,130,246),.15)}
 /* The luminous edge: a 1px gradient ring, masked to the border band only. */
 html[data-theme=dark] .hero::before{content:"";position:absolute;inset:0;border-radius:inherit;padding:1px;pointer-events:none;
-  background:linear-gradient(135deg,rgba(255,255,255,.28),rgba(59,130,246,.35) 45%,rgba(255,255,255,.05));
+  background:linear-gradient(135deg,rgba(255,255,255,.28),rgba(var(--mo-accent-500-rgb, 59,130,246),.35) 45%,rgba(255,255,255,.05));
   -webkit-mask:linear-gradient(#000 0 0) content-box,linear-gradient(#000 0 0);-webkit-mask-composite:xor;
   mask:linear-gradient(#000 0 0) content-box,linear-gradient(#000 0 0);mask-composite:exclude}
 .hero-in{display:flex;align-items:center;justify-content:space-between;gap:24px 32px;flex-wrap:wrap}
@@ -1615,7 +1612,7 @@ a.hero-switch:hover{text-decoration:none;color:var(--primary-hover);background:v
 .hg-name{font-family:var(--font-script);font-size:64px;font-weight:700;line-height:.86;color:var(--primary-solid);
   display:inline-block;transform:rotate(-2deg);transform-origin:0 100%;padding-right:.08em;
   text-shadow:0 1px 1px rgba(15,23,42,.06)}
-html[data-theme=dark] .hg-name{color:var(--brand-400);text-shadow:0 0 28px rgba(96,165,250,.45)}
+html[data-theme=dark] .hg-name{color:var(--brand-400);text-shadow:0 0 28px rgba(var(--mo-accent-400-rgb, 96,165,250),.45)}
 .hero-sub{font-size:15.5px;line-height:1.6;font-weight:500;color:var(--text-2);margin:12px 0 0;max-width:68ch}
 .hero-sub b{color:var(--text);font-weight:700}
 .hero-r{display:flex;align-items:center;gap:20px;flex:0 1 auto;min-width:0}
@@ -1667,7 +1664,7 @@ html[data-theme=dark] .live-pill.on .live-dot{box-shadow:0 0 10px rgba(16,185,12
 .hg-tag{font-family:var(--font-script);font-size:46px;font-weight:700;line-height:.95;color:var(--primary-solid);
   display:inline-block;transform:rotate(-1.5deg);transform-origin:0 100%;padding-right:.08em;
   text-shadow:0 1px 1px rgba(15,23,42,.06)}
-html[data-theme=dark] .hg-tag{color:var(--brand-400);text-shadow:0 0 24px rgba(96,165,250,.4)}
+html[data-theme=dark] .hg-tag{color:var(--brand-400);text-shadow:0 0 24px rgba(var(--mo-accent-400-rgb, 96,165,250),.4)}
 
 /* ── My Day: the words on the left; the ring and the action stack sit
       together on the right, centred on each other. The stack runs top to
@@ -1707,7 +1704,7 @@ html[data-theme=dark] .hg-tag{color:var(--brand-400);text-shadow:0 0 24px rgba(9
   background:color-mix(in srgb,var(--surface) 72%,transparent);box-shadow:inset 0 0 0 1px var(--border);
   font-size:10.5px;font-weight:800;letter-spacing:.08em;text-transform:uppercase;color:var(--text-2);white-space:nowrap}
 .ph-ico{width:22px;height:22px;flex:0 0 22px;border-radius:50%;display:grid;place-items:center;
-  background:linear-gradient(45deg,var(--brand-700),var(--brand-500));color:#fff;box-shadow:0 2px 6px -1px rgba(37,99,235,.5)}
+  background:linear-gradient(45deg,var(--brand-700),var(--brand-500));color:#fff;box-shadow:0 2px 6px -1px rgba(var(--mo-accent-600-rgb, 37,99,235),.5)}
 .ph-ico svg{width:12px;height:12px;stroke-width:2.2}
 html[data-theme=dark] .ph-mod{background:rgba(255,255,255,.04);box-shadow:inset 0 0 0 1px rgba(255,255,255,.1)}
 .ph .hg-hi{font-size:34px}
@@ -1731,7 +1728,7 @@ html[data-theme=dark] .ph-mod{background:rgba(255,255,255,.04);box-shadow:inset 
 .ph-kpis .stat.warn .stat-val{color:var(--warn)}
 /* A tile that is also a filter shows when it is the one in force. */
 .ph-kpis .stat.sel{border-color:var(--primary-border);background:var(--primary-surface);box-shadow:0 0 0 3px var(--primary-ring)}
-html[data-theme=dark] .ph-kpis .stat.sel{border-color:rgba(96,165,250,.5);background:rgba(59,130,246,.14)}
+html[data-theme=dark] .ph-kpis .stat.sel{border-color:rgba(var(--mo-accent-400-rgb, 96,165,250),.5);background:rgba(var(--mo-accent-500-rgb, 59,130,246),.14)}
 .ph-kpis .stat-label{font-size:10.5px}
 .ph-kpis .stat-val{font-size:22px;white-space:nowrap}
 .ph-kpis .stat-val small{font-size:12px}
@@ -1791,7 +1788,7 @@ html[data-theme=dark] .ph-kpis .stat{background:rgba(255,255,255,.035);border-co
 .pcard:hover{box-shadow:var(--sh-float);border-color:var(--primary-border);transform:translateY(-2px)}
 html[data-theme=dark] .pcard{border-color:rgba(255,255,255,.07);
   background:linear-gradient(180deg,rgba(255,255,255,.03),rgba(255,255,255,0) 55%),var(--surface)}
-html[data-theme=dark] .pcard:hover{border-color:rgba(96,165,250,.35)}
+html[data-theme=dark] .pcard:hover{border-color:rgba(var(--mo-accent-400-rgb, 96,165,250),.35)}
 .pc-top{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:12px;min-width:0}
 .pc-ico{width:32px;height:32px;flex:0 0 32px;border-radius:10px;display:grid;place-items:center;font-size:14px;font-weight:700;
   color:var(--pc);background:color-mix(in srgb,var(--pc) 10%,var(--surface));
@@ -1917,7 +1914,7 @@ html[data-layout="mobile"] #mobilebar .mb-in{height:var(--mbar-h)}
 html[data-layout="mobile"] #mobilebar button{min-width:0;gap:3px;font-size:10.5px}
 html[data-layout="mobile"] #mobilebar .mi{font-size:20px;line-height:1;display:grid;place-items:center}
 html[data-layout="mobile"] #mobilebar .mi svg{width:22px;height:22px}
-html[data-layout="mobile"] #mobilebar button.fab .mi{width:44px;height:44px;margin-top:-14px;box-shadow:0 4px 14px rgba(37,99,235,.40)}
+html[data-layout="mobile"] #mobilebar button.fab .mi{width:44px;height:44px;margin-top:-14px;box-shadow:0 4px 14px rgba(var(--mo-accent-600-rgb, 37,99,235),.40)}
 html[data-layout="mobile"] #content{padding-bottom:calc(var(--mbar-h) + var(--safe-b));
   padding-left:var(--safe-l);padding-right:var(--safe-r);
   scroll-behavior:auto;overscroll-behavior-y:contain}
@@ -6267,8 +6264,10 @@ addEventListener('hashchange',()=>{ if(isMobileLayout()){ closeMobileNav(); clos
 { const ms=$('#btn-msearch'); if(ms) ms.onclick=()=>openPalette(); }
 $('#scrim').onclick=()=>{closeDrawer();document.body.classList.remove('nav-open');};
 $('#btn-theme').onclick=()=>toggleTheme();
-function toggleTheme(){S.theme=S.theme==='light'?'dark':'light';
+function toggleTheme(){setDisplayTheme(S.theme==='light'?'dark':'light');}
+function setDisplayTheme(theme){S.theme=theme;
   document.documentElement.dataset.theme=S.theme;
+  if(window.NerveAppearance){ NerveAppearance.saveMode(S.theme); NerveAppearance.applyMode(S.theme); }
   /* The status bar follows the theme on a phone (head script, same rule). */
   if(window.moThemeColor) moThemeColor();
   refreshDisplaySegs();}
@@ -18616,7 +18615,7 @@ function profileStyleOnce(){
   return `<style id="pf-styles">
     .pf-wrap{display:block;padding-bottom:40px}
     .pf-hero{padding:26px 28px;margin-bottom:18px;background:
-      radial-gradient(360px 220px at 100% -10%,rgba(59,130,246,.10),transparent 70%),
+      radial-gradient(360px 220px at 100% -10%,rgba(var(--mo-accent-500-rgb, 59,130,246),.10),transparent 70%),
       radial-gradient(300px 180px at -5% 110%,rgba(124,58,237,.08),transparent 70%),
       var(--surface)}
     .pf-hero-grid{display:grid;grid-template-columns:1.4fr .9fr;gap:28px;align-items:center}
@@ -25948,8 +25947,7 @@ const ACTIONS = {
   openPhotoCropper:()=>openPhotoCropper(),
   openUmsImport:()=>openUmsImport(),
   setLayout:(d)=>{ closeModal(); closeMoreSheet(); if(window.moLayout) moLayout.set(d.v); },
-  setTheme:(d)=>{ if(S.theme!==d.v) toggleTheme(); else refreshDisplaySegs();
-    if(isMobileLayout()){ try{ localStorage.setItem('mo_theme',d.v); }catch(_){} } },
+  setTheme:(d)=>setDisplayTheme(d.v),
   logout:()=>{
     modal(`<div class="mo-head"><div><h2>Log out</h2></div>
         <button class="icon-btn ml-auto" onclick="closeModal()">✕</button></div>
@@ -28338,17 +28336,21 @@ const MO_API = {
 /* ── Session / logout (auth) ──────────────────────────────────────────────
    Explicit logout ends the session server-side and wipes every client cache so
    the browser Back button can't resurface protected data. Any 401 (expired /
-   destroyed session) triggers the same wipe + a redirect to /login with notice. */
+   destroyed session) triggers the same wipe + a redirect to the landing page with notice. */
 let _loggingOut=false;
 async function clearClientAuth(){
-  /* How this DEVICE shows Nerve is not session data: signing out or expiring
-     must not quietly switch a phone back to Auto. Kept only if it was set,
-     restored before the first await so nothing can read the gap. */
-  let layoutPref=null, themePref=null;
-  try{ layoutPref=localStorage.getItem('mo_layout'); themePref=localStorage.getItem('mo_theme'); }catch(_){}
-  try{ localStorage.clear(); sessionStorage.clear(); }catch(_){}
-  try{ if(layoutPref!==null) localStorage.setItem('mo_layout',layoutPref);
-       if(themePref!==null) localStorage.setItem('mo_theme',themePref); }catch(_){}
+  const preferences=[];
+  try{
+    for(let i=0;i<localStorage.length;i++){
+      const key=localStorage.key(i);
+      if(key==='mo_layout'||key==='nerve.mode'||key==='nerve.primary'||key.startsWith('nerve.appearance.'))
+        preferences.push([key,localStorage.getItem(key)]);
+    }
+  }catch(_){}
+  try{ localStorage.clear(); }catch(_){}
+  try{ sessionStorage.clear(); }catch(_){}
+  try{ preferences.forEach(([key,value])=>localStorage.setItem(key,value)); }catch(_){}
+  if(window.NerveAppearance) NerveAppearance.clearAppearanceUser();
   try{ if(window.caches){ const ks=await caches.keys(); await Promise.all(ks.map(k=>caches.delete(k))); } }catch(_){}
   try{ if(navigator.serviceWorker){ const rs=await navigator.serviceWorker.getRegistrations(); await Promise.all(rs.map(r=>r.unregister())); } }catch(_){}
 }
@@ -28356,12 +28358,12 @@ async function doLogout(){
   if(_loggingOut)return; _loggingOut=true; window.__MO_LIVE__=false;
   try{ await fetch('/api/auth/logout',{method:'POST',credentials:'same-origin'}); }catch(_){}
   await clearClientAuth();
-  window.location.replace('/login');       // replace() → Back can't return to the dashboard
+  window.location.replace('/');       // replace() → Back can't return to the dashboard
 }
 function handle401(){
   if(_loggingOut)return; _loggingOut=true; window.__MO_LIVE__=false;
   clearClientAuth();
-  window.location.replace('/login?expired=1');
+  window.location.replace('/?expired=1');
 }
 /* Upload an image file → returns its URL (add-member + profile photos). */
 async function uploadImage(file){
@@ -29561,7 +29563,7 @@ function creatorShellFailure(e){
          <h1 style="font-size:19px;margin:0 0 8px">${esc(title)}</h1>
          <p style="color:#64748b;font-size:14px;margin:0 0 18px">${detail}</p>
          ${suspended?'':`<button id="cn-retry" style="font:inherit;padding:8px 18px;border-radius:8px;
-            border:1px solid #cbd5e1;background:#fff;cursor:pointer">Retry</button>`}
+            border:1px solid var(--border);background:var(--surface);cursor:pointer">Retry</button>`}
        </div>
      </div>`;
   const b=document.getElementById('cn-retry');
@@ -29632,6 +29634,8 @@ function moOfflineCard(){
 }
 
 (async function boot(){
+  window.moAppearanceChanged=theme=>{S.theme=theme;refreshDisplaySegs();};
+  if(window.moRestoreAppearance) await window.moRestoreAppearance();
   if(!location.hash)location.hash='#/media/home';
   let live=null, creatorShell=false;
   /* A Creator Network member goes straight to the creator-scoped state. They

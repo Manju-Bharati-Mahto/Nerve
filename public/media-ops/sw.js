@@ -5,10 +5,12 @@
    require connectivity.
 
    Bump CACHE whenever the shell list, the manifest or the icons change. */
-const CACHE = "mo-v4";
+const CACHE = "mo-v6";
 const PAGE = "/api/media-ops/index.html";
 const SHELL = [
   PAGE,
+  "/api/media-ops/appearance-core.js",
+  "/api/media-ops/appearance-bridge.js",
   "/api/media-ops/manifest.webmanifest",
   "/api/media-ops/icon.svg",
   "/api/media-ops/icon-192.png",

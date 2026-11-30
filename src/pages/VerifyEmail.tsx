@@ -1,7 +1,7 @@
 /**
  * /verify-email — landing point after a user clicks the email-verification
  * link. Token comes in via ?token=<jwt>. Uses the clean Nerve-Light chrome
- * (same as the /login page).
+ * (same as the /signin page).
  */
 import { useEffect, useState } from 'react'
 import { useSearchParams, Link } from 'react-router-dom'
@@ -63,7 +63,7 @@ export default function VerifyEmailPage() {
                     <CheckCircle2 className="w-6 h-6 text-[var(--nerve-primary)]" />
                   </div>
                   <p className="text-[13px] font-medium text-[#374151]">You can now sign in to your workspace.</p>
-                  <Link to="/login" className={cx(L.btn, L.btnPrimary, 'inline-flex')}>Sign in</Link>
+                  <Link to="/signin" className={cx(L.btn, L.btnPrimary, 'inline-flex')}>Sign in</Link>
                 </>
               )}
               {status === 'error' && (
@@ -72,7 +72,7 @@ export default function VerifyEmailPage() {
                     <XCircle className="w-6 h-6 text-[#DC2626]" />
                   </div>
                   <p className="text-[13px] font-medium text-[#374151]">{msg || 'The link may be expired or already used.'}</p>
-                  <Link to="/login" className={linkCls}>Back to sign in</Link>
+                  <Link to="/signin" className={linkCls}>Back to sign in</Link>
                 </>
               )}
             </div>

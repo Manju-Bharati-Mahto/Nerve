@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { BrowserRouter, Route, Routes, Navigate } from "react-router-dom";
+import { BrowserRouter, Route, Routes, Navigate, useLocation } from "react-router-dom";
 import { Toaster as Sonner } from "@/components/ui/sonner";
 import { Toaster } from "@/components/ui/toaster";
 import { TooltipProvider } from "@/components/ui/tooltip";
@@ -12,9 +12,10 @@ import OutreachStates from "@/pages/outreach/OutreachStates";
 
 // Public
 import LoginPage from "@/pages/Login";
+import Landing from "@/pages/landing/Landing";
+import { Privacy, Terms, Contact } from "@/pages/landing/legal";
 import ResetPasswordPage from "@/pages/ResetPassword";
 import VerifyEmailPage from "@/pages/VerifyEmail";
-import { useAuth, getRoleDashboard } from "@/hooks/useAuth";
 
 // Shared
 import BrowsePage from "@/pages/Browse";
@@ -131,10 +132,14 @@ const App = () => (
           <BrowserRouter>
             <Routes>
             {/* Public */}
-            <Route path="/login" element={<LoginPage />} />
+            <Route path="/signin" element={<LoginPage />} />
+            <Route path="/login" element={<LegacyLoginRedirect />} />
             <Route path="/reset-password" element={<ResetPasswordPage />} />
             <Route path="/verify-email" element={<VerifyEmailPage />} />
-            <Route path="/" element={<RootRoute />} />
+            <Route path="/privacy" element={<Privacy />} />
+            <Route path="/terms" element={<Terms />} />
+            <Route path="/contact" element={<Contact />} />
+            <Route path="/" element={<Landing />} />
 
             {/* ── Media Ops — full-screen self-contained app (own shell, no chrome) ── */}
             <Route path="/media" element={
@@ -750,13 +755,9 @@ const App = () => (
   </QueryClientProvider>
 );
 
-// Root route — logged-in users go straight to their role dashboard;
-// logged-out visitors are sent to the clean Nerve-Light login page.
-function RootRoute() {
-  const { user, role, team, loading } = useAuth()
-  if (loading) return null
-  if (user && role) return <Navigate to={getRoleDashboard(role, team, user.creator)} replace />
-  return <Navigate to="/login" replace />
+function LegacyLoginRedirect() {
+  const { search } = useLocation()
+  return <Navigate to={{ pathname: '/', search }} replace />
 }
 
 export default App;

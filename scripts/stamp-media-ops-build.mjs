@@ -39,6 +39,10 @@ if (!TAG.test(html)) {
   process.exit(1);
 }
 
-const id = createHash("sha1").update(html.replace(TAG, "$1$3")).digest("hex").slice(0, 12);
+const hash = createHash("sha1").update(html.replace(TAG, "$1$3"));
+for (const asset of ["appearance-core.js", "appearance-bridge.js"]) {
+  if (existsSync(join(dir, asset))) hash.update(readFileSync(join(dir, asset)));
+}
+const id = hash.digest("hex").slice(0, 12);
 writeFileSync(file, html.replace(TAG, `$1${id}$3`));
 console.log(`✓ stamp-media-ops-build: ${file} → ${id}`);

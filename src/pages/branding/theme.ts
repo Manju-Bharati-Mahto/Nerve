@@ -1,5 +1,5 @@
 /**
- * Primary-colour theming for the Nerve Light user dashboard.
+ * Shared appearance for login and every department dashboard.
  *
  * The design system paints every accent (primary buttons, active pills,
  * highlighted bars, links, the intro banner) with CSS variables instead of a
@@ -7,10 +7,10 @@
  *
  *   --nerve-primary             the colour itself
  *   --nerve-primary-dark        hover / pressed, and the intro banner
- *   --nerve-primary-soft        10% tint on white — tiles, hover fills
+ *   --nerve-primary-soft        10% tint on the current surface — tiles, hover fills
  *   --nerve-primary-soft-border 30% tint — borders around soft fills
  *   --nerve-primary-text        the colour pushed until it reads on the page (4.5:1)
- *   --nerve-primary-ink         the same against white, for white controls on the banner
+ *   --nerve-primary-ink         the same against the light surface, for light controls on the banner
  *   --nerve-on-primary          white or near-black, whichever reads on the colour
  *   --nerve-on-primary-muted    the same at ~80% for secondary text on the colour
  *
@@ -31,19 +31,23 @@ const MODE_KEY = 'nerve.mode'
 export type ThemeMode = 'light' | 'dark' | 'system'
 /** Card surface in dark mode; tints and text contrast are computed against it. */
 export const DARK_SURFACE = '#171B24'
+export const LIGHT_SURFACE = '#FFFFFF'
+let sessionMode: ThemeMode = 'dark'
+let sessionPrimary = DEFAULT_PRIMARY
+let sessionPrimarySelected = false
 
 export function loadMode(): ThemeMode {
   try {
     const v = localStorage.getItem(MODE_KEY)
     if (v === 'light' || v === 'dark' || v === 'system') return v
-  } catch { /* ignore */ }
-  return 'light'
+    return 'dark'
+  } catch { return sessionMode }
 }
 
 export function saveMode(mode: ThemeMode): void {
+  sessionMode = mode
   try {
-    if (mode === 'light') localStorage.removeItem(MODE_KEY)
-    else localStorage.setItem(MODE_KEY, mode)
+    localStorage.setItem(MODE_KEY, mode)
   } catch { /* storage unavailable: the choice just lasts the session */ }
   persistForUser({ mode })
 }
@@ -66,7 +70,7 @@ export function applyMode(mode: ThemeMode): 'light' | 'dark' {
   const root = document.documentElement
   root.classList.toggle('dark', resolved === 'dark')
   root.style.colorScheme = resolved
-  applyPrimary(loadPrimary())
+  applyPrimary(loadPrimary(), hasSavedPrimary())
   window.dispatchEvent(new CustomEvent('nerve-mode', { detail: resolved }))
   return resolved
 }
@@ -158,7 +162,7 @@ export function derivePalette(hex: string, darkMode = false): PrimaryPalette {
     : mix(primary, '#000000', whiteReads ? 0.2 : 0.12)
   // Text on the page: push the colour until it reads at 4.5:1 (body-text
   // standard) — darker on white, lighter on the dark surface.
-  const surface = darkMode ? DARK_SURFACE : '#FFFFFF'
+  const surface = darkMode ? DARK_SURFACE : LIGHT_SURFACE
   const towards = darkMode ? '#FFFFFF' : '#000000'
   let text = primary
   for (let i = 0; i < 24 && contrast(text, surface) < 4.5; i++) text = mix(text, towards, 0.08)
@@ -215,12 +219,12 @@ export function deriveRamp(hex: string, darkMode = false): Record<number, string
     }
   }
   return {
-    50:  mix(base, '#FFFFFF', 0.94),
-    100: mix(base, '#FFFFFF', 0.86),
-    200: mix(base, '#FFFFFF', 0.72),
-    300: mix(base, '#FFFFFF', 0.52),
-    400: mix(base, '#FFFFFF', 0.26),
-    500: mix(base, '#FFFFFF', 0.10),
+    50:  mix(base, LIGHT_SURFACE, 0.94),
+    100: mix(base, LIGHT_SURFACE, 0.86),
+    200: mix(base, LIGHT_SURFACE, 0.72),
+    300: mix(base, LIGHT_SURFACE, 0.52),
+    400: mix(base, LIGHT_SURFACE, 0.26),
+    500: mix(base, LIGHT_SURFACE, 0.10),
     600: base,
     700: mix(base, '#000000', 0.18),
     800: mix(base, '#000000', 0.34),
@@ -228,14 +232,25 @@ export function deriveRamp(hex: string, darkMode = false): Record<number, string
   }
 }
 
-export function applyPrimary(hex: string): PrimaryPalette {
+export function applyPrimary(hex: string, selected = true): PrimaryPalette {
   const darkMode = isDark()
   const p = derivePalette(hex, darkMode)
+  const ink = darkMode ? derivePalette(hex, false).text : p.text
   const s = document.documentElement.style
   for (const [step, value] of Object.entries(deriveRamp(hex, darkMode))) {
     s.setProperty(`--bp-${step}`, value)
     s.setProperty(`--bp-${step}-rgb`, hexToRgb(value).join(' '))
     s.setProperty(`--brand-${step}`, hexToHslTriplet(value))
+    if (selected) s.setProperty(`--nerve-selected-${step}-rgb`, hexToRgb(value).join(' '))
+    else s.removeProperty(`--nerve-selected-${step}-rgb`)
+  }
+  const illustration = {
+    primary: p.primary, light: mix(p.primary, '#FFFFFF', .4), dark: mix(p.primary, '#000000', .3),
+    panel: mix(p.primary, '#0c0d0e', .8), 'on-primary': p.onPrimary, ink,
+  }
+  for (const [name, value] of Object.entries(illustration)) {
+    if (selected) s.setProperty(`--nerve-selected-${name}`, value)
+    else s.removeProperty(`--nerve-selected-${name}`)
   }
   s.setProperty('--nerve-primary', p.primary)
   s.setProperty('--nerve-primary-dark', p.dark)
@@ -243,18 +258,21 @@ export function applyPrimary(hex: string): PrimaryPalette {
   s.setProperty('--nerve-primary-soft-border', p.softBorder)
   s.setProperty('--nerve-primary-text', p.text)
   // The colour as text on a white control (the hero banner buttons), in both modes.
-  s.setProperty('--nerve-primary-ink', darkMode ? derivePalette(hex, false).text : p.text)
+  s.setProperty('--nerve-primary-ink', ink)
+  s.setProperty('--primary-foreground', hexToHslTriplet(p.onPrimary))
+  s.setProperty('--sidebar-primary-foreground', hexToHslTriplet(p.onPrimary))
   s.setProperty('--nerve-on-primary', p.onPrimary)
   s.setProperty('--nerve-on-primary-muted', p.onPrimaryMuted)
   return p
 }
 
 export function savePrimary(hex: string): void {
+  sessionPrimary = rgbToHex(hexToRgb(hex))
+  sessionPrimarySelected = true
   try {
-    if (hex.toUpperCase() === DEFAULT_PRIMARY) localStorage.removeItem(STORAGE_KEY)
-    else localStorage.setItem(STORAGE_KEY, hex.toUpperCase())
+    localStorage.setItem(STORAGE_KEY, sessionPrimary)
   } catch { /* storage unavailable: the choice just lasts the session */ }
-  persistForUser({ primary: hex.toUpperCase() })
+  persistForUser({ primary: sessionPrimary })
 }
 
 // ── Per-user persistence ──────────────────────────────────────────────────
@@ -269,40 +287,81 @@ const USER_KEY = (id: string) => `nerve.appearance.${id}`
 const EMAIL_KEY = (email: string) => `nerve.appearance.email.${email.trim().toLowerCase()}`
 let currentUserId: string | null = null
 let currentUserEmail: string | null = null
-let remoteSave: ((a: UserAppearance) => void) | null = null
+let remoteSave: ((a: UserAppearance) => Promise<unknown>) | null = null
+let saveQueue = Promise.resolve()
+const pending = new Map<string, UserAppearance>()
+const PENDING_KEY = (id: string) => `nerve.appearance.pending.${id}`
 
 /** Lets useAuth hand over the API call without theme.ts importing the API. */
-export function setAppearanceSaver(fn: ((a: UserAppearance) => void) | null): void {
+export function setAppearanceSaver(fn: ((a: UserAppearance) => Promise<unknown>) | null): void {
   remoteSave = fn
 }
 
 function readUserAppearance(id: string): UserAppearance {
   try {
     const raw = localStorage.getItem(USER_KEY(id))
-    if (raw) return JSON.parse(raw) as UserAppearance
+    if (raw) return validAppearance(JSON.parse(raw))
   } catch { /* ignore */ }
   return {}
 }
 
+function validAppearance(value: unknown): UserAppearance {
+  if (!value || typeof value !== 'object') return {}
+  const { primary, mode } = value as UserAppearance
+  return {
+    ...(typeof primary === 'string' && isHex(primary) ? { primary: rgbToHex(hexToRgb(primary)) } : {}),
+    ...(mode === 'light' || mode === 'dark' || mode === 'system' ? { mode } : {}),
+  }
+}
+
+function pendingAppearance(id: string): UserAppearance | undefined {
+  try {
+    const raw = localStorage.getItem(PENDING_KEY(id))
+    if (raw) return validAppearance(JSON.parse(raw))
+  } catch { /* use the session fallback */ }
+  return pending.get(id)
+}
+
+function syncAppearance(id: string, appearance: UserAppearance): void {
+  const saver = remoteSave
+  if (!saver) return
+  // Serialize full preference snapshots so rapid color/mode picks cannot finish out of order.
+  saveQueue = saveQueue.then(async () => {
+    if (currentUserId !== id || remoteSave !== saver) return
+    await saver(appearance)
+    if (JSON.stringify(pendingAppearance(id)) === JSON.stringify(appearance)) {
+      pending.delete(id)
+      try { localStorage.removeItem(PENDING_KEY(id)) } catch { /* ignore */ }
+    }
+  }).catch(() => { /* retry the local pending choice on the next sign-in */ })
+}
+
 function persistForUser(patch: UserAppearance): void {
   if (!currentUserId) return
-  const next = { ...readUserAppearance(currentUserId), ...patch }
+  const next = { ...readUserAppearance(currentUserId), ...pendingAppearance(currentUserId), ...patch }
+  pending.set(currentUserId, next)
   try {
+    localStorage.setItem(PENDING_KEY(currentUserId), JSON.stringify(next))
     localStorage.setItem(USER_KEY(currentUserId), JSON.stringify(next))
     if (currentUserEmail) localStorage.setItem(EMAIL_KEY(currentUserEmail), JSON.stringify(next))
   } catch { /* ignore */ }
-  remoteSave?.(next)
+  syncAppearance(currentUserId, next)
 }
 
 /** Puts a saved look on screen without touching any account. */
 function showAppearance(a: UserAppearance): { primary: string; mode: ThemeMode } {
-  const primary = a.primary && isHex(a.primary) ? a.primary.toUpperCase() : DEFAULT_PRIMARY
-  const mode: ThemeMode = a.mode === 'dark' || a.mode === 'system' ? a.mode : 'light'
+  const valid = validAppearance(a)
+  const primary = valid.primary ?? DEFAULT_PRIMARY
+  const mode = valid.mode ?? 'dark'
+  sessionPrimary = primary
+  sessionPrimarySelected = !!valid.primary
+  sessionMode = mode
   try {
-    if (primary === DEFAULT_PRIMARY) localStorage.removeItem(STORAGE_KEY); else localStorage.setItem(STORAGE_KEY, primary)
-    if (mode === 'light') localStorage.removeItem(MODE_KEY); else localStorage.setItem(MODE_KEY, mode)
-  } catch { /* ignore */ }
-  applyMode(mode)   // also re-derives the primary family from `nerve.primary`
+    if (valid.primary) localStorage.setItem(STORAGE_KEY, primary)
+    else localStorage.removeItem(STORAGE_KEY)
+    localStorage.setItem(MODE_KEY, mode)
+  } catch { /* use the session fallback */ }
+  applyMode(mode)
   return { primary, mode }
 }
 
@@ -317,7 +376,7 @@ export function applyAppearanceForEmail(email: string): boolean {
   try {
     const raw = localStorage.getItem(EMAIL_KEY(email))
     if (!raw) return false
-    showAppearance(JSON.parse(raw) as UserAppearance)
+    showAppearance(validAppearance(JSON.parse(raw)))
     return true
   } catch { return false }
 }
@@ -331,12 +390,13 @@ export function applyUserAppearance(userId: string, fromServer: UserAppearance |
   currentUserId = userId
   currentUserEmail = email ?? null
   const local = readUserAppearance(userId)
-  const { primary, mode } = showAppearance({ ...local, ...(fromServer ?? {}) })
+  const unsaved = pendingAppearance(userId)
+  const { primary, mode } = showAppearance({ ...local, ...validAppearance(fromServer), ...unsaved })
   try {
     localStorage.setItem(USER_KEY(userId), JSON.stringify({ primary, mode }))
     if (email) localStorage.setItem(EMAIL_KEY(email), JSON.stringify({ primary, mode }))
   } catch { /* ignore */ }
-  if (fromServer === null || fromServer === undefined) remoteSave?.({ primary, mode })
+  if (unsaved || fromServer == null) persistForUser({ primary, mode })
 }
 
 /** Sign-out: stop saving against the account; the current look stays on screen. */
@@ -349,13 +409,17 @@ export function loadPrimary(): string {
   try {
     const v = localStorage.getItem(STORAGE_KEY)
     if (v && isHex(v)) return v
-  } catch { /* ignore */ }
-  return DEFAULT_PRIMARY
+    return DEFAULT_PRIMARY
+  } catch { return sessionPrimary }
+}
+
+function hasSavedPrimary(): boolean {
+  try { return !!localStorage.getItem(STORAGE_KEY) } catch { return sessionPrimarySelected }
 }
 
 /** Call once when the dashboard mounts so a saved colour is in place. */
 export function applySavedPrimary(): string {
   const hex = loadPrimary()
-  applyPrimary(hex)
+  applyPrimary(hex, hasSavedPrimary())
   return hex
 }

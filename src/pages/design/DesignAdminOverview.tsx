@@ -90,7 +90,7 @@ function StatCard({ title, value, sub, badge, dark, onClick }: {
       style={dark ? {
         background: 'linear-gradient(135deg, hsl(var(--brand-700)) 0%, hsl(var(--brand-600)) 45%, #40916c 100%)',
         color: 'white',
-      } : { background: 'white', border: '1px solid #f3f4f6' }}
+      } : { background: 'var(--nv-surface)', border: '1px solid #f3f4f6' }}
     >
       {dark && (
         <div className="absolute inset-0 pointer-events-none"

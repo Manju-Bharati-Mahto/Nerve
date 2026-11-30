@@ -416,7 +416,7 @@ body.nav-open #drawer{transform:translateX(0)}
     <h2 id="gate-h">This display is signed out</h2>
     <p id="gate-p">The board reads live Nerve data, so it needs a signed-in display account.
        Sign in on this screen once and leave the session open.</p>
-    <a id="gate-a" href="/login">Sign in to Nerve</a>
+    <a id="gate-a" href="/signin">Sign in to Nerve</a>
   </div>
 </div>
 
@@ -869,7 +869,7 @@ document.addEventListener('fullscreenchange', () => {
    Nerve surface does. */
 $('#btn-signout').addEventListener('click', async () => {
   try{ await fetch('/api/auth/logout', {method:'POST', credentials:'same-origin'}); }catch(_){}
-  window.location.replace('/login');
+  window.location.replace('/');
 });
 
 /* ── Poll ────────────────────────────────────────────────────────────────── */
@@ -883,7 +883,7 @@ async function load(){
        sends them round a loop they cannot exit. */
     if(r.status === 401) return gate('This display is signed out',
       'The board reads live Nerve data, so it needs a signed-in display account. ' +
-      'Sign in on this screen once and leave the session open.', '/login', 'Sign in to Nerve');
+      'Sign in on this screen once and leave the session open.', '/signin', 'Sign in to Nerve');
     if(r.status === 403) return gate('This account cannot open the board',
       'The signed-in account does not have the TV Display Board module. An administrator ' +
       'can grant it in Media Ops → Users & Roles → Modules → System.', null, null);
