@@ -465,9 +465,9 @@ test('INS fills both sides to the same base and restores intermediate 3D frames'
   const scene = page.locator('.nvop-workflow-visual .nvop-scene-svg')
   const insights = scene.locator('[data-reference-view="extrusion"]')
   await expect(insights).toHaveAttribute('data-insight-phase', 'complete')
-  const faces = insights.locator('[data-insight-column] [data-reference-cube] > g:has(> polygon[fill="#221dff"])')
+  const faces = insights.locator('[data-insight-column] [data-reference-cube] > g:has(> polygon[fill="var(--nvop-cube, #221dff)"])')
   await expect(faces).toHaveAttribute('opacity', '1')
-  const geometry = await faces.locator('polygon[fill="#221dff"]').evaluateAll(elements => {
+  const geometry = await faces.locator('polygon[fill="var(--nvop-cube, #221dff)"]').evaluateAll(elements => {
     const [left, right] = elements as SVGPolygonElement[]
     return {
       leftHeight: left.points.getItem(3).y - left.points.getItem(0).y,

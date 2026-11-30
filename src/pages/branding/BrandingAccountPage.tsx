@@ -188,7 +188,7 @@ export default function SettingsPage({ profile }: { profile: ReturnType<typeof u
                 <div>
                   <label className={L.label}>Email Address</label>
                   <div className="relative">
-                    <input value={profile?.email || ''} readOnly className={cx(INP, '!bg-[#F9FAFB] cursor-not-allowed !text-[#9CA3AF] !pr-28')} />
+                    <input value={profile?.email || ''} readOnly className={cx(INP, '!bg-[var(--nv-canvas)] cursor-not-allowed !text-[var(--nv-faint)] !pr-28')} />
                     <Badge hue="amber" className="absolute right-2 inset-y-0 my-auto !h-5 !text-[11px]">Contact admin</Badge>
                   </div>
                 </div>

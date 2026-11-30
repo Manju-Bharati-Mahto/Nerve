@@ -724,7 +724,7 @@ function StatCard({ title, value, sub, badge, dark, onClick }: {
       style={dark ? {
         background: 'linear-gradient(135deg, hsl(var(--brand-700)) 0%, hsl(var(--brand-600)) 45%, #40916c 100%)',
         color: 'white',
-      } : { background: 'white', border: '1px solid #f3f4f6' }}
+      } : { background: 'var(--nv-surface)', border: '1px solid #f3f4f6' }}
     >
       {/* subtle radial shine for the dark card */}
       {dark && (
@@ -1733,7 +1733,7 @@ function AnalyticsPage({ userId, users }: { userId: string; users: ReturnType<ty
           </div>
 
           {/* Collaboration */}
-          <div className="rounded-2xl border border-gray-100 p-5 overflow-hidden relative" style={{ background: '#fff' }}>
+          <div className="rounded-2xl border border-gray-100 p-5 overflow-hidden relative" style={{ background: 'var(--nv-surface)' }}>
             {/* Duck background */}
             <div className="absolute inset-0 z-0" style={{
               backgroundImage: 'url(/ducks-collab.png)',
@@ -2377,7 +2377,7 @@ function DailyReportsPage({
         </div>
 
         {/* Card 2: Project Progress gauge */}
-        <div className="rounded-2xl border border-gray-100 p-5 flex flex-col relative overflow-hidden" style={{ background: '#fff' }}>
+        <div className="rounded-2xl border border-gray-100 p-5 flex flex-col relative overflow-hidden" style={{ background: 'var(--nv-surface)' }}>
           <img src="/snail-progress.jpeg" alt="" className="absolute inset-0 w-full h-full object-cover" style={{ opacity: 0.22 }} />
           <div className="absolute inset-0" style={{ background: 'rgba(255,255,255,0.60)' }} />
           <h2 className="text-lg font-extrabold font-serif mb-2 relative z-10" style={{ color: 'hsl(var(--brand-700))' }}>Project Progress</h2>

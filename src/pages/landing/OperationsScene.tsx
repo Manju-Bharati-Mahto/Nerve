@@ -14,7 +14,8 @@ interface OperationsSceneProps {
 }
 
 type Point = [number, number];
-const BLUE = '#2447f5';
+const BLUE = 'var(--nvop-cube-blue, #2447f5)';
+const accent = (fallback: string) => `var(--nerve-selected-light, ${fallback})`;
 const INK = '#85909d';
 const DEFAULT_LABELS = ['People', 'Projects', 'Knowledge'];
 const WORKFLOW_SCENES = [
@@ -94,8 +95,8 @@ const TEAM_NODES: readonly DiagramNode[] = [
 ];
 function NodeCard({ x, y, title, detail, active = false }: DiagramNode & { x: number; y: number; active?: boolean }) {
   return <g className="nvop-diagram-node" data-diagram-label={title} transform={`translate(${x} ${y})`}>
-    <rect width="146" height="54" rx="5" fill={active ? '#192340' : '#111820'} stroke={active ? '#7185ff' : '#475466'} strokeWidth="1" />
-    <rect x="0" y="13" width="2" height="28" rx="1" fill={active ? '#8798ff' : '#53647d'} />
+    <rect width="146" height="54" rx="5" fill={active ? 'var(--nerve-selected-panel, #192340)' : '#111820'} stroke={active ? accent('#7185ff') : '#475466'} strokeWidth="1" />
+    <rect x="0" y="13" width="2" height="28" rx="1" fill={active ? accent('#8798ff') : '#53647d'} />
     <text className="nvop-node-title" x="12" y="22" fill="#eef2fa" fontSize="14" fontWeight="500" textLength={title.length > 13 ? 120 : undefined} lengthAdjust="spacingAndGlyphs">{title}</text>
     <text className="nvop-node-detail" x="12" y="41" fill="#a7b4c6" fontSize="10.5" textLength={detail.length > 21 ? 122 : undefined} lengthAdjust="spacingAndGlyphs">{detail}</text>
   </g>;
@@ -115,7 +116,7 @@ function Flow({ route, time, offset = 0 }: { route: readonly Point[]; time: numb
   }
   return <g fill="none">
     <path d={route.map(([x, y], index) => `${index ? 'L' : 'M'}${x} ${y}`).join(' ')} stroke="#56657c" strokeWidth="1.1" />
-    <circle cx={dot[0]} cy={dot[1]} r="7" fill="#5977ff" opacity=".13" /><circle cx={dot[0]} cy={dot[1]} r="2.8" fill="#8ca0ff" />
+    <circle cx={dot[0]} cy={dot[1]} r="7" fill={accent('#5977ff')} opacity=".13" /><circle cx={dot[0]} cy={dot[1]} r="2.8" fill={accent('#8ca0ff')} />
   </g>;
 }
 
@@ -146,7 +147,7 @@ function Hero({ time, id, still }: { time: number; id: string; still: boolean })
   const dispersed = [[249, 155, 66], [353, 130, 60], [270, 264, 57], [364, 274, 38]];
   return <>
     <Hub nodes={TEAM_NODES} time={time} still={still} />
-    <g transform="translate(256 38)"><rect width="88" height="28" rx="4" fill="#202a51" stroke="#627aff" strokeWidth=".8" /><text x="44" y="19" textAnchor="middle" fill="#dfe5ff" fontSize="13" fontWeight="600" letterSpacing="1.5">NERVE</text></g>
+    <g transform="translate(256 38)"><rect width="88" height="28" rx="4" fill="var(--nerve-selected-panel, #202a51)" stroke={accent('#627aff')} strokeWidth=".8" /><text x="44" y="19" textAnchor="middle" fill="#dfe5ff" fontSize="13" fontWeight="600" letterSpacing="1.5">NERVE</text></g>
     <g fill="none" stroke="#7788a2" strokeWidth=".8" opacity={.3 + expand * .3}>
       <ellipse cx="300" cy="222" rx="92" ry="128" transform="rotate(20 300 222)" />
       <ellipse cx="300" cy="222" rx="57" ry="128" transform="rotate(-24 300 222)" />
@@ -176,8 +177,8 @@ function ReferenceCube({ id, x = 300, y = 202, width = 150, height = 88, fill = 
   const depth = width * .58;
   return <g data-reference-cube="" strokeLinejoin="round">
     <Block id={id} x={x} y={y} width={width} depth={depth} height={height} wire opacity={1 - fill} />
-    <Block id={id} x={x} y={y} width={width} depth={depth} height={height} color="#221dff" opacity={fill} />
-    {label && <g transform={`translate(${x - width * .25} ${y + width * .15}) rotate(-30) skewX(30)`} fill="#f3f4ff" opacity={.65 + fill * .35}>
+    <Block id={id} x={x} y={y} width={width} depth={depth} height={height} color="var(--nvop-cube, #221dff)" opacity={fill} />
+    {label && <g transform={`translate(${x - width * .25} ${y + width * .15}) rotate(-30) skewX(30)`} fill="var(--nerve-selected-on-primary, #f3f4ff)" opacity={.65 + fill * .35}>
       <path d="M1-8h8L3-1h-8Zm3-4h8L6-5h-8Z" fill="none" stroke="currentColor" strokeWidth=".8" />
       <text x="13" y="0" fontSize={Math.min(12, width * .1)} fontWeight="600" letterSpacing=".8">{label}</text>
     </g>}
@@ -194,7 +195,7 @@ function Capsule({ x, y, text, light = false, opacity = 1, icon = true }: { x: n
   const width = text.length * 6.7 + (icon ? 34 : 22);
   return <g data-diagram-label={text} transform={`translate(${x - width / 2} ${y - 13})`} opacity={opacity}>
     <rect width={width} height="26" rx="13" fill={light ? '#efefeb' : '#15171b'} stroke={light ? '#efefeb' : '#6a707d'} strokeWidth=".75" />
-    {icon && <g transform="translate(14 13)" fill={light ? 'none' : '#221dff'} stroke={light ? '#50555f' : '#c9d1ff'} strokeWidth=".65"><circle r="6" /><ellipse rx="2.5" ry="6" /><path d="M-6 0H6" /></g>}
+    {icon && <g transform="translate(14 13)" fill={light ? 'none' : 'var(--nvop-cube, #221dff)'} stroke={light ? '#50555f' : '#c9d1ff'} strokeWidth=".65"><circle r="6" /><ellipse rx="2.5" ry="6" /><path d="M-6 0H6" /></g>}
     <text x={icon ? 26 : 11} y="17" fill={light ? '#24262c' : '#e8e9ef'} fontSize="11.5">{text}</text>
   </g>;
 }
@@ -239,10 +240,10 @@ function Knowledge({ time, id, still }: MotionProps) {
     </g>
     <ReferenceCube id={id} y={mix(201, 220, flatten)} width={mix(150, 91, flatten)} height={mix(88, 8, flatten)} fill={ease(progress * 4)} label="KNW" />
     <g data-illustrative-fields="" opacity={flatten} transform="translate(46 320)" fontSize="10" fontFamily="monospace" fill="#7c8593">
-      <text fill="#a89aff">KNOWLEDGE / RECORDS</text>
+      <text fill={accent('#a89aff')}>KNOWLEDGE / RECORDS</text>
       {['Document title', 'Frame allocation', 'Request status', 'Shared context'].map((line, index) => <text key={line} y={20 + index * 16}>{line}</text>)}
     </g>
-    <g opacity={flatten}>{[[212, 206], [404, 240], [340, 286], [156, 263]].map(([x, y], index) => <rect key={index} x={x} y={y + (still ? 0 : Math.sin(time + index) * 3)} width="5" height="3" fill={index % 2 ? '#9d8aff' : '#b2b9e8'} transform={`rotate(30 ${x} ${y})`} />)}</g>
+    <g opacity={flatten}>{[[212, 206], [404, 240], [340, 286], [156, 263]].map(([x, y], index) => <rect key={index} x={x} y={y + (still ? 0 : Math.sin(time + index) * 3)} width="5" height="3" fill={index % 2 ? accent('#9d8aff') : accent('#b2b9e8')} transform={`rotate(30 ${x} ${y})`} />)}</g>
     <Capsule x={420} y={106} text="Shared knowledge" opacity={flatten} />
   </g>;
 }
@@ -277,12 +278,12 @@ function Automation({ time, id, still }: MotionProps) {
         <Block id={id} x={300} y={309 - index * 21 * build} width={246} depth={143} height={19} wire opacity={.5} />
         <text x="183" y={320 - index * 21 * build} fill="#b5b8c1" fontSize="10" transform={`rotate(30 183 ${320 - index * 21 * build})`}>{['Knowledge', 'Workspace', 'Insights'][index]}</text>
       </g>)}
-      <Block id={id} x={300} y={257 - build * 12} width={123} depth={71} height={32} color="#221dff" />
-      <Block id={id} x={300} y={233 - build * 12} width={86} depth={50} height={8} color="#221dff" />
+      <Block id={id} x={300} y={257 - build * 12} width={123} depth={71} height={32} color="var(--nvop-cube, #221dff)" />
+      <Block id={id} x={300} y={233 - build * 12} width={86} depth={50} height={8} color="var(--nvop-cube, #221dff)" />
     </g>
     <ReferenceCube id={id} x={300} y={mix(202, 172, build)} width={mix(150, 66, build)} height={mix(88, 43, build)} fill={ease(progress * 4)} label="" />
-    <g transform={`translate(281 ${mix(219, 192, build)})`} opacity={build} fill="#f0f2ff"><path d="m0 0 6 3v8l-6-3Zm10 5 6 3v8l-6-3Z" /></g>
-    <text x="277" y="275" fill="#eef0ff" fontSize="10" transform="rotate(30 277 275)" opacity={build}>ASK AI</text>
+    <g transform={`translate(281 ${mix(219, 192, build)})`} opacity={build} fill="var(--nerve-selected-on-primary, #f0f2ff)"><path d="m0 0 6 3v8l-6-3Zm10 5 6 3v8l-6-3Z" /></g>
+    <text x="277" y="275" fill="var(--nerve-selected-on-primary, #eef0ff)" fontSize="10" transform="rotate(30 277 275)" opacity={build}>ASK AI</text>
     <Capsule x={429} y={143} text="Knowledge-backed answers" opacity={build} />
   </g>;
 }
@@ -313,7 +314,7 @@ function Upgrade({ time, id, still }: MotionProps) {
     <path data-upgrade-connector="" d="M-80 230 0 277Q18 287 36 277l34-20v-57M680 290 600 336q-18 11-36 0l-34-20v-37" pathLength="1" strokeDasharray="1" strokeDashoffset={1 - reveal} />
     <g transform="translate(70 190)"><circle r="9" /><circle r="3" />{[0, 60, 120].map(angle => <path key={angle} d="M-12 0H-7M7 0H12" transform={`rotate(${angle})`} />)}</g>
     <Block id={id} x={530} y={259} width={22} depth={13} height={15} wire />
-    {!still && <circle cx={-30 + Math.sin(time * .45) * 36} cy={259 + Math.sin(time * .45) * 21} r="2" fill="#b5aaff" stroke="none" />}
+    {!still && <circle cx={-30 + Math.sin(time * .45) * 36} cy={259 + Math.sin(time * .45) * 21} r="2" fill={accent('#b5aaff')} stroke="none" />}
   </g>;
 }
 
@@ -325,7 +326,7 @@ function Department({ id, variant, labels, progress }: { id: string; variant: nu
     const baseY = 226 + index * 23;
     const name = labels[index] || DEFAULT_LABELS[index];
     return <g key={index} data-block-label={name} data-block-set="current" opacity={entered} transform={`translate(0 ${-(1 - entered) * 68})`}>
-      <Block id={id} x={x} y={baseY} width={69} depth={31} height={54} color={palette[index]} />
+      <Block id={id} x={x} y={baseY} width={69} depth={31} height={54} color={`var(--nerve-selected-${['primary', 'light', 'dark'][index]}, ${palette[index]})`} />
       <path d={`M${x} ${baseY - 16}V${baseY - 39}`} fill="none" stroke="#74797b" strokeWidth=".65" />
       <rect x={x - 42} y={baseY - 60} width="84" height="23" rx="1.5" fill="#41474b" />
       <text x={x} y={baseY - 46} textAnchor="middle" fill="#f1f2ed" fontSize="8" textLength={name.length > 15 ? 74 : undefined} lengthAdjust="spacingAndGlyphs">{name}</text>

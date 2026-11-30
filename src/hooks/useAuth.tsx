@@ -41,7 +41,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [team, setTeam]       = useState<AppTeam | null>(null)
   const [loading, setLoading] = useState(true)
 
-  function applyRecord(record: AppUser | null) {
+  function applyRecord(record: AppUser | null, restoreAppearance = true) {
     if (!record) return
     setUser({
       id: record.id,
@@ -56,12 +56,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setRole(record.role)
     setTeam(record.team)
     // The look this person last chose comes back with them, on any device.
-    applyUserAppearance(record.id, record.appearance ?? null, record.email)
+    if (restoreAppearance) applyUserAppearance(record.id, record.appearance ?? null, record.email)
   }
 
   // Appearance changes made with the paintbrush are saved on the account.
   useEffect(() => {
-    setAppearanceSaver(a => { void api.updateMe({ appearance: a }).catch(() => { /* kept locally */ }) })
+    setAppearanceSaver(a => api.updateMe({ appearance: a }))
     return () => setAppearanceSaver(null)
   }, [])
 
@@ -101,7 +101,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   async function refreshProfile() {
     const { user: me } = await api.getMe()
-    if (me) applyRecord(me)
+    if (me) applyRecord(me, false)
   }
 
   return (
