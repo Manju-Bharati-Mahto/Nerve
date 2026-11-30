@@ -98,7 +98,7 @@ test('reduced motion keeps each chosen workflow aligned and stops decorative mot
   await page.setViewportSize({ width: 1440, height: 1200 })
   await page.emulateMedia({ reducedMotion: 'reduce' })
   await gotoLanding(page)
-  await expect(page.getByRole('button', { name: 'Animations disabled by reduced motion preference' })).toBeDisabled()
+  await expect(page.getByRole('button', { name: /animations|motion (on|off)/i })).toHaveCount(0)
   const rail = page.getByRole('navigation', { name: 'Platform walkthrough' })
   await rail.locator('a[href="#workflow-0"]').click()
   await expect(rail.locator('[aria-current="step"]')).toContainText('Workspace')
@@ -129,7 +129,7 @@ test('diagrams render without WebGL and keep all content available', async ({ pa
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320)
 })
 
-test('hero frames follow scroll, reverse exactly and freeze when paused', async ({ page }) => {
+test('hero frames always follow scroll and reverse exactly', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 1000 })
   await gotoLanding(page)
   const scene = page.locator('.nvop-hero-art .nvop-scene-svg')
@@ -145,11 +145,7 @@ test('hero frames follow scroll, reverse exactly and freeze when paused', async 
   await scroll(.5)
   await expect(scene).toHaveAttribute('data-motion-phase', 'orbit')
   expect(await scene.innerHTML()).toBe(middle)
-  await page.getByRole('button', { name: 'Pause animations', exact: true }).click()
   await scroll(.2)
-  await page.waitForTimeout(100)
-  expect(await scene.innerHTML()).toBe(middle)
-  await page.getByRole('button', { name: 'Play animations', exact: true }).click()
   await expect(scene).toHaveAttribute('data-motion-phase', 'wireframes')
 })
 
@@ -197,13 +193,12 @@ test('the full-width brand finish reveals on entry and stays legible', async ({ 
   await expect(mark).toHaveCSS('opacity', '1')
 })
 
-test('paused and rapid department selection immediately show the chosen blocks', async ({ page }) => {
+test('rapid department selection shows the chosen blocks', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 1000 })
   await gotoLanding(page)
   await scrollEntry(page, '.nvop-department-art', .95)
   const scene = page.locator('.nvop-department-art .nvop-scene-svg')
   await expect(scene).toHaveAttribute('data-motion-phase', 'assembled')
-  await page.getByRole('button', { name: 'Pause animations', exact: true }).click()
   await page.getByRole('tab', { name: 'Design', exact: true }).click()
   await expect(scene.locator('[data-block-label="Briefs"]')).toHaveAttribute('opacity', '1')
   await page.getByRole('tab', { name: 'Outreach', exact: true }).click()
@@ -283,7 +278,7 @@ test('workflow deep links work without resize or motion settings pulling the vis
   await expect.poll(() => page.evaluate(() => scrollY)).toBeLessThan(100)
   await page.setViewportSize({ width: 1440, height: 1000 })
   await page.emulateMedia({ reducedMotion: 'reduce' })
-  await expect(page.getByRole('button', { name: 'Animations disabled by reduced motion preference' })).toBeDisabled()
+  await expect(page.getByRole('button', { name: /animations|motion (on|off)/i })).toHaveCount(0)
   await expect.poll(() => page.evaluate(() => scrollY)).toBeLessThan(100)
   await expect(page.getByRole('heading', { level: 1 })).toBeInViewport()
 })
@@ -369,7 +364,7 @@ test('operations opening and closing reproduce the wireframe compositions with w
   await expect(page).toHaveURL(`${origin}/signin`)
 })
 
-test('every operations construction holds, reverses exactly and respects pause', async ({ page }) => {
+test('every operations construction holds and reverses exactly', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 1000 })
   await gotoLanding(page)
   const svg = page.locator('.nvop-workflow-visual .nvop-scene-svg')
@@ -387,15 +382,6 @@ test('every operations construction holds, reverses exactly and respects pause',
     await expect(svg).toHaveAttribute('data-motion-phase', 'transforming')
     expect(await svg.innerHTML()).toBe(middle)
   }
-  await page.getByRole('button', { name: 'Pause animations', exact: true }).click()
-  const frozen = await svg.innerHTML()
-  await scrollWorkflow(page, 3.6, false)
-  await page.waitForTimeout(150)
-  expect(await svg.innerHTML()).toBe(frozen)
-  await page.locator('.nvop-workflow-rail a[href="#workflow-2"]').click()
-  await expect(svg).toHaveAttribute('data-scene-mode', 'insights')
-  await expect(svg).toHaveAttribute('data-motion-phase', 'assembled')
-  await page.getByRole('button', { name: 'Play animations', exact: true }).click()
   await scrollWorkflow(page, 2.36)
   await expect(svg).toHaveAttribute('data-motion-phase', 'transforming')
 })
@@ -423,7 +409,7 @@ test('scrolling keeps adjacent drawings in separate clipped lanes in both direct
   }
 })
 
-test('streamline cubes converge from different directions with reversible scroll and frozen pause', async ({ page }) => {
+test('streamline cubes converge from different directions with reversible scroll', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 1000 })
   await gotoLanding(page)
   const opening = page.locator('.nvop-operations-intro')
@@ -442,12 +428,10 @@ test('streamline cubes converge from different directions with reversible scroll
   expect(dispersed[1].y).toBeLessThan(dispersed[2].y)
   await scroll(.45)
   await expect(svg).toHaveAttribute('data-motion-phase', 'gathering')
-  await page.getByRole('button', { name: 'Pause animations', exact: true }).click()
   const midway = await svg.innerHTML()
   await scroll(.8)
   await page.waitForTimeout(150)
-  expect(await svg.innerHTML()).toBe(midway)
-  await page.getByRole('button', { name: 'Play animations', exact: true }).click()
+  expect(await svg.innerHTML()).not.toBe(midway)
   await scroll(1)
   await expect(svg).toHaveAttribute('data-motion-phase', 'aligned')
   const aligned = await positions()
@@ -589,18 +573,12 @@ test('reduced motion keeps the completed opening without extra pin travel', asyn
   }
 })
 
-test('department drop freezes when paused and reduced motion shows complete blocks', async ({ page }) => {
+test('department drop keeps system reduced-motion support without manual controls', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 1000 })
   await gotoLanding(page)
   const scene = page.locator('.nvop-department-art .nvop-scene-svg')
   await scrollEntry(page, '.nvop-department-art', .1)
   await expect.poll(async () => Number(await scene.getAttribute('data-frame-progress'))).toBeGreaterThan(.25)
-  await page.getByRole('button', { name: 'Pause animations', exact: true }).click()
-  const frozen = await scene.innerHTML()
-  await page.waitForTimeout(250)
-  expect(await scene.innerHTML()).toBe(frozen)
-  await page.getByRole('button', { name: 'Play animations', exact: true }).click()
-  await expect(scene).toHaveAttribute('data-motion-phase', 'assembled')
   await page.emulateMedia({ reducedMotion: 'reduce' })
   await page.getByRole('tab', { name: 'Media', exact: true }).click()
   await expect(scene).toHaveAttribute('data-frame-progress', '1')
@@ -608,4 +586,14 @@ test('department drop freezes when paused and reduced motion shows complete bloc
   const reduced = await scene.innerHTML()
   await page.waitForTimeout(200)
   expect(await scene.innerHTML()).toBe(reduced)
+})
+
+test('desktop and mobile headers omit motion controls and retain signin access', async ({ page }) => {
+  for (const width of [1440, 390]) {
+    await page.setViewportSize({ width, height: 1000 })
+    await gotoLanding(page)
+    await expect(page.getByRole('button', { name: /pause animations|play animations|motion (on|off)/i })).toHaveCount(0)
+    await expect(page.locator('.nvop-header-actions')).not.toContainText(/Motion on|Motion off/)
+    await expect(page.locator('.nvop-header').getByRole('link', { name: 'Sign in', exact: true })).toHaveAttribute('href', '/signin')
+  }
 })

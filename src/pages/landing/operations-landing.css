@@ -50,8 +50,6 @@
 .nvop-header nav a:hover { color: #fff; }
 .nvop-header nav a:last-child { display: none; }
 .nvop-header-actions { display: flex; align-items: center; gap: 16px; margin-left: auto; }
-.nvop-motion-control { display: inline-flex; gap: 8px; align-items: center; padding: 10px 0; border: 0; background: transparent; font-size: 12px !important; color: #b9b9b4 !important; }
-.nvop-motion-control:disabled { opacity: .65; }
 .nvop-header .nvop-button { font-size: 13px; min-height: 36px; padding: 7px 17px; }
 .nvop-menu-button { display: none; padding: 8px; background: none; border: 0; }
 .nvop-hero { --nvop-hero-header-height: 76px; --nvop-hero-art-height: clamp(440px, 36vw, 580px); position: relative; min-height: calc(100svh - var(--nvop-hero-header-height)); }
@@ -217,7 +215,7 @@
 .nvop-outro-caption { position: absolute; z-index: 3; left: 0; right: 0; text-align: center; top: 66%; font: 11px/1.5 var(--nvop-mono); letter-spacing: .08em; color: #bcbfb5; opacity: var(--outro-reveal); }
 .nvop [data-reveal] { opacity: var(--reveal-progress, 0); transform: translateY(calc((1 - var(--reveal-progress, 0)) * 20px)); }
 .nvop-reduced [data-reveal] { opacity: 1; transform: none; }
-.nvop-still *, .nvop-still *::before, .nvop-still *::after { animation-play-state: paused !important; transition: none !important; }
+.nvop-reduced *, .nvop-reduced *::before, .nvop-reduced *::after { animation-play-state: paused !important; transition: none !important; }
 .nvop-reduced .nvop-outro { height: auto; --outro-progress: 1; --outro-reveal: 1; }
 .nvop-reduced .nvop-outro-pin { position: relative; height: 80svh; }
 .nvop-sr-only, .nvop-skip { width: 1px; height: 1px; position: absolute; margin: -1px; padding: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
@@ -226,7 +224,6 @@
   .nvop-wrap { width: calc(100% - 56px); }
   .nvop-header-inner { gap: 23px; }
   .nvop-header nav { gap: 18px; }
-  .nvop-motion-control span { display: none; }
   .nvop-hero-grid { gap: 10px; }
   .nvop-hero h1 { font-size: 56px; }
   .nvop-hero { --nvop-hero-art-height: 430px; }

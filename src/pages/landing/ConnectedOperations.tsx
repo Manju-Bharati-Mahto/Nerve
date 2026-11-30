@@ -23,13 +23,12 @@ export interface WorkflowItem {
 
 interface ConnectedOperationsProps {
   items: readonly WorkflowItem[];
-  paused: boolean;
   reduced: boolean;
   signInHref?: string;
 }
 
 /** One persistent stage: native document scroll advances its shared diagram. */
-export default function ConnectedOperations({ items, paused, reduced, signInHref = '/signin' }: ConnectedOperationsProps) {
+export default function ConnectedOperations({ items, reduced, signInHref = '/signin' }: ConnectedOperationsProps) {
   const opening = useRef<HTMLElement>(null);
   const section = useRef<HTMLElement>(null);
   const pin = useRef<HTMLDivElement>(null);
@@ -50,7 +49,6 @@ export default function ConnectedOperations({ items, paused, reduced, signInHref
   const currentPosition = isScrollStory ? storyPosition(timeline, last) : manualIndex;
   const active = Math.round(currentPosition);
   const current = items[active];
-  const motionStopped = paused || reduced;
 
   useEffect(() => {
     const media = window.matchMedia(STORY_VIEWPORT);
@@ -85,11 +83,11 @@ export default function ConnectedOperations({ items, paused, reduced, signInHref
     const update = () => {
       frame = 0;
       const { headerHeight, rect, pinHeight } = measure();
-      if (!motionStopped && opening.current) {
+      if (!reduced && opening.current) {
         const top = opening.current.getBoundingClientRect().top;
         setAssemblyProgress(clamp((window.innerHeight * .25 - top) / (window.innerHeight * .4)));
       }
-      if (!motionStopped) {
+      if (!reduced) {
         if (closing.current) setClosingProgress(clamp((window.innerHeight * .8 - closing.current.getBoundingClientRect().top) / (window.innerHeight * .6)));
         if (isScrollStory) {
           const range = Math.max(0, rect.height - pinHeight);
@@ -140,7 +138,7 @@ export default function ConnectedOperations({ items, paused, reduced, signInHref
       window.removeEventListener('resize', schedule);
       window.removeEventListener('hashchange', hashStep);
     };
-  }, [isScrollStory, last, count, motionStopped]);
+  }, [isScrollStory, last, count, reduced]);
 
   const selectStep = (index: number) => {
     window.history.replaceState(window.history.state, '', `#workflow-${index}`);
@@ -150,7 +148,7 @@ export default function ConnectedOperations({ items, paused, reduced, signInHref
       manualAnchor.current = window.scrollY;
       return;
     }
-    if (motionStopped) setTimeline(index + .75);
+    if (reduced) setTimeline(index + .75);
     const host = section.current;
     const stage = pin.current;
     if (!host || !stage) return;
@@ -159,7 +157,7 @@ export default function ConnectedOperations({ items, paused, reduced, signInHref
     const range = Math.max(0, rect.height - stage.getBoundingClientRect().height);
     window.scrollTo({
       top: window.scrollY + rect.top - headerHeight + (count ? range * (index + .75) / count : 0),
-      behavior: motionStopped ? 'instant' : 'smooth',
+      behavior: reduced ? 'instant' : 'smooth',
     });
   };
 

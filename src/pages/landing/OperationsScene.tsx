@@ -5,7 +5,6 @@ type SceneMode = 'hero' | 'workspace' | 'knowledge' | 'insights' | 'automation' 
 interface OperationsSceneProps {
   mode?: SceneMode;
   reduced?: boolean;
-  paused?: boolean;
   variant?: number;
   labels?: readonly string[];
   sequenceProgress?: number;
@@ -357,14 +356,14 @@ function Department({ id, variant, labels, progress }: { id: string; variant: nu
 }
 
 /** Scroll frames drive every scene except the department cube drop. */
-export default function OperationsScene({ mode = 'hero', reduced = false, paused = false, variant = 0, labels = DEFAULT_LABELS, sequenceProgress, assemblyProgress = 0, frameProgress = 0, sequenceTimeline }: OperationsSceneProps) {
+export default function OperationsScene({ mode = 'hero', reduced = false, variant = 0, labels = DEFAULT_LABELS, sequenceProgress, assemblyProgress = 0, frameProgress = 0, sequenceTimeline }: OperationsSceneProps) {
   const id = `nvop-${useId().replace(/:/g, '')}`;
   const still = reduced;
   const host = useRef<HTMLDivElement>(null);
   const elapsed = useRef(0);
   const [dropProgress, setDropProgress] = useState(0);
   useEffect(() => {
-    if (mode !== 'department' || reduced || paused || elapsed.current >= 1) return;
+    if (mode !== 'department' || reduced || elapsed.current >= 1) return;
     let frame = 0;
     let started: number | undefined;
     const initial = elapsed.current;
@@ -382,9 +381,9 @@ export default function OperationsScene({ mode = 'hero', reduced = false, paused
     }, { threshold: .15 });
     if (host.current) observer.observe(host.current);
     return () => { observer.disconnect(); cancelAnimationFrame(frame); };
-  }, [mode, reduced, paused]);
+  }, [mode, reduced]);
   const finiteFrame = (value: number) => clamp(Number.isFinite(value) ? value : 0);
-  const frame = still || (mode === 'department' && paused && dropProgress === 0) ? 1 : mode === 'department' ? dropProgress : finiteFrame(frameProgress);
+  const frame = still ? 1 : mode === 'department' ? dropProgress : finiteFrame(frameProgress);
   const sequencePosition = sequenceProgress === undefined ? undefined : Math.max(0, Math.min(WORKFLOW_SCENES.length - 1, Number.isFinite(sequenceProgress) ? sequenceProgress : 0));
   const selectedMode = sequencePosition === undefined ? mode : WORKFLOW_SCENES[Math.round(sequencePosition)].mode;
   const workflowFrame = (index: number) => still ? 1 : sequenceTimeline === undefined ? frame : finiteFrame((sequenceTimeline - index) / .72);
