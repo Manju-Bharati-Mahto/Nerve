@@ -226,8 +226,61 @@ describe("the deliverable drawer", () => {
     expect(top.textContent!.split(h.ev<string>("__TN")).length - 1).toBe(1);
     // A title that is not the type still says the type beside it.
     expect((drawer(h, 8102).querySelector(".dh-meta") as HTMLElement).textContent).toContain(h.ev<string>("__TN"));
-    const row = h.html(h.ev<string>("delivRow(deliv(8101))")).querySelector(".lr-main > span") as HTMLElement;
-    expect(row.textContent!.trim()).toBe("owner Emp Anika");
+    // On its project's board too: named after its type and not yet given out, the type is not said under itself.
+    const row = h.html(h.ev<string>("delivRow(deliv(8101))"));
+    expect(row.querySelector(".lr-main > b")!.textContent).toBe(h.ev<string>("__TN"));
+    expect(row.querySelector(".lr-main > span")!.textContent!.trim()).toBe("");
+  });
+
+  /* The project's Deliverable board. A deliverable made in Assign work is named
+     after its type, so the row is headed by what the lead CALLED the work — the
+     Title typed there — with the type under it; and who has it stands on the
+     right by name, with no "owner" or "Team" label beside the picture. */
+  it("the board row is headed by the title typed in Assign work, with its type under it and its owner named on the right", async () => {
+    const h = await boot(901);
+    const row = (id: number) => h.html(h.ev<string>(`delivRow(deliv(${id}))`));
+    const TN = h.ev<string>("__TN");
+    h.ev(`DB.assignments.push({id:99601,project_id:7001,deliverable_id:8101,title:'Long Service Award 30 November',
+            status:'assigned',is_smc:false,assigned_by:901,due_date:TODAY,start_date:TODAY,assignees:[903,902]});`);
+    const r = row(8101);
+    expect(r.querySelector(".lr-main > b")!.textContent).toBe("Long Service Award 30 November");
+    expect(r.querySelector(".lr-main > span")!.textContent!.trim()).toBe(TN);
+    // The accountable owner, by name, then their picture — not the first person on the work row, and no label.
+    const who = r.querySelector(".dl-who") as HTMLElement;
+    expect(who.querySelector("b")!.textContent).toBe("Emp Anika");
+    expect(who.querySelector("b")!.nextElementSibling!.className).toContain("av");
+    expect(who.querySelector(".av")!.getAttribute("title")).toContain("Emp Anika");
+    expect(r.querySelector(".asg-k"), "no Team badge").toBeNull();
+    expect(r.textContent).not.toMatch(/\bowner\b/i);
+    // Name, picture, then where the work stands.
+    const order = [...r.querySelector(".list-row")!.children].map((c) => c.className.split(" ")[0]);
+    expect(order.indexOf("asg-set")).toBeLessThan(order.indexOf("status"));
+
+    // A later piece of work on the same deliverable does not rename the row, and cancelled work never names it.
+    h.ev(`DB.assignments.push({id:99602,project_id:7001,deliverable_id:8101,title:'Second pass',status:'assigned',is_smc:false,
+            assigned_by:901,assignees:[903]});`);
+    expect(row(8101).querySelector(".lr-main > b")!.textContent).toBe("Long Service Award 30 November");
+    h.ev("DB.assignments.find(a=>a.id===99601).status='cancelled'");
+    expect(row(8101).querySelector(".lr-main > b")!.textContent).toBe("Second pass");
+    h.ev("DB.assignments.forEach(a=>{ if(a.deliverable_id===8101) a.status='cancelled'; })");
+    expect(row(8101).querySelector(".lr-main > b")!.textContent).toBe(TN);
+
+    // A deliverable somebody named keeps its name, whatever the work on it was called; its type is under it.
+    h.ev(`DB.assignments.push({id:99603,project_id:7001,deliverable_id:8102,title:'Cut the aftermovie',status:'assigned',
+            is_smc:false,assigned_by:901,assignees:[902]});`);
+    expect(row(8102).querySelector(".lr-main > b")!.textContent).toBe("Aftermovie");
+    expect(row(8102).querySelector(".lr-main > span")!.textContent).toContain(TN);
+
+    // No owner yet: whoever the crew work is with is named; an SMC student on it keeps the SMC mark.
+    h.ev(`deliv(8102).owner_id=null;
+          DB.assignments.push({id:99604,project_id:7001,deliverable_id:8102,title:'Campus coverage',status:'assigned',
+            is_smc:true,smc_status:'assigned',assigned_by:901,assignees:[903]});`);
+    expect(row(8102).querySelector(".dl-who b")!.textContent).toBe("Emp Anika");
+    expect([...row(8102).querySelectorAll(".asg-k")].map((k) => k.textContent)).toEqual(["SMC"]);
+    // Nobody at all: it says so.
+    h.ev("DB.assignments=DB.assignments.filter(a=>a.deliverable_id!==8102)");
+    expect(row(8102).querySelector(".dl-who")).toBeNull();
+    expect(row(8102).textContent).toContain("Unassigned");
   });
 
   it("the owner select leaves room for its chevron", async () => {

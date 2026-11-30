@@ -790,6 +790,21 @@ html[data-theme=dark] .st-brand{background:var(--brand-100)}
   padding:1px 5px;border-radius:4px;background:var(--surface-2);color:var(--text-3);border:1px solid var(--border)}
 .asg-k.smc{background:#F5F3FF;color:#6D28D9;border-color:#DDD6FE}
 @media(max-width:720px){ .asg-chip b{display:none} }
+/* Who has a deliverable, on its project's board: the name, then the face. The
+   name is what is read, so it is set to be read — and it is not an .asg-chip,
+   whose name gives way on a narrow screen: here it is the only place the row
+   says who. */
+.dl-who{display:inline-flex;align-items:center;gap:8px;white-space:nowrap;min-width:0;max-width:100%}
+.dl-who b{font-size:13.5px;font-weight:700;color:var(--text);min-width:0;overflow:hidden;text-overflow:ellipsis}
+.dl-who .av{flex:none}
+/* The board row says more on the right than a list row usually does (a name,
+   a face, a date, a state). In a narrow desktop window the title is not
+   crushed to make room for them: it keeps a readable width and whatever does
+   not fit beside it drops to a second line. */
+.list-row.dl-row{flex-wrap:wrap;row-gap:6px}
+.list-row.dl-row .lr-main{flex:1 1 210px}
+/* …and a name longer than the line gives way with an ellipsis; it never pushes past the edge. */
+.list-row.dl-row .asg-set{min-width:0;max-width:100%}
 .av-stack{display:flex}
 .av-stack .av{margin-left:-9px}
 .av-stack .av:first-child{margin-left:0}
@@ -11757,20 +11772,45 @@ function submitLabel(dl){
   const vs=DB.deliverable_versions.filter(v=>v.deliverable_id===dl.id);
   return vs.length?`⤴ Submit v${Math.max(...vs.map(v=>v.version_no))+1} for review`:'⤴ Submit for review';
 }
+/* THE PROJECT'S DELIVERABLE BOARD, one row.
+
+   ITS HEADLINE IS WHAT THE WORK WAS CALLED. A deliverable made in Assign work
+   is named after its type, so a board read "Photos — Raw" row after row while
+   the Title its lead had typed — "Long Service Award, 30 November" — showed
+   nowhere on it. The headline is that title: the title of the crew work the
+   deliverable was first given out as. A deliverable somebody gave a name of
+   its own keeps its name, and one nobody has been given yet is still known by
+   its type. The type is the line under the headline, said once.
+
+   WHO HAS IT stands on the right, by name: the accountable owner (failing one,
+   whoever the crew work is with), then their picture, then where the work
+   stands. The name says who, so nothing beside it says "owner" or "Team". An
+   SMC student on it keeps the SMC mark — that one says a different KIND of
+   person, which a name cannot. */
+function delivBoardTitle(d){
+  if(!typeIsTitle(d)) return String(d.title||'');
+  const first=(DB.assignments||[]).filter(a=>a.deliverable_id===d.id&&!a.is_smc
+      &&a.status!=='cancelled'&&String(a.title||'').trim())
+    .sort((x,y)=>Number(x.id)-Number(y.id))[0];
+  return first?String(first.title).trim():String(d.title||'');
+}
 function delivRow(d){
   const over=d.due_date&&d.due_date<TODAY&&!['delivered','not_required','cancelled'].includes(d.status);
   const vs=DB.deliverable_versions.filter(v=>v.deliverable_id===d.id);
-  const sub=[typeIsTitle(d)?'':esc(dtype(d.deliverable_type_id).name),
-    d.owner_id?'owner '+esc(personName(d.owner_id)):'',
+  const title=delivBoardTitle(d);
+  // The type — unless the headline is already nothing but the type.
+  const sub=[typeIsTitle({deliverable_type_id:d.deliverable_type_id,title})?'':esc(dtype(d.deliverable_type_id).name),
     d.quantity_target?`${d.quantity_delivered||0}/${d.quantity_target} ${esc(d.unit||'')}`:'',
     vs.length?`v${Math.max(...vs.map(v=>v.version_no))}`:''].filter(Boolean).join(' · ');
-  return `<button class="list-row" data-drawer="deliverable:${d.id}">
+  return `<button class="list-row dl-row" data-drawer="deliverable:${d.id}">
     <span style="font-size:15px">${dtype(d.deliverable_type_id).icon}</span>
-    <span class="lr-main"><b>${esc(d.title)}</b>
+    <span class="lr-main"><b>${esc(title)}</b>
       <span>${sub}</span></span>
-    ${(()=>{const as=delivAssignees(d.id);
-      return as.length?`<span class="asg-set">${as.map(a=>assigneeChip(a,false)).join('')}</span>`
-        :d.owner_id?'':`<span class="chip mut" title="No owner, team or SMC member yet">Unassigned</span>`;})()}
+    ${(()=>{const as=delivAssignees(d.id), crew=as.find(a=>a.kind==='Team'), smc=as.find(a=>a.kind==='SMC');
+      const who=d.owner_id!=null&&d.owner_id!==''?d.owner_id:crew?crew.uid:null;
+      if(who==null&&!smc) return `<span class="chip mut" title="No owner, team or SMC member yet">Unassigned</span>`;
+      return `<span class="asg-set">${who==null?'':`<span class="dl-who"><b>${esc(personName(who))}</b>${avatar(who,'xs')}</span>`}${
+        smc&&String(smc.uid)!==String(who)?assigneeChip(smc,false):''}</span>`;})()}
     ${d.due_date?`<span class="${over?'status st-danger':'chip'}">${over?'⚑ ':''}${D.fmt(d.due_date)}</span>`:''}
     ${statusPill(DELIV_STATUS,d.status)}</button>`;
 }
