@@ -8,7 +8,7 @@ All media is downloaded from Pexels under the [Pexels License](https://www.pexel
 - `team.jpg`: [Photo 3184436](https://www.pexels.com/photo/3184436/) — fauxels.
 - `design.jpg`: [Graphic designer in a studio with posters using phone](https://www.pexels.com/photo/graphic-designer-in-a-studio-with-posters-using-phone-6621022/) — Antoni Shkraba.
 - `media.jpg`: [Filmmaking team setting up camera outdoors](https://www.pexels.com/photo/filmmaking-team-setting-up-camera-outdoors-36181983/) — Director Chenchi.
-- `collaborate.jpg`: [A man and a woman busy working](https://www.pexels.com/photo/a-man-and-a-woman-busy-working-8000532/) — Pavel Danilyuk.
+- `collaborate.jpg`: [A man and a woman busy working](https://www.pexels.com/photo/a-man-and-a-woman-busy-working-8000532/) — cottonbro studio.
 - `production.jpg`: [Cameraman operating a professional camera](https://www.pexels.com/photo/cameraman-operating-a-professional-camera-13812424/) — Maksim Romashkin.
 - `crew.jpg`: [Photo of camera crew standing near each other](https://www.pexels.com/photo/photo-of-camera-crew-standing-near-each-other-3062535/) — Lê Minh.
 

@@ -71,13 +71,13 @@
 .nr-card-bottom { display: flex; justify-content: space-between; align-items: center; gap: 12px; font-size: 13px; font-weight: 500; margin-top: auto; padding-top: 30px; }
 .nr-circle { width: 40px; height: 40px; display: grid; place-items: center; border-radius: 50%; background: var(--nr-cream); transition: background .3s; }
 .nr-intro-card:hover .nr-circle { background: var(--nr-green); }
-.nr-impact { position: relative; height: 270vh; --rise: 70%; }
+.nr-impact { position: relative; height: 270vh; --rise: 110%; }
 .nr-impact-pin { position: sticky; top: 0; height: 100vh; min-height: 620px; display: grid; place-items: center; overflow: hidden; }
 .nr-wave { position: absolute; width: 160%; height: 180%; left: -30%; top: 0; border-radius: 50% 50% 0 0; background: var(--nr-cream); transform: translateY(var(--rise)); will-change: transform; }
 .nr-impact-content { text-align: center; position: relative; width: 90%; padding-block: 40px; }
 .nr-impact h2 { font-size: clamp(36px, 4.4vw, 66px); }
 .nr-stat { margin-top: 35px; }
-.nr-stat-number { font-size: clamp(140px, 18vw, 260px); color: #168b39; font-weight: 600; line-height: 1; letter-spacing: -.09em; padding-right: .09em; animation: nr-number-in .5s both; }
+.nr-stat-number { font-size: clamp(140px, 18vw, 260px); color: #24b94d; font-weight: 600; line-height: 1; letter-spacing: -.09em; padding-right: .09em; animation: nr-number-in .5s both; }
 .nr-stat h3 { font-size: clamp(20px, 2.2vw, 33px); margin-top: 12px; }
 .nr-stat p { color: var(--nr-muted); font-size: 15px; margin-top: 10px; }
 .nr-progress { display: flex; justify-content: center; gap: 7px; margin-top: 30px; }
@@ -184,7 +184,7 @@
 .nr-impact.is-reduced .nr-impact-pin { position: relative; height: auto; min-height: 0; padding-block: 80px; }
 .nr-impact.is-reduced .nr-wave { display: none; }
 .nr-reduced-stats { display: flex; justify-content: center; gap: 55px; margin-top: 40px; }
-.nr-reduced-stats strong { font-size: 90px; line-height: 1.2; letter-spacing: -.08em; color: #168b39; }
+.nr-reduced-stats strong { font-size: 90px; line-height: 1.2; letter-spacing: -.08em; color: #24b94d; }
 .nr-reduced-stats p { font-size: 15px; max-width: 180px; }
 @keyframes nr-number-in { from { opacity: 0; transform: translateY(25px); } to { opacity: 1; transform: translateY(0); } }
 @media (min-width: 1600px) { .nr-hero h1 { font-size: 167px; } }
@@ -312,22 +312,4 @@
   .nr-page *, .nr-page *::before, .nr-page *::after { animation: none !important; transition: none !important; scroll-behavior: auto !important; }
   .nr-floating { transform: none; }
   .nr-page [data-reveal] { opacity: 1; transform: none; }
-}
-@media (max-width: 370px) {
-  .nr-header { gap: 6px; }
-  .nr-header .nr-logo { width: 83px; }
-  .nr-header-cta { padding-inline: 11px; min-height: 40px; font-size: 12px; }
-  .nr-hero h1 { font-size: 10.2vw; }
-  .nr-guides-heading { flex-wrap: wrap; }
-}
-@media (max-height: 650px) {
-  .nr-impact-pin { min-height: 0; }
-  .nr-impact-content { padding-block: 18px; }
-  .nr-impact .nr-eyebrow { margin-bottom: 12px; }
-  .nr-impact h2 { font-size: clamp(26px, 5vh, 38px); }
-  .nr-stat { margin-top: 15px; }
-  .nr-stat-number { font-size: clamp(85px, 24vh, 145px); }
-  .nr-stat h3 { font-size: 20px; margin-top: 7px; }
-  .nr-stat p { font-size: 13px; margin-top: 7px; }
-  .nr-progress { margin-top: 15px; }
 }
