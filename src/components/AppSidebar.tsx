@@ -84,6 +84,15 @@ const TAB_BADGE: Record<string, 'outreach-alerts' | 'video-notifications'> = {
 }
 
 /**
+ * FR-03 — the Video Campaign tab is retired from the product's navigation. Its
+ * route, component and records stay in place (reachable by direct link and still
+ * governed by any grant a person already has), but it is shown in no menu, for
+ * any role or viewport. Kept in OUTREACH_TABS so the route guard and access
+ * registry keep recognising it; filtered out only where the sidebar is built.
+ */
+const RETIRED_OUTREACH_TABS = new Set<string>(['video_campaigns'])
+
+/**
  * The menu of somebody an admin has configured (Account Tabs requirements
  * §1): exactly their tabs, influencer first, in the order the requirements
  * list them. Used only for a configured person on team outreach; everyone
@@ -92,7 +101,7 @@ const TAB_BADGE: Record<string, 'outreach-alerts' | 'video-notifications'> = {
 function configuredOutreachConfig(access: OutreachAccess, base: RoleConfig): RoleConfig {
   const section = (group: 'influencer' | 'video', heading: string): SectionConfig | null => {
     const items: NavItem[] = OUTREACH_TABS
-      .filter(t => t.group === group && canUseTab(access, t.id))
+      .filter(t => t.group === group && !RETIRED_OUTREACH_TABS.has(t.id) && canUseTab(access, t.id))
       .map(t => ({ path: t.path, label: t.label, icon: TAB_ICON[t.id] ?? FileText, badge: TAB_BADGE[t.id] }))
     return items.length ? { heading, items } : null
   }

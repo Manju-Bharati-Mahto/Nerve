@@ -55,11 +55,13 @@ export default function VideoDashboard() {
           the dashboard is for. */}
       <section className="space-y-3">
         <h2 className="text-[11px] uppercase tracking-widest text-muted-foreground">Campaigns</h2>
+        {/* FR-03 — the Video Campaign tab is retired, so these counts are plain
+            stats rather than links into a dead-end page. */}
         <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
-          <Kpi label="Total campaigns" value={kpis.campaignsTotal ?? 0} to="/outreach/video/campaigns" />
-          <Kpi label="Running" value={kpis.campaignsRunning ?? 0} to="/outreach/video/campaigns" />
-          <Kpi label="Upcoming" value={kpis.campaignsUpcoming ?? 0} to="/outreach/video/campaigns" />
-          <Kpi label="Completed" value={kpis.campaignsCompleted ?? 0} to="/outreach/video/campaigns" />
+          <Kpi label="Total campaigns" value={kpis.campaignsTotal ?? 0} />
+          <Kpi label="Running" value={kpis.campaignsRunning ?? 0} />
+          <Kpi label="Upcoming" value={kpis.campaignsUpcoming ?? 0} />
+          <Kpi label="Completed" value={kpis.campaignsCompleted ?? 0} />
         </div>
         <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
           <Kpi label="Today's posts" value={kpis.todaysPosts} to="/outreach/video/scheduled" />

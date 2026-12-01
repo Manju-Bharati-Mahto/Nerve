@@ -118,7 +118,9 @@ function subjectPath(subject: NonNullable<WorkflowNotification['subject']>): str
   switch (subject.type) {
     case 'video': return `/outreach/video/videos/${subject.id}`
     case 'event': return `/outreach/video/events/${subject.id}`
-    case 'campaign': return '/outreach/video/campaigns'
+    // FR-03 — the Video Campaign tab is retired; campaign notices land on the
+    // dashboard, where the campaign counts now live.
+    case 'campaign': return '/outreach/video/dashboard'
     case 'system': return '/outreach/video/drive'
   }
 }
