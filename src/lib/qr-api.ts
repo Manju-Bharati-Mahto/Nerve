@@ -1,0 +1,98 @@
+/**
+ * Client for the dynamic QR system (Phase 1). Thin wrapper over /api/qr/*,
+ * carrying the session cookie like the rest of the app.
+ */
+
+const API_BASE_URL = (import.meta.env.VITE_API_BASE_URL || "/api").replace(/\/$/, "");
+
+export type QrLifetimeMode = "permanent" | "temporary";
+export type QrState = "draft" | "active" | "paused" | "expired" | "archived";
+
+export interface QrCode {
+  qr_id: string;
+  public_token: string;
+  public_url: string;
+  title: string;
+  destination_url: string;
+  lifetime_mode: QrLifetimeMode;
+  expires_at: string | null;
+  state: QrState;
+  team: string | null;
+  owner_id: string | null;
+  created_by: string | null;
+  current_version_id: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface QrVersion {
+  version_id: string;
+  qr_id: string;
+  destination_url: string;
+  created_by: string | null;
+  created_at: string;
+}
+
+export interface QrAuditEntry {
+  id: string;
+  qr_id: string;
+  actor_id: string | null;
+  action: string;
+  before_val: string | null;
+  after_val: string | null;
+  reason: string | null;
+  created_at: string;
+}
+
+export interface QrAccessMe {
+  canAccess: boolean;
+  canManageAccess: boolean;
+  team: string | null;
+  enabledTeams: string[];
+}
+
+async function req<T>(path: string, init?: RequestInit): Promise<T> {
+  const res = await fetch(`${API_BASE_URL}${path}`, {
+    credentials: "same-origin",
+    headers: init?.body ? { "Content-Type": "application/json" } : undefined,
+    ...init,
+  });
+  const text = await res.text();
+  const data = text ? JSON.parse(text) : {};
+  if (!res.ok) throw new Error(data?.error || data?.message || `Request failed (${res.status})`);
+  return data as T;
+}
+
+export const qrApi = {
+  myAccess: () => req<QrAccessMe>("/qr/access/me"),
+  accessConfig: () => req<{ allTeams: string[]; enabledTeams: string[] }>("/qr/access"),
+  saveAccess: (teams: string[]) =>
+    req<{ enabledTeams: string[] }>("/qr/access", { method: "PUT", body: JSON.stringify({ teams }) }),
+
+  list: (params: { team?: string; search?: string; state?: QrState } = {}) => {
+    const q = new URLSearchParams();
+    if (params.team) q.set("team", params.team);
+    if (params.search) q.set("search", params.search);
+    if (params.state) q.set("state", params.state);
+    const qs = q.toString();
+    return req<{ qrs: QrCode[] }>(`/qr${qs ? `?${qs}` : ""}`);
+  },
+
+  create: (input: {
+    title: string; destinationUrl: string; lifetimeMode: QrLifetimeMode;
+    expiresAt?: string | null; team?: string;
+  }) => req<{ qr: QrCode }>("/qr", { method: "POST", body: JSON.stringify(input) }),
+
+  get: (id: string) => req<{ qr: QrCode; versions: QrVersion[]; audit: QrAuditEntry[] }>(`/qr/${id}`),
+
+  updateDestination: (id: string, destinationUrl: string) =>
+    req<{ qr: QrCode }>(`/qr/${id}/destination`, { method: "PATCH", body: JSON.stringify({ destinationUrl }) }),
+
+  setLifetime: (id: string, lifetimeMode: QrLifetimeMode, expiresAt: string | null) =>
+    req<{ qr: QrCode }>(`/qr/${id}/lifetime`, { method: "POST", body: JSON.stringify({ lifetimeMode, expiresAt }) }),
+
+  setState: (id: string, state: QrState) =>
+    req<{ qr: QrCode }>(`/qr/${id}/state`, { method: "POST", body: JSON.stringify({ state }) }),
+
+  svgUrl: (id: string) => `${API_BASE_URL}/qr/${id}/export.svg`,
+};

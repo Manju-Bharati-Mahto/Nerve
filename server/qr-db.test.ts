@@ -1,0 +1,53 @@
+import { describe, it, expect } from "vitest";
+import { generateToken, resolveStatus, teamHasAccess } from "./qr-db.js";
+
+describe("QR token (QR-01 / PR-01)", () => {
+  it("is opaque, URL-safe and unpredictable", () => {
+    const t = generateToken();
+    // 16 random bytes as base64url → 22 chars, no padding, URL-safe alphabet.
+    expect(t).toMatch(/^[A-Za-z0-9_-]{22}$/);
+  });
+
+  it("does not repeat across many draws", () => {
+    const seen = new Set<string>();
+    for (let i = 0; i < 1000; i++) seen.add(generateToken());
+    expect(seen.size).toBe(1000);
+  });
+});
+
+describe("resolveStatus — expiry and state are hard gates (section 6)", () => {
+  const future = new Date(Date.now() + 60_000).toISOString();
+  const past = new Date(Date.now() - 60_000).toISOString();
+
+  it("redirects a permanent active code", () => {
+    expect(resolveStatus({ state: "active", lifetime_mode: "permanent", expires_at: null })).toBe("redirect");
+  });
+
+  it("redirects a temporary code before its expiry", () => {
+    expect(resolveStatus({ state: "active", lifetime_mode: "temporary", expires_at: future })).toBe("redirect");
+  });
+
+  it("treats a temporary code at/after expiry as expired, whatever the stored state", () => {
+    expect(resolveStatus({ state: "active", lifetime_mode: "temporary", expires_at: past })).toBe("expired");
+  });
+
+  it("never redirects a paused or archived code, even if unexpired", () => {
+    expect(resolveStatus({ state: "paused", lifetime_mode: "permanent", expires_at: null })).toBe("paused");
+    expect(resolveStatus({ state: "archived", lifetime_mode: "temporary", expires_at: future })).toBe("archived");
+  });
+
+  it("does not redirect a draft", () => {
+    expect(resolveStatus({ state: "draft", lifetime_mode: "permanent", expires_at: null })).toBe("draft");
+  });
+});
+
+describe("teamHasAccess — department gate", () => {
+  it("always admits a super admin", () => {
+    expect(teamHasAccess("super_admin", null, [])).toBe(true);
+  });
+  it("admits a member only when their department is switched on", () => {
+    expect(teamHasAccess("admin", "media", ["media"])).toBe(true);
+    expect(teamHasAccess("admin", "media", ["design"])).toBe(false);
+    expect(teamHasAccess("user", null, ["media"])).toBe(false);
+  });
+});

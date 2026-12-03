@@ -1,0 +1,400 @@
+/* ═══════════════════════════════════════════════════════════════════════════
+   NERVE — DYNAMIC QR SYSTEM (Phase 1: redirect QR core)
+
+   The one promise every dynamic QR must keep: the printed code never changes.
+   We encode a platform-controlled resolver URL (/q/{token}) whose opaque token
+   is immutable; the destination it points to is stored and versioned
+   separately, so editing where a QR goes never regenerates the image.
+
+   Tables
+     qr_codes     one row per code: immutable token + current destination,
+                  lifetime (permanent/temporary) and lifecycle state.
+     qr_versions  every destination a code has pointed at, newest last — so a
+                  rollback is just republishing an old row's URL.
+     qr_audit     append-only record of who changed what (QR-04/AT-17).
+     qr_events    minimal resolver hit log (scan analytics come in a later
+                  phase; this is enough to prove the resolver records traffic).
+
+   Department access (which teams a Super Admin has switched the module on for)
+   lives in the shared app_settings key-value store, not here — see
+   getEnabledTeams/setEnabledTeams.
+   ═══════════════════════════════════════════════════════════════════════════ */
+
+import { randomBytes, randomUUID } from "node:crypto";
+import { pool } from "./db.js";
+import { getSetting, setSetting } from "./settings-db.js";
+
+export type QrLifetimeMode = "permanent" | "temporary";
+export type QrState = "draft" | "active" | "paused" | "expired" | "archived";
+
+export interface QrCode {
+  qr_id: string;
+  public_token: string;
+  title: string;
+  destination_url: string;
+  lifetime_mode: QrLifetimeMode;
+  expires_at: string | null;
+  state: QrState;
+  team: string | null;
+  owner_id: string | null;
+  created_by: string | null;
+  current_version_id: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface QrVersion {
+  version_id: string;
+  qr_id: string;
+  destination_url: string;
+  created_by: string | null;
+  created_at: string;
+}
+
+export interface QrAuditEntry {
+  id: string;
+  qr_id: string;
+  actor_id: string | null;
+  action: string;
+  before_val: string | null;
+  after_val: string | null;
+  reason: string | null;
+  created_at: string;
+}
+
+const ENABLED_TEAMS_KEY = "qr.enabled_teams";
+
+/* ─── schema ─────────────────────────────────────────────────────────────── */
+
+export async function bootstrapQrDatabase(): Promise<void> {
+  const client = await pool.connect();
+  try {
+    await client.query(`
+      CREATE TABLE IF NOT EXISTS qr_codes (
+        qr_id              TEXT PRIMARY KEY,
+        public_token       TEXT NOT NULL UNIQUE,
+        title              TEXT NOT NULL,
+        destination_url    TEXT NOT NULL,
+        lifetime_mode      TEXT NOT NULL DEFAULT 'permanent',
+        expires_at         TIMESTAMPTZ,
+        state              TEXT NOT NULL DEFAULT 'active',
+        team               TEXT,
+        owner_id           TEXT,
+        created_by         TEXT,
+        current_version_id TEXT,
+        created_at         TIMESTAMPTZ NOT NULL DEFAULT now(),
+        updated_at         TIMESTAMPTZ NOT NULL DEFAULT now()
+      )
+    `);
+    await client.query(`CREATE INDEX IF NOT EXISTS idx_qr_codes_team ON qr_codes(team, updated_at DESC)`);
+
+    await client.query(`
+      CREATE TABLE IF NOT EXISTS qr_versions (
+        version_id      TEXT PRIMARY KEY,
+        qr_id           TEXT NOT NULL REFERENCES qr_codes(qr_id) ON DELETE CASCADE,
+        destination_url TEXT NOT NULL,
+        created_by      TEXT,
+        created_at      TIMESTAMPTZ NOT NULL DEFAULT now()
+      )
+    `);
+    await client.query(`CREATE INDEX IF NOT EXISTS idx_qr_versions_qr ON qr_versions(qr_id, created_at DESC)`);
+
+    await client.query(`
+      CREATE TABLE IF NOT EXISTS qr_audit (
+        id         BIGSERIAL PRIMARY KEY,
+        qr_id      TEXT NOT NULL,
+        actor_id   TEXT,
+        action     TEXT NOT NULL,
+        before_val TEXT,
+        after_val  TEXT,
+        reason     TEXT,
+        created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+      )
+    `);
+    await client.query(`CREATE INDEX IF NOT EXISTS idx_qr_audit_qr ON qr_audit(qr_id, created_at DESC)`);
+
+    await client.query(`
+      CREATE TABLE IF NOT EXISTS qr_events (
+        id          BIGSERIAL PRIMARY KEY,
+        qr_id       TEXT NOT NULL,
+        event_type  TEXT NOT NULL,
+        status      TEXT,
+        occurred_at TIMESTAMPTZ NOT NULL DEFAULT now()
+      )
+    `);
+    await client.query(`CREATE INDEX IF NOT EXISTS idx_qr_events_qr ON qr_events(qr_id, occurred_at DESC)`);
+  } finally {
+    client.release();
+  }
+}
+
+/* ─── pure helpers (unit-tested without a database) ──────────────────────── */
+
+/**
+ * An unpredictable, non-sequential opaque token: 128 bits of randomness as
+ * URL-safe base64 (22 chars, no padding). Never derived from the row id or any
+ * personal data, so it reveals nothing and cannot be enumerated (QR-01, PR-01).
+ */
+export function generateToken(): string {
+  return randomBytes(16).toString("base64url");
+}
+
+/**
+ * What the resolver should do with a code right now. State and expiry are hard
+ * gates that always override everything else (section 6): a paused or archived
+ * code never redirects, and a temporary code past its expiry shows a status
+ * page rather than its old target.
+ */
+export function resolveStatus(
+  qr: Pick<QrCode, "state" | "lifetime_mode" | "expires_at">,
+  now: Date = new Date(),
+): "redirect" | "paused" | "archived" | "expired" | "draft" {
+  if (qr.state === "draft") return "draft";
+  if (qr.state === "archived") return "archived";
+  if (qr.state === "paused") return "paused";
+  if (
+    qr.lifetime_mode === "temporary" &&
+    qr.expires_at != null &&
+    now.getTime() >= new Date(qr.expires_at).getTime()
+  ) {
+    return "expired";
+  }
+  return "redirect";
+}
+
+/* ─── department access (which teams the module is switched on for) ──────── */
+
+export async function getEnabledTeams(): Promise<string[]> {
+  const raw = await getSetting(ENABLED_TEAMS_KEY);
+  if (!raw) return [];
+  try {
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed.filter((t): t is string => typeof t === "string") : [];
+  } catch {
+    return [];
+  }
+}
+
+export async function setEnabledTeams(teams: string[]): Promise<string[]> {
+  const unique = Array.from(new Set(teams.filter(t => typeof t === "string" && t.trim() !== "")));
+  await setSetting(ENABLED_TEAMS_KEY, JSON.stringify(unique));
+  return unique;
+}
+
+/** A Super Admin always has access; everyone else needs their team switched on. */
+export function teamHasAccess(role: string, team: string | null, enabled: string[]): boolean {
+  if (role === "super_admin") return true;
+  return !!team && enabled.includes(team);
+}
+
+/**
+ * The real departments a Super Admin can switch the module on for: the built-in
+ * teams plus any custom team that actually has members, so a bespoke department
+ * is offered too. Sorted, de-duplicated.
+ */
+export async function getKnownTeams(): Promise<string[]> {
+  const builtIn = ["branding", "design", "media", "content", "outreach"];
+  const res = await pool.query<{ team: string }>(
+    `SELECT DISTINCT team FROM users WHERE team IS NOT NULL AND team <> ''`,
+  );
+  const fromUsers = res.rows.map(r => r.team);
+  return Array.from(new Set([...builtIn, ...fromUsers])).sort();
+}
+
+/* ─── writes ─────────────────────────────────────────────────────────────── */
+
+async function audit(
+  client: { query: (q: string, v: unknown[]) => Promise<unknown> },
+  qrId: string,
+  actorId: string | null,
+  action: string,
+  before: string | null,
+  after: string | null,
+  reason: string | null = null,
+): Promise<void> {
+  await client.query(
+    `INSERT INTO qr_audit (qr_id, actor_id, action, before_val, after_val, reason)
+     VALUES ($1,$2,$3,$4,$5,$6)`,
+    [qrId, actorId, action, before, after, reason],
+  );
+}
+
+export interface CreateQrInput {
+  title: string;
+  destinationUrl: string;
+  lifetimeMode: QrLifetimeMode;
+  expiresAt: string | null;
+  team: string | null;
+  ownerId: string | null;
+  createdBy: string | null;
+}
+
+export async function createQr(input: CreateQrInput): Promise<QrCode> {
+  const client = await pool.connect();
+  try {
+    await client.query("BEGIN");
+
+    // Retry on the astronomically unlikely token collision rather than trust luck.
+    let token = generateToken();
+    for (let i = 0; i < 5; i++) {
+      const clash = await client.query(`SELECT 1 FROM qr_codes WHERE public_token = $1`, [token]);
+      if (clash.rowCount === 0) break;
+      token = generateToken();
+    }
+
+    const qrId = randomUUID();
+    const versionId = randomUUID();
+
+    await client.query(
+      `INSERT INTO qr_codes
+         (qr_id, public_token, title, destination_url, lifetime_mode, expires_at,
+          state, team, owner_id, created_by, current_version_id)
+       VALUES ($1,$2,$3,$4,$5,$6,'active',$7,$8,$9,$10)`,
+      [qrId, token, input.title, input.destinationUrl, input.lifetimeMode,
+       input.expiresAt, input.team, input.ownerId, input.createdBy, versionId],
+    );
+    await client.query(
+      `INSERT INTO qr_versions (version_id, qr_id, destination_url, created_by)
+       VALUES ($1,$2,$3,$4)`,
+      [versionId, qrId, input.destinationUrl, input.createdBy],
+    );
+    await audit(client, qrId, input.createdBy, "qr_created", null, input.destinationUrl);
+
+    await client.query("COMMIT");
+    return (await getQrById(qrId))!.qr;
+  } catch (e) {
+    await client.query("ROLLBACK");
+    throw e;
+  } finally {
+    client.release();
+  }
+}
+
+/**
+ * Change where a code points WITHOUT touching its token or public URL (QR-04).
+ * Publishes a new version, updates the denormalised current destination for a
+ * fast resolve, and records the change. The printed QR is unaffected.
+ */
+export async function updateDestination(
+  qrId: string,
+  newUrl: string,
+  actorId: string | null,
+): Promise<QrCode | null> {
+  const client = await pool.connect();
+  try {
+    await client.query("BEGIN");
+    const cur = await client.query<QrCode>(`SELECT * FROM qr_codes WHERE qr_id = $1 FOR UPDATE`, [qrId]);
+    const row = cur.rows[0];
+    if (!row) { await client.query("ROLLBACK"); return null; }
+
+    const versionId = randomUUID();
+    await client.query(
+      `INSERT INTO qr_versions (version_id, qr_id, destination_url, created_by)
+       VALUES ($1,$2,$3,$4)`,
+      [versionId, qrId, newUrl, actorId],
+    );
+    await client.query(
+      `UPDATE qr_codes SET destination_url = $1, current_version_id = $2, updated_at = now()
+       WHERE qr_id = $3`,
+      [newUrl, versionId, qrId],
+    );
+    await audit(client, qrId, actorId, "destination_changed", row.destination_url, newUrl);
+    await client.query("COMMIT");
+    return (await getQrById(qrId))!.qr;
+  } catch (e) {
+    await client.query("ROLLBACK");
+    throw e;
+  } finally {
+    client.release();
+  }
+}
+
+export async function setLifetime(
+  qrId: string,
+  mode: QrLifetimeMode,
+  expiresAt: string | null,
+  actorId: string | null,
+): Promise<QrCode | null> {
+  const cur = await pool.query<QrCode>(`SELECT * FROM qr_codes WHERE qr_id = $1`, [qrId]);
+  const row = cur.rows[0];
+  if (!row) return null;
+  const before = `${row.lifetime_mode}${row.expires_at ? ` until ${row.expires_at}` : ""}`;
+  const after = `${mode}${expiresAt ? ` until ${expiresAt}` : ""}`;
+  // Leaving an expired state when a future expiry (or permanence) is set.
+  const nextState: QrState =
+    row.state === "expired" && resolveStatus({ state: "active", lifetime_mode: mode, expires_at: expiresAt }) === "redirect"
+      ? "active"
+      : row.state;
+  await pool.query(
+    `UPDATE qr_codes SET lifetime_mode = $1, expires_at = $2, state = $3, updated_at = now() WHERE qr_id = $4`,
+    [mode, expiresAt, nextState, qrId],
+  );
+  await audit(pool, qrId, actorId, "lifetime_changed", before, after);
+  return (await getQrById(qrId))!.qr;
+}
+
+export async function setState(
+  qrId: string,
+  state: QrState,
+  actorId: string | null,
+): Promise<QrCode | null> {
+  const cur = await pool.query<QrCode>(`SELECT * FROM qr_codes WHERE qr_id = $1`, [qrId]);
+  const row = cur.rows[0];
+  if (!row) return null;
+  await pool.query(`UPDATE qr_codes SET state = $1, updated_at = now() WHERE qr_id = $2`, [state, qrId]);
+  const action = state === "paused" ? "qr_paused" : state === "archived" ? "qr_archived" : "qr_resumed";
+  await audit(pool, qrId, actorId, action, row.state, state);
+  return (await getQrById(qrId))!.qr;
+}
+
+export async function logEvent(qrId: string, eventType: string, status: string | null): Promise<void> {
+  await pool.query(
+    `INSERT INTO qr_events (qr_id, event_type, status) VALUES ($1,$2,$3)`,
+    [qrId, eventType, status],
+  );
+}
+
+/* ─── reads ──────────────────────────────────────────────────────────────── */
+
+export async function getQrByToken(token: string): Promise<QrCode | null> {
+  const res = await pool.query<QrCode>(`SELECT * FROM qr_codes WHERE public_token = $1`, [token]);
+  return res.rows[0] ?? null;
+}
+
+export async function getQrById(
+  qrId: string,
+): Promise<{ qr: QrCode; versions: QrVersion[]; audit: QrAuditEntry[] } | null> {
+  const res = await pool.query<QrCode>(`SELECT * FROM qr_codes WHERE qr_id = $1`, [qrId]);
+  const qr = res.rows[0];
+  if (!qr) return null;
+  const versions = await pool.query<QrVersion>(
+    `SELECT * FROM qr_versions WHERE qr_id = $1 ORDER BY created_at DESC`, [qrId],
+  );
+  const auditRows = await pool.query<QrAuditEntry>(
+    `SELECT * FROM qr_audit WHERE qr_id = $1 ORDER BY created_at DESC LIMIT 200`, [qrId],
+  );
+  return { qr, versions: versions.rows, audit: auditRows.rows };
+}
+
+export interface ListQrFilter {
+  /** null = all teams (Super Admin); otherwise restrict to this one team. */
+  team: string | null;
+  search?: string;
+  state?: QrState;
+}
+
+export async function listQrs(filter: ListQrFilter): Promise<QrCode[]> {
+  const where: string[] = [];
+  const vals: unknown[] = [];
+  if (filter.team !== null) { vals.push(filter.team); where.push(`team = $${vals.length}`); }
+  if (filter.state) { vals.push(filter.state); where.push(`state = $${vals.length}`); }
+  if (filter.search && filter.search.trim()) {
+    vals.push(`%${filter.search.trim().toLowerCase()}%`);
+    where.push(`(lower(title) LIKE $${vals.length} OR lower(destination_url) LIKE $${vals.length})`);
+  }
+  const clause = where.length ? `WHERE ${where.join(" AND ")}` : "";
+  const res = await pool.query<QrCode>(
+    `SELECT * FROM qr_codes ${clause} ORDER BY updated_at DESC LIMIT 500`, vals,
+  );
+  return res.rows;
+}
