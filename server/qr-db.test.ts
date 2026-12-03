@@ -41,13 +41,17 @@ describe("resolveStatus — expiry and state are hard gates (section 6)", () => 
   });
 });
 
-describe("teamHasAccess — department gate", () => {
+describe("teamHasAccess — department admin/manager gate", () => {
   it("always admits a super admin", () => {
     expect(teamHasAccess("super_admin", null, [])).toBe(true);
   });
-  it("admits a member only when their department is switched on", () => {
+  it("admits a department's admin/manager only when their department is switched on", () => {
     expect(teamHasAccess("admin", "media", ["media"])).toBe(true);
-    expect(teamHasAccess("admin", "media", ["design"])).toBe(false);
-    expect(teamHasAccess("user", null, ["media"])).toBe(false);
+    expect(teamHasAccess("outreach_manager", "outreach", ["outreach"])).toBe(true);
+    expect(teamHasAccess("admin", "media", ["design"])).toBe(false); // wrong dept
+  });
+  it("does NOT admit a plain member of an enabled department", () => {
+    expect(teamHasAccess("user", "media", ["media"])).toBe(false);
+    expect(teamHasAccess("outreach_editor", "outreach", ["outreach"])).toBe(false);
   });
 });

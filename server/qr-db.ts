@@ -181,10 +181,31 @@ export async function setEnabledTeams(teams: string[]): Promise<string[]> {
   return unique;
 }
 
-/** A Super Admin always has access; everyone else needs their team switched on. */
+/**
+ * Roles that count as a department's admin or manager — the people a switched-on
+ * department's QR access is for. A plain member of an enabled department does
+ * NOT get it; their admin or manager does.
+ */
+const DEPT_MANAGER_ROLES = new Set<string>([
+  "admin",                 // a department admin (e.g. Branding/Media/Design Admin)
+  "sub_admin",             // a team lead
+  "outreach_manager",
+  "brand_ops_manager",
+  "design_ops_manager",
+]);
+
+export function isDeptManager(role: string): boolean {
+  return DEPT_MANAGER_ROLES.has(role);
+}
+
+/**
+ * Who may use the QR module. A Super Admin always can. Everyone else needs BOTH
+ * their department switched on AND an admin/manager role in it — so the tab is
+ * visible to a department's admin or manager, not to every member.
+ */
 export function teamHasAccess(role: string, team: string | null, enabled: string[]): boolean {
   if (role === "super_admin") return true;
-  return !!team && enabled.includes(team);
+  return !!team && enabled.includes(team) && isDeptManager(role);
 }
 
 /**
