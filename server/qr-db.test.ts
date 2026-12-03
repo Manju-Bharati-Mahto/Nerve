@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { generateToken, resolveStatus, teamHasAccess, storedUrl, normalizeConfig, periodKey, usageRemaining } from "./qr-db.js";
+import { generateToken, resolveStatus, teamHasAccess, storedUrl, normalizeConfig, periodKey, usageRemaining, isSafeDestinationUrl } from "./qr-db.js";
 
 describe("QR token (QR-01 / PR-01)", () => {
   it("is opaque, URL-safe and unpredictable", () => {
@@ -78,6 +78,32 @@ describe("storedUrl / normalizeConfig — typed destinations (CT-01…06)", () =
 
   it("maps a bare url onto the url block", () => {
     expect(normalizeConfig({ type: "url", url: "https://z.test" }).url).toBe("https://z.test");
+  });
+});
+
+describe("isSafeDestinationUrl (SEC-02/03)", () => {
+  it("allows ordinary http(s) destinations", () => {
+    expect(isSafeDestinationUrl("https://paruluniversity.ac.in/x")).toBe(true);
+    expect(isSafeDestinationUrl("http://example.com")).toBe(true);
+  });
+  it("rejects non-http(s) schemes", () => {
+    expect(isSafeDestinationUrl("javascript:alert(1)")).toBe(false);
+    expect(isSafeDestinationUrl("data:text/html,x")).toBe(false);
+    expect(isSafeDestinationUrl("file:///etc/passwd")).toBe(false);
+    expect(isSafeDestinationUrl("")).toBe(false);
+  });
+  it("rejects internal / loopback / link-local hosts (SSRF)", () => {
+    expect(isSafeDestinationUrl("http://localhost/x")).toBe(false);
+    expect(isSafeDestinationUrl("http://127.0.0.1")).toBe(false);
+    expect(isSafeDestinationUrl("http://10.0.0.5")).toBe(false);
+    expect(isSafeDestinationUrl("http://192.168.1.1")).toBe(false);
+    expect(isSafeDestinationUrl("http://169.254.169.254/latest/meta-data")).toBe(false);
+    expect(isSafeDestinationUrl("http://api.internal")).toBe(false);
+  });
+  it("rejects a blocked host and its subdomains", () => {
+    expect(isSafeDestinationUrl("https://bad.example/x", ["bad.example"])).toBe(false);
+    expect(isSafeDestinationUrl("https://sub.bad.example/x", ["bad.example"])).toBe(false);
+    expect(isSafeDestinationUrl("https://good.example/x", ["bad.example"])).toBe(true);
   });
 });
 

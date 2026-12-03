@@ -174,16 +174,20 @@ function Destination({ qr, onSaved }: { qr: QrCode; onSaved: () => void }) {
   })
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState<string | null>(null)
+  const [pending, setPending] = useState(false)
 
   const save = () => {
-    setErr(null); setBusy(true)
-    qrApi.updateDestination(qr.qr_id, dest).then(onSaved).catch(e => setErr(e.message)).finally(() => setBusy(false))
+    setErr(null); setPending(false); setBusy(true)
+    qrApi.updateDestination(qr.qr_id, dest)
+      .then(r => { if (r.pending) setPending(true); else onSaved() })
+      .catch(e => setErr(e.message)).finally(() => setBusy(false))
   }
   return (
     <div>
       <label className="hub-label flex items-center gap-1.5 mb-1"><Pencil className="w-3.5 h-3.5" /> Destination</label>
       <DestinationEditor value={dest} onChange={setDest} />
       {err && <p className="text-xs text-rose-600 mt-1">{err}</p>}
+      {pending && <p className="text-xs text-amber-600 mt-1">Sent for approval — a department approver must publish this change.</p>}
       <div className="flex items-center gap-3 mt-2">
         <button onClick={save} disabled={busy}
           className="text-sm px-3 py-2 rounded-lg bg-indigo-600 text-white hover:opacity-90 disabled:opacity-40">

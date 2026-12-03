@@ -97,6 +97,12 @@ export interface QrAccessMe {
 
 export interface QrTeamMember { id: string; full_name: string; email: string; role: string; granted: boolean; is_manager: boolean }
 
+export interface QrPendingChange {
+  id: string; qr_id: string; qr_title?: string; team?: string | null;
+  destination_type: QrDestinationType; destination_url: string; destination_config: QrDestinationConfig;
+  requested_by: string | null; status: string; created_at: string;
+}
+
 async function req<T>(path: string, init?: RequestInit): Promise<T> {
   const res = await fetch(`${API_BASE_URL}${path}`, {
     credentials: "same-origin",
@@ -111,9 +117,17 @@ async function req<T>(path: string, init?: RequestInit): Promise<T> {
 
 export const qrApi = {
   myAccess: () => req<QrAccessMe>("/qr/access/me"),
-  accessConfig: () => req<{ allTeams: string[]; enabledTeams: string[] }>("/qr/access"),
+  accessConfig: () => req<{ allTeams: string[]; enabledTeams: string[]; blockedHosts: string[]; approvalTeams: string[] }>("/qr/access"),
   saveAccess: (teams: string[]) =>
     req<{ enabledTeams: string[] }>("/qr/access", { method: "PUT", body: JSON.stringify({ teams }) }),
+  saveBlockedHosts: (blockedHosts: string[]) =>
+    req<{ blockedHosts: string[] }>("/qr/access", { method: "PUT", body: JSON.stringify({ blockedHosts }) }),
+  saveApprovalTeams: (approvalTeams: string[]) =>
+    req<{ approvalTeams: string[] }>("/qr/access", { method: "PUT", body: JSON.stringify({ approvalTeams }) }),
+
+  approvals: () => req<{ pending: QrPendingChange[] }>("/qr/approvals"),
+  approveChange: (id: string) => req<{ qr: QrCode | null }>(`/qr/approvals/${id}/approve`, { method: "POST", body: "{}" }),
+  rejectChange: (id: string, reason?: string) => req<{ ok: boolean }>(`/qr/approvals/${id}/reject`, { method: "POST", body: JSON.stringify({ reason }) }),
 
   teamAccess: (team?: string) =>
     req<{ team: string; members: QrTeamMember[] }>(`/qr/team-access${team ? `?team=${encodeURIComponent(team)}` : ""}`),
@@ -136,7 +150,7 @@ export const qrApi = {
   get: (id: string) => req<{ qr: QrCode; versions: QrVersion[]; audit: QrAuditEntry[] }>(`/qr/${id}`),
 
   updateDestination: (id: string, dest: DestinationPayload) =>
-    req<{ qr: QrCode }>(`/qr/${id}/destination`, { method: "PATCH", body: JSON.stringify(dest) }),
+    req<{ qr?: QrCode; pending?: boolean }>(`/qr/${id}/destination`, { method: "PATCH", body: JSON.stringify(dest) }),
 
   submissions: (id: string) => req<{ submissions: QrSubmission[] }>(`/qr/${id}/submissions`),
 

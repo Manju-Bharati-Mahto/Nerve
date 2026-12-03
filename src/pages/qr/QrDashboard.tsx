@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { QrCode, Plus, Search, ShieldCheck, ExternalLink, Loader2, Upload, Download, FileSpreadsheet, BarChart3, Users } from 'lucide-react'
-import { qrApi, type QrCode as Qr, type QrLifetimeMode, type DestinationPayload, type BulkSummary, type BulkRow, type QrAnalytics, type QrTeamMember } from '@/lib/qr-api'
+import { QrCode, Plus, Search, ShieldCheck, ExternalLink, Loader2, Upload, Download, FileSpreadsheet, BarChart3, Users, ShieldAlert, Clock, Check, X } from 'lucide-react'
+import { qrApi, type QrCode as Qr, type QrLifetimeMode, type DestinationPayload, type BulkSummary, type BulkRow, type QrAnalytics, type QrTeamMember, type QrPendingChange } from '@/lib/qr-api'
 import { useQrAccess } from './QrAccess'
 import DestinationEditor, { emptyDestination } from './DestinationEditor'
 
@@ -66,6 +66,7 @@ export default function QrDashboard() {
 
       {access?.canManageAccess && <AccessPanel />}
       {access?.canManageTeam && <TeamAccessPanel />}
+      {(access?.canManageTeam || access?.canManageAccess) && <ApprovalsPanel />}
 
       <AnalyticsPanel />
 
@@ -148,56 +149,125 @@ export default function QrDashboard() {
   )
 }
 
-/* ─── Department access (Super Admin) ─────────────────────────────────────── */
+/* ─── Department access + safety + approval (Super Admin) ──────────────────── */
 function AccessPanel() {
   const { refresh } = useQrAccess()
   const [allTeams, setAllTeams] = useState<string[]>([])
   const [enabled, setEnabled] = useState<Set<string>>(new Set())
+  const [approval, setApproval] = useState<Set<string>>(new Set())
+  const [blocked, setBlocked] = useState('')
   const [saving, setSaving] = useState(false)
   const [saved, setSaved] = useState(false)
 
   useEffect(() => {
-    qrApi.accessConfig().then(c => { setAllTeams(c.allTeams); setEnabled(new Set(c.enabledTeams)) }).catch(() => {})
+    qrApi.accessConfig().then(c => {
+      setAllTeams(c.allTeams); setEnabled(new Set(c.enabledTeams))
+      setApproval(new Set(c.approvalTeams)); setBlocked(c.blockedHosts.join('\n'))
+    }).catch(() => {})
   }, [])
 
-  const toggle = (t: string) => {
-    setSaved(false)
-    setEnabled(prev => { const n = new Set(prev); if (n.has(t)) n.delete(t); else n.add(t); return n })
+  const toggle = (set: Set<string>, setter: (s: Set<string>) => void, t: string) => {
+    setSaved(false); const n = new Set(set); if (n.has(t)) n.delete(t); else n.add(t); setter(n)
   }
   const save = () => {
     setSaving(true)
-    qrApi.saveAccess([...enabled])
-      .then(() => { setSaved(true); refresh() })
-      .finally(() => setSaving(false))
+    Promise.all([
+      qrApi.saveAccess([...enabled]),
+      qrApi.saveApprovalTeams([...approval]),
+      qrApi.saveBlockedHosts(blocked.split('\n').map(s => s.trim()).filter(Boolean)),
+    ]).then(() => { setSaved(true); refresh() }).finally(() => setSaving(false))
   }
 
+  const Chips = ({ set, setter }: { set: Set<string>; setter: (s: Set<string>) => void }) => (
+    <div className="flex flex-wrap gap-2">
+      {allTeams.map(t => (
+        <button key={t} onClick={() => toggle(set, setter, t)}
+          className={`text-xs px-3 py-1.5 rounded-full border transition-colors ${
+            set.has(t) ? 'bg-indigo-600 text-white border-indigo-600' : 'bg-background text-muted-foreground border-border hover:border-indigo-300'}`}>
+          {cap(t)}
+        </button>
+      ))}
+      {allTeams.length === 0 && <span className="text-xs text-muted-foreground">No departments found.</span>}
+    </div>
+  )
+
   return (
-    <div className="hub-card space-y-3 border-indigo-200">
-      <div className="flex items-center gap-2">
-        <ShieldCheck className="w-4 h-4 text-indigo-600" />
-        <h2 className="text-sm font-semibold text-foreground">Department access</h2>
-        <span className="text-[11px] text-muted-foreground">Choose which departments can use QR codes.</span>
+    <div className="hub-card space-y-4 border-indigo-200">
+      <div>
+        <div className="flex items-center gap-2 mb-2">
+          <ShieldCheck className="w-4 h-4 text-indigo-600" />
+          <h2 className="text-sm font-semibold text-foreground">Department access</h2>
+          <span className="text-[11px] text-muted-foreground">Which departments can use QR codes.</span>
+        </div>
+        <Chips set={enabled} setter={setEnabled} />
       </div>
-      <div className="flex flex-wrap gap-2">
-        {allTeams.map(t => {
-          const on = enabled.has(t)
-          return (
-            <button key={t} onClick={() => toggle(t)}
-              className={`text-xs px-3 py-1.5 rounded-full border transition-colors ${
-                on ? 'bg-indigo-600 text-white border-indigo-600' : 'bg-background text-muted-foreground border-border hover:border-indigo-300'}`}>
-              {cap(t)}
-            </button>
-          )
-        })}
-        {allTeams.length === 0 && <span className="text-xs text-muted-foreground">No departments found.</span>}
+      <div>
+        <div className="flex items-center gap-2 mb-2">
+          <Check className="w-4 h-4 text-indigo-600" />
+          <h2 className="text-sm font-semibold text-foreground">Require approval</h2>
+          <span className="text-[11px] text-muted-foreground">Destination changes by non-managers wait for an approver.</span>
+        </div>
+        <Chips set={approval} setter={setApproval} />
+      </div>
+      <div>
+        <div className="flex items-center gap-2 mb-1">
+          <ShieldAlert className="w-4 h-4 text-indigo-600" />
+          <h2 className="text-sm font-semibold text-foreground">Blocked hosts</h2>
+          <span className="text-[11px] text-muted-foreground">One hostname per line; its subdomains are blocked too.</span>
+        </div>
+        <textarea className="hub-input font-mono text-xs" rows={2} value={blocked}
+          onChange={e => { setSaved(false); setBlocked(e.target.value) }} placeholder="bad-domain.example" />
       </div>
       <div className="flex items-center gap-3">
         <button onClick={save} disabled={saving}
           className="text-xs px-3 py-1.5 rounded-lg bg-foreground text-background hover:opacity-90 disabled:opacity-40">
-          {saving ? 'Saving…' : 'Save access'}
+          {saving ? 'Saving…' : 'Save settings'}
         </button>
         {saved && <span className="text-xs text-emerald-600">Saved. Super Admin always has access.</span>}
       </div>
+    </div>
+  )
+}
+
+/* ─── Approvals (department approver / Super Admin) ────────────────────────── */
+function ApprovalsPanel() {
+  const [pending, setPending] = useState<QrPendingChange[]>([])
+  const [busyId, setBusyId] = useState<string | null>(null)
+  const load = () => qrApi.approvals().then(r => setPending(r.pending)).catch(() => {})
+  useEffect(() => { load() }, [])
+  if (pending.length === 0) return null
+
+  const act = (id: string, approve: boolean) => {
+    setBusyId(id)
+    const p = approve ? qrApi.approveChange(id) : qrApi.rejectChange(id)
+    p.then(() => setPending(ps => ps.filter(x => x.id !== id))).finally(() => setBusyId(null))
+  }
+  const dest = (c: QrPendingChange) => c.destination_type === 'url' ? c.destination_url
+    : `${c.destination_type}: ${c.destination_config.displayName || c.destination_config.contact?.name || c.destination_config.file?.title || '(page)'}`
+
+  return (
+    <div className="hub-card space-y-2 border-amber-200">
+      <div className="flex items-center gap-2">
+        <Clock className="w-4 h-4 text-amber-600" />
+        <h2 className="text-sm font-semibold text-foreground">Pending approvals ({pending.length})</h2>
+      </div>
+      <ul className="divide-y divide-border">
+        {pending.map(c => (
+          <li key={c.id} className="flex items-center justify-between gap-3 py-2 text-sm">
+            <div className="min-w-0">
+              <Link to={`/qr/${c.qr_id}`} className="text-foreground hover:text-indigo-600">{c.qr_title}</Link>
+              <div className="text-[11px] text-muted-foreground truncate">→ {dest(c)}</div>
+            </div>
+            <div className="flex gap-1.5 shrink-0">
+              <button disabled={busyId === c.id} onClick={() => act(c.id, true)}
+                className="inline-flex items-center gap-1 text-xs px-2.5 py-1 rounded-lg bg-emerald-600 text-white hover:opacity-90 disabled:opacity-40"><Check className="w-3.5 h-3.5" /> Approve</button>
+              <button disabled={busyId === c.id} onClick={() => act(c.id, false)}
+                className="inline-flex items-center gap-1 text-xs px-2.5 py-1 rounded-lg border border-border hover:bg-accent"><X className="w-3.5 h-3.5" /> Reject</button>
+            </div>
+          </li>
+        ))}
+      </ul>
+      <p className="text-[11px] text-muted-foreground">You can't approve a change you requested yourself.</p>
     </div>
   )
 }

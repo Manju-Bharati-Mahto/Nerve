@@ -8,7 +8,7 @@
    ═══════════════════════════════════════════════════════════════════════════ */
 
 import * as XLSX from "xlsx";
-import type { CreateQrInput, QrLifetimeMode, QrResetPeriod, QrUsageMode } from "./qr-db.js";
+import { isSafeDestinationUrl, type CreateQrInput, type QrLifetimeMode, type QrResetPeriod, type QrUsageMode } from "./qr-db.js";
 
 export interface BulkRowInput {
   create: Omit<CreateQrInput, "ownerId" | "createdBy">;
@@ -53,9 +53,7 @@ export function parseSheet(buffer: Buffer): Record<string, string>[] {
   return rows.map(canonical).filter(r => Object.values(r).some(v => v !== ""));
 }
 
-function isSafeHttpUrl(raw: string): boolean {
-  try { const u = new URL(raw); return u.protocol === "http:" || u.protocol === "https:"; } catch { return false; }
-}
+const isSafeHttpUrl = (raw: string): boolean => isSafeDestinationUrl(raw);
 
 /**
  * Validate one mapped row for a URL code. Pure, so it is unit-tested; the HTTP

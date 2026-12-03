@@ -234,9 +234,76 @@ export async function bootstrapQrDatabase(): Promise<void> {
         created_at TIMESTAMPTZ NOT NULL DEFAULT now()
       )
     `);
+
+    // Destination changes held for approval (step 6 — no self-approval).
+    await client.query(`
+      CREATE TABLE IF NOT EXISTS qr_pending_changes (
+        id                 TEXT PRIMARY KEY,
+        qr_id              TEXT NOT NULL REFERENCES qr_codes(qr_id) ON DELETE CASCADE,
+        destination_type   TEXT  NOT NULL,
+        destination_url    TEXT  NOT NULL,
+        destination_config JSONB NOT NULL,
+        requested_by       TEXT,
+        status             TEXT  NOT NULL DEFAULT 'pending',
+        reviewed_by        TEXT,
+        reason             TEXT,
+        created_at         TIMESTAMPTZ NOT NULL DEFAULT now()
+      )
+    `);
+    await client.query(`CREATE INDEX IF NOT EXISTS idx_qr_pending_status ON qr_pending_changes(status, created_at DESC)`);
   } finally {
     client.release();
   }
+}
+
+/* ─── destination safety (SEC-02/03, pure + unit-tested) ─────────────────── */
+
+/** Internal / loopback / link-local hosts the resolver must never send a visitor to. */
+function isPrivateHost(host: string): boolean {
+  const h = host.toLowerCase().replace(/^\[|\]$/g, "");
+  if (h === "localhost" || h.endsWith(".local") || h.endsWith(".internal") || h.endsWith(".localhost")) return true;
+  if (h === "::1" || h.startsWith("fe80:") || h.startsWith("fc") || h.startsWith("fd")) return true;
+  const m = h.match(/^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/);
+  if (m) {
+    const a = Number(m[1]), b = Number(m[2]);
+    if (a === 127 || a === 10 || a === 0) return true;
+    if (a === 192 && b === 168) return true;
+    if (a === 172 && b >= 16 && b <= 31) return true;
+    if (a === 169 && b === 254) return true; // link-local / cloud metadata
+  }
+  return false;
+}
+
+/**
+ * A destination we are willing to store and redirect to: http(s) only, never
+ * javascript:/data:/file:, and never an internal/loopback/link-local host
+ * (SSRF-safe, SEC-02/03). `denylist` holds Super-Admin-blocked hostnames
+ * (exact or any subdomain).
+ */
+export function isSafeDestinationUrl(raw: unknown, denylist: string[] = []): raw is string {
+  if (typeof raw !== "string" || raw.trim() === "") return false;
+  let u: URL;
+  try { u = new URL(raw.trim()); } catch { return false; }
+  if (u.protocol !== "http:" && u.protocol !== "https:") return false;
+  if (isPrivateHost(u.hostname)) return false;
+  const host = u.hostname.toLowerCase();
+  if (denylist.some(d => { const x = d.toLowerCase().trim(); return x && (host === x || host.endsWith(`.${x}`)); })) return false;
+  return true;
+}
+
+const BLOCKED_HOSTS_KEY = "qr.blocked_hosts";
+
+export async function getBlockedHosts(): Promise<string[]> {
+  const raw = await getSetting(BLOCKED_HOSTS_KEY);
+  if (!raw) return [];
+  try { const p = JSON.parse(raw); return Array.isArray(p) ? p.filter((x): x is string => typeof x === "string") : []; }
+  catch { return []; }
+}
+
+export async function setBlockedHosts(hosts: string[]): Promise<string[]> {
+  const clean = Array.from(new Set(hosts.map(h => h.trim().toLowerCase()).filter(Boolean)));
+  await setSetting(BLOCKED_HOSTS_KEY, JSON.stringify(clean));
+  return clean;
 }
 
 /* ─── pure helpers (unit-tested without a database) ──────────────────────── */
@@ -426,6 +493,74 @@ export async function getKnownTeams(): Promise<string[]> {
   );
   const fromUsers = res.rows.map(r => r.team);
   return Array.from(new Set([...builtIn, ...fromUsers])).sort();
+}
+
+/* ─── approval workflow (step 6 — no self-approval) ──────────────────────── */
+
+const APPROVAL_TEAMS_KEY = "qr.approval_teams";
+
+export async function getApprovalTeams(): Promise<string[]> {
+  const raw = await getSetting(APPROVAL_TEAMS_KEY);
+  if (!raw) return [];
+  try { const p = JSON.parse(raw); return Array.isArray(p) ? p.filter((x): x is string => typeof x === "string") : []; }
+  catch { return []; }
+}
+
+export async function setApprovalTeams(teams: string[]): Promise<string[]> {
+  const clean = Array.from(new Set(teams.filter(t => typeof t === "string" && t.trim())));
+  await setSetting(APPROVAL_TEAMS_KEY, JSON.stringify(clean));
+  return clean;
+}
+
+export interface QrPendingChange {
+  id: string; qr_id: string; qr_title?: string; team?: string | null;
+  destination_type: QrDestinationType; destination_url: string; destination_config: QrDestinationConfig;
+  requested_by: string | null; status: string; reviewed_by: string | null; reason: string | null; created_at: string;
+}
+
+export async function createPendingChange(qrId: string, destination: QrDestinationInput, requestedBy: string | null): Promise<string> {
+  const id = randomUUID();
+  await pool.query(
+    `INSERT INTO qr_pending_changes (id, qr_id, destination_type, destination_url, destination_config, requested_by)
+     VALUES ($1,$2,$3,$4,$5,$6)`,
+    [id, qrId, destination.type, storedUrl(destination), JSON.stringify(normalizeConfig(destination)), requestedBy],
+  );
+  await audit(pool, qrId, requestedBy, "change_requested", null, destination.type);
+  return id;
+}
+
+export async function listPendingChanges(team: string | null): Promise<QrPendingChange[]> {
+  const scope = team !== null ? `AND c.team = $1` : ``;
+  const vals = team !== null ? [team] : [];
+  const res = await pool.query<QrPendingChange>(
+    `SELECT p.*, c.title AS qr_title, c.team FROM qr_pending_changes p JOIN qr_codes c ON c.qr_id = p.qr_id
+      WHERE p.status = 'pending' ${scope} ORDER BY p.created_at DESC LIMIT 200`, vals);
+  return res.rows;
+}
+
+export async function getPendingChange(id: string): Promise<QrPendingChange | null> {
+  const res = await pool.query<QrPendingChange>(
+    `SELECT p.*, c.team FROM qr_pending_changes p JOIN qr_codes c ON c.qr_id = p.qr_id WHERE p.id = $1`, [id]);
+  return res.rows[0] ?? null;
+}
+
+export async function approvePendingChange(id: string, approverId: string | null): Promise<QrCode | null> {
+  const ch = await getPendingChange(id);
+  if (!ch || ch.status !== "pending") return null;
+  const updated = await updateDestination(ch.qr_id, {
+    type: ch.destination_type, url: ch.destination_url || undefined, config: ch.destination_config,
+  }, approverId);
+  await pool.query(`UPDATE qr_pending_changes SET status = 'approved', reviewed_by = $1 WHERE id = $2`, [approverId, id]);
+  await audit(pool, ch.qr_id, approverId, "approval_granted", ch.requested_by, approverId);
+  return updated;
+}
+
+export async function rejectPendingChange(id: string, approverId: string | null, reason: string | null): Promise<boolean> {
+  const ch = await getPendingChange(id);
+  if (!ch || ch.status !== "pending") return false;
+  await pool.query(`UPDATE qr_pending_changes SET status = 'rejected', reviewed_by = $1, reason = $2 WHERE id = $3`, [approverId, reason, id]);
+  await audit(pool, ch.qr_id, approverId, "approval_rejected", ch.requested_by, reason);
+  return true;
 }
 
 /* ─── writes ─────────────────────────────────────────────────────────────── */

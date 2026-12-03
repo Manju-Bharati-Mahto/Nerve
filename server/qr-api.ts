@@ -23,10 +23,12 @@ import {
   manifestCsv, parseSheet, templateCsv, validateBulkRow, type BulkRowResult,
 } from "./qr-bulk.js";
 import {
-  addSubmission, analyticsForQr, analyticsOverview, createQr, duplicateQr, getEnabledTeams, getKnownTeams, getQrById,
-  getQrByToken, grantUser, isDeptManager, isUserGranted, issueNonce, listQrs, listSubmissions, listTeamMembers,
-  logEvent, redeem, resetQuota, resolveStatus, restoreVersion, revokeUser,
-  setEnabledTeams, setLifetime, setState, setUsagePolicy, transferOwner, updateDestination, usageSummary,
+  addSubmission, analyticsForQr, analyticsOverview, approvePendingChange, createPendingChange, createQr, duplicateQr,
+  getApprovalTeams, getBlockedHosts, getEnabledTeams, getKnownTeams, getPendingChange, getQrById,
+  getQrByToken, grantUser, isDeptManager, isSafeDestinationUrl, isUserGranted, issueNonce, listPendingChanges, listQrs,
+  listSubmissions, listTeamMembers, logEvent, redeem, rejectPendingChange, resetQuota, resolveStatus, restoreVersion,
+  revokeUser, setApprovalTeams, setBlockedHosts, setEnabledTeams, setLifetime, setState, setUsagePolicy, transferOwner,
+  updateDestination, usageSummary,
   type QrCode, type QrDestinationInput, type QrDestinationType, type QrLifetimeMode, type QrResetPeriod,
   type QrState, type QrUsageMode,
 } from "./qr-db.js";
@@ -44,13 +46,8 @@ function publicUrl(token: string): string {
   return `${config.appBaseUrl.replace(/\/+$/, "")}/q/${token}`;
 }
 
-/** Only ever redirect to a real web address — never javascript:, data:, file: etc. (SEC-02). */
-function isSafeHttpUrl(raw: unknown): raw is string {
-  if (typeof raw !== "string" || raw.trim() === "") return false;
-  let u: URL;
-  try { u = new URL(raw.trim()); } catch { return false; }
-  return u.protocol === "http:" || u.protocol === "https:";
-}
+/** Safe to redirect to: http(s), not internal/loopback, not a blocked host (SEC-02/03). */
+const isSafeHttpUrl = (raw: unknown): raw is string => isSafeDestinationUrl(raw);
 
 function escapeHtml(s: string): string {
   return s.replace(/[&<>"']/g, c =>
@@ -320,17 +317,56 @@ export function registerQrApi(app: express.Express, { asyncHandler, sendError }:
   app.get("/api/qr/access", asyncHandler(async (_req, res) => {
     const user = userOf(res);
     if (!user || user.role !== "super_admin") return sendError(res, 403, "Super admin only.");
-    const [allTeams, enabledTeams] = await Promise.all([getKnownTeams(), getEnabledTeams()]);
-    res.json({ allTeams, enabledTeams });
+    const [allTeams, enabledTeams, blockedHosts, approvalTeams] = await Promise.all([
+      getKnownTeams(), getEnabledTeams(), getBlockedHosts(), getApprovalTeams()]);
+    res.json({ allTeams, enabledTeams, blockedHosts, approvalTeams });
   }));
 
   app.put("/api/qr/access", asyncHandler(async (req, res) => {
     const user = userOf(res);
     if (!user || user.role !== "super_admin") return sendError(res, 403, "Super admin only.");
-    const teams = Array.isArray(req.body?.teams) ? req.body.teams : null;
-    if (!teams) return sendError(res, 400, "Expected { teams: string[] }.");
-    const saved = await setEnabledTeams(teams);
-    res.json({ enabledTeams: saved });
+    const out: Record<string, unknown> = {};
+    if (Array.isArray(req.body?.teams)) out.enabledTeams = await setEnabledTeams(req.body.teams);
+    if (Array.isArray(req.body?.blockedHosts)) out.blockedHosts = await setBlockedHosts(req.body.blockedHosts);
+    if (Array.isArray(req.body?.approvalTeams)) out.approvalTeams = await setApprovalTeams(req.body.approvalTeams);
+    if (Object.keys(out).length === 0) return sendError(res, 400, "Nothing to update.");
+    res.json(out);
+  }));
+
+  /* ─── approvals (step 6 — no self-approval) ───────────────────────────── */
+
+  app.get("/api/qr/approvals", asyncHandler(async (_req, res) => {
+    const user = userOf(res);
+    if (!user) return sendError(res, 401, "Not signed in.");
+    const a = await accessFor(user);
+    if (user.role !== "super_admin" && !a.canManageTeam) return sendError(res, 403, "Only an approver can view these.");
+    const scopeTeam = user.role === "super_admin" ? null : user.team;
+    res.json({ pending: await listPendingChanges(scopeTeam) });
+  }));
+
+  app.post("/api/qr/approvals/:id/approve", asyncHandler(async (req, res) => {
+    const user = userOf(res);
+    if (!user) return sendError(res, 401, "Not signed in.");
+    const a = await accessFor(user);
+    if (user.role !== "super_admin" && !a.canManageTeam) return sendError(res, 403, "Only an approver can approve.");
+    const ch = await getPendingChange(String(req.params.id));
+    if (!ch || ch.status !== "pending") return sendError(res, 404, "No pending change here.");
+    if (user.role !== "super_admin" && ch.team !== user.team) return sendError(res, 403, "Out of your department.");
+    if (ch.requested_by === user.id) return sendError(res, 403, "You cannot approve your own change.");
+    const updated = await approvePendingChange(ch.id, user.id);
+    res.json({ qr: updated ? { ...updated, public_url: publicUrl(updated.public_token) } : null });
+  }));
+
+  app.post("/api/qr/approvals/:id/reject", asyncHandler(async (req, res) => {
+    const user = userOf(res);
+    if (!user) return sendError(res, 401, "Not signed in.");
+    const a = await accessFor(user);
+    if (user.role !== "super_admin" && !a.canManageTeam) return sendError(res, 403, "Only an approver can reject.");
+    const ch = await getPendingChange(String(req.params.id));
+    if (!ch || ch.status !== "pending") return sendError(res, 404, "No pending change here.");
+    if (user.role !== "super_admin" && ch.team !== user.team) return sendError(res, 403, "Out of your department.");
+    await rejectPendingChange(ch.id, user.id, typeof req.body?.reason === "string" ? req.body.reason : null);
+    res.json({ ok: true });
   }));
 
   /* ─── per-user access within a department (delegated to its lead) ──────── */
@@ -415,6 +451,11 @@ export function registerQrApi(app: express.Express, { asyncHandler, sendError }:
     const dest = buildDestination(req.body);
     if (!dest.ok) return sendError(res, 400, dest.error);
 
+    const denylist = await getBlockedHosts();
+    const primaryUrl = dest.destination.type === "url" ? dest.destination.url
+      : dest.destination.type === "file" ? dest.destination.config?.file?.url : null;
+    if (primaryUrl && !isSafeDestinationUrl(primaryUrl, denylist)) return sendError(res, 400, "That destination host is blocked by the Super Admin.");
+
     let expiresAt: string | null = null;
     if (lifetimeMode === "temporary") {
       const when = typeof expiresAtRaw === "string" ? new Date(expiresAtRaw) : null;
@@ -458,6 +499,22 @@ export function registerQrApi(app: express.Express, { asyncHandler, sendError }:
     if (!qr) return;
     const dest = buildDestination(req.body);
     if (!dest.ok) return sendError(res, 400, dest.error);
+
+    const denylist = await getBlockedHosts();
+    const primaryUrl = dest.destination.type === "url" ? dest.destination.url
+      : dest.destination.type === "file" ? dest.destination.config?.file?.url : null;
+    if (primaryUrl && !isSafeDestinationUrl(primaryUrl, denylist)) return sendError(res, 400, "That destination host is blocked by the Super Admin.");
+
+    // Where a department requires approval, a non-manager's change is held for an
+    // approver rather than published (step 6 — no self-approval).
+    const approvalTeams = await getApprovalTeams();
+    const a = await accessFor(user);
+    const needsApproval = !!qr.team && approvalTeams.includes(qr.team) && user.role !== "super_admin" && !a.canManageTeam;
+    if (needsApproval) {
+      await createPendingChange(qr.qr_id, dest.destination, user.id);
+      return res.status(202).json({ pending: true });
+    }
+
     const updated = await updateDestination(qr.qr_id, dest.destination, user.id);
     res.json({ qr: { ...updated!, public_url: publicUrl(updated!.public_token) } });
   }));
