@@ -35,6 +35,12 @@ export interface DestinationPayload {
 
 export interface QrSubmission { id: string; qr_id: string; data: Record<string, string>; created_at: string }
 
+export interface QrAnalytics {
+  byType: Record<string, number>;
+  byDay: { day: string; count: number }[];
+  top: { qr_id: string; title: string; hits: number }[];
+}
+
 export interface QrCode {
   qr_id: string;
   public_token: string;
@@ -137,5 +143,23 @@ export const qrApi = {
   setState: (id: string, state: QrState) =>
     req<{ qr: QrCode }>(`/qr/${id}/state`, { method: "POST", body: JSON.stringify({ state }) }),
 
+  analytics: (days = 30, team?: string) => {
+    const q = new URLSearchParams({ days: String(days) }); if (team) q.set("team", team)
+    return req<{ analytics: QrAnalytics }>(`/qr/analytics?${q.toString()}`)
+  },
+  qrAnalytics: (id: string) => req<{ byType: Record<string, number> }>(`/qr/${id}/analytics`),
+
   svgUrl: (id: string) => `${API_BASE_URL}/qr/${id}/export.svg`,
+  bulkTemplateUrl: () => `${API_BASE_URL}/qr/bulk/template`,
+
+  bulk: async (file: File, mode: "validate" | "commit") => {
+    const fd = new FormData(); fd.append("file", file)
+    const res = await fetch(`${API_BASE_URL}/qr/bulk?mode=${mode}`, { method: "POST", credentials: "same-origin", body: fd })
+    const data = await res.json()
+    if (!res.ok) throw new Error(data?.error || data?.message || `Upload failed (${res.status})`)
+    return data as { mode: string; summary: BulkSummary; rows: BulkRow[]; manifest: string | null }
+  },
 };
+
+export interface BulkSummary { total: number; valid: number; created: number; errors: number }
+export interface BulkRow { row: number; name: string; status: "valid" | "error" | "created"; errors?: string[]; qr_id?: string; public_url?: string }

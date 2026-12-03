@@ -707,6 +707,46 @@ export interface ListQrFilter {
   state?: QrState;
 }
 
+/* ─── analytics (section 7) ──────────────────────────────────────────────── */
+
+export interface QrAnalytics {
+  byType: Record<string, number>;
+  byDay: { day: string; count: number }[];
+  top: { qr_id: string; title: string; hits: number }[];
+}
+
+/** Aggregate event counts for a scope (null team = all), over the last N days. */
+export async function analyticsOverview(team: string | null, days = 30): Promise<QrAnalytics> {
+  const scope = team !== null ? `AND c.team = $1` : ``;
+  const vals = team !== null ? [team] : [];
+  const since = `e.occurred_at > now() - interval '${Number(days) || 30} days'`;
+
+  const byType = await pool.query<{ event_type: string; n: string }>(
+    `SELECT e.event_type, count(*) n FROM qr_events e JOIN qr_codes c ON c.qr_id = e.qr_id
+     WHERE ${since} ${scope} GROUP BY e.event_type`, vals);
+  const byDay = await pool.query<{ d: string; n: string }>(
+    `SELECT to_char(date_trunc('day', e.occurred_at), 'YYYY-MM-DD') AS d, count(*) n
+     FROM qr_events e JOIN qr_codes c ON c.qr_id = e.qr_id
+     WHERE ${since} ${scope} GROUP BY 1 ORDER BY 1`, vals);
+  const top = await pool.query<{ qr_id: string; title: string; n: string }>(
+    `SELECT c.qr_id, c.title, count(*) n FROM qr_events e JOIN qr_codes c ON c.qr_id = e.qr_id
+     WHERE ${since} ${scope} AND e.event_type IN ('qr_resolved','page_view') GROUP BY c.qr_id, c.title
+     ORDER BY n DESC LIMIT 10`, vals);
+
+  return {
+    byType: Object.fromEntries(byType.rows.map(r => [r.event_type, Number(r.n)])),
+    byDay: byDay.rows.map(r => ({ day: r.d, count: Number(r.n) })),
+    top: top.rows.map(r => ({ qr_id: r.qr_id, title: r.title, hits: Number(r.n) })),
+  };
+}
+
+/** Per-code event counts (for the detail page). */
+export async function analyticsForQr(qrId: string): Promise<Record<string, number>> {
+  const res = await pool.query<{ event_type: string; n: string }>(
+    `SELECT event_type, count(*) n FROM qr_events WHERE qr_id = $1 GROUP BY event_type`, [qrId]);
+  return Object.fromEntries(res.rows.map(r => [r.event_type, Number(r.n)]));
+}
+
 export async function listQrs(filter: ListQrFilter): Promise<QrCode[]> {
   const where: string[] = [];
   const vals: unknown[] = [];

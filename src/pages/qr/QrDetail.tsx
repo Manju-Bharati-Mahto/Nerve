@@ -46,6 +46,8 @@ export default function QrDetail() {
         </div>
       </div>
 
+      <QrStats id={qr.qr_id} />
+
       <div className="grid md:grid-cols-[220px_1fr] gap-6">
         <QrArtwork id={qr.qr_id} title={qr.title} />
         <div className="space-y-6">
@@ -59,6 +61,32 @@ export default function QrDetail() {
       {qr.destination_type === 'form' && <Submissions id={qr.qr_id} />}
 
       <VersionsAndAudit versions={versions} audit={audit} />
+    </div>
+  )
+}
+
+/* ─── Per-code activity (§7) ──────────────────────────────────────────────── */
+function QrStats({ id }: { id: string }) {
+  const [c, setC] = useState<Record<string, number> | null>(null)
+  useEffect(() => { qrApi.qrAnalytics(id).then(r => setC(r.byType)).catch(() => {}) }, [id])
+  if (!c) return null
+  const n = (k: string) => c[k] ?? 0
+  const tiles = [
+    { label: 'Scans', value: n('qr_resolved') },
+    { label: 'Page views', value: n('page_view') },
+    { label: 'Link clicks', value: n('social_link_click') },
+    { label: 'Redemptions', value: n('redemption_granted') },
+    { label: 'Responses', value: n('form_submitted') },
+    { label: 'Downloads', value: n('file_download') + n('vcard_download') },
+  ]
+  return (
+    <div className="grid grid-cols-3 sm:grid-cols-6 gap-2">
+      {tiles.map(t => (
+        <div key={t.label} className="rounded-lg bg-muted/50 px-2.5 py-2">
+          <div className="text-lg font-serif text-foreground leading-none">{t.value}</div>
+          <div className="text-[10px] text-muted-foreground mt-1">{t.label}</div>
+        </div>
+      ))}
     </div>
   )
 }

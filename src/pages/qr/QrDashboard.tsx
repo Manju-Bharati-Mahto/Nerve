@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { QrCode, Plus, Search, ShieldCheck, ExternalLink, Loader2 } from 'lucide-react'
-import { qrApi, type QrCode as Qr, type QrLifetimeMode, type DestinationPayload } from '@/lib/qr-api'
+import { QrCode, Plus, Search, ShieldCheck, ExternalLink, Loader2, Upload, Download, FileSpreadsheet, BarChart3 } from 'lucide-react'
+import { qrApi, type QrCode as Qr, type QrLifetimeMode, type DestinationPayload, type BulkSummary, type BulkRow, type QrAnalytics } from '@/lib/qr-api'
 import { useQrAccess } from './QrAccess'
 import DestinationEditor, { emptyDestination } from './DestinationEditor'
 
@@ -32,6 +32,7 @@ export default function QrDashboard() {
   const [error, setError] = useState<string | null>(null)
   const [search, setSearch] = useState('')
   const [creating, setCreating] = useState(false)
+  const [bulking, setBulking] = useState(false)
 
   const load = () => {
     setLoading(true)
@@ -64,6 +65,8 @@ export default function QrDashboard() {
 
       {access?.canManageAccess && <AccessPanel />}
 
+      <AnalyticsPanel />
+
       <div className="flex items-center gap-3">
         <div className="relative flex-1">
           <Search className="w-4 h-4 text-muted-foreground absolute left-3 top-1/2 -translate-y-1/2" />
@@ -72,7 +75,11 @@ export default function QrDashboard() {
             value={search} onChange={e => setSearch(e.target.value)}
           />
         </div>
-        <button onClick={() => setCreating(v => !v)}
+        <button onClick={() => { setBulking(v => !v); setCreating(false) }}
+          className="inline-flex items-center gap-1.5 text-sm px-3.5 py-2 rounded-lg border border-border text-foreground hover:bg-accent">
+          <Upload className="w-4 h-4" /> Bulk
+        </button>
+        <button onClick={() => { setCreating(v => !v); setBulking(false) }}
           className="inline-flex items-center gap-1.5 text-sm px-3.5 py-2 rounded-lg bg-indigo-600 text-white hover:opacity-90">
           <Plus className="w-4 h-4" /> Create QR
         </button>
@@ -80,6 +87,7 @@ export default function QrDashboard() {
 
       {creating && <CreateForm team={access?.team ?? null} canChooseTeam={!!access?.canManageAccess}
         onCreated={() => { setCreating(false); load() }} onCancel={() => setCreating(false)} />}
+      {bulking && <BulkImport onDone={load} />}
 
       {error && <div className="hub-card text-sm text-rose-600">{error}</div>}
 
@@ -188,6 +196,136 @@ function AccessPanel() {
         </button>
         {saved && <span className="text-xs text-emerald-600">Saved. Super Admin always has access.</span>}
       </div>
+    </div>
+  )
+}
+
+/* ─── Analytics overview (§7) ──────────────────────────────────────────────── */
+function AnalyticsPanel() {
+  const [a, setA] = useState<QrAnalytics | null>(null)
+  const [open, setOpen] = useState(true)
+  useEffect(() => { qrApi.analytics(30).then(r => setA(r.analytics)).catch(() => {}) }, [])
+  if (!a) return null
+
+  const n = (k: string) => a.byType[k] ?? 0
+  const kpis = [
+    { label: 'Scans', value: n('qr_resolved') },
+    { label: 'Page views', value: n('page_view') },
+    { label: 'Link clicks', value: n('social_link_click') },
+    { label: 'Redemptions', value: n('redemption_granted') },
+    { label: 'Form responses', value: n('form_submitted') },
+    { label: 'Downloads', value: n('file_download') + n('vcard_download') },
+  ]
+  const max = Math.max(1, ...a.byDay.map(d => d.count))
+
+  return (
+    <div className="hub-card space-y-3">
+      <button onClick={() => setOpen(o => !o)} className="w-full flex items-center gap-2 text-sm font-semibold text-foreground">
+        <BarChart3 className="w-4 h-4 text-indigo-600" /> Analytics <span className="text-[11px] font-normal text-muted-foreground">last 30 days</span>
+        <span className="ml-auto text-xs text-muted-foreground">{open ? 'Hide' : 'Show'}</span>
+      </button>
+      {open && (
+        <>
+          <div className="grid grid-cols-3 sm:grid-cols-6 gap-2">
+            {kpis.map(k => (
+              <div key={k.label} className="rounded-lg bg-muted/50 px-2.5 py-2">
+                <div className="text-lg font-serif text-foreground leading-none">{k.value}</div>
+                <div className="text-[10px] text-muted-foreground mt-1">{k.label}</div>
+              </div>
+            ))}
+          </div>
+          {a.byDay.length > 0 && (
+            <div className="flex items-end gap-0.5 h-16">
+              {a.byDay.map(d => (
+                <div key={d.day} title={`${d.day}: ${d.count}`} className="flex-1 bg-indigo-400/70 rounded-t"
+                  style={{ height: `${Math.max(4, (d.count / max) * 100)}%` }} />
+              ))}
+            </div>
+          )}
+          {a.top.length > 0 && (
+            <div>
+              <div className="text-[11px] uppercase tracking-wider text-muted-foreground mb-1.5">Top codes</div>
+              <ul className="space-y-1">
+                {a.top.slice(0, 5).map(t => (
+                  <li key={t.qr_id} className="flex justify-between text-xs">
+                    <Link to={`/qr/${t.qr_id}`} className="text-foreground hover:text-indigo-600 truncate">{t.title}</Link>
+                    <span className="text-muted-foreground shrink-0 ml-2">{t.hits}</span>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+        </>
+      )}
+    </div>
+  )
+}
+
+/* ─── Bulk import (XLSX / CSV) ─────────────────────────────────────────────── */
+function BulkImport({ onDone }: { onDone: () => void }) {
+  const [file, setFile] = useState<File | null>(null)
+  const [busy, setBusy] = useState(false)
+  const [err, setErr] = useState<string | null>(null)
+  const [summary, setSummary] = useState<BulkSummary | null>(null)
+  const [rows, setRows] = useState<BulkRow[]>([])
+  const [committed, setCommitted] = useState(false)
+  const [manifest, setManifest] = useState<string | null>(null)
+
+  const run = (mode: 'validate' | 'commit') => {
+    if (!file) return
+    setErr(null); setBusy(true)
+    qrApi.bulk(file, mode)
+      .then(r => { setSummary(r.summary); setRows(r.rows); setManifest(r.manifest); if (mode === 'commit') { setCommitted(true); onDone() } })
+      .catch(e => setErr(e.message))
+      .finally(() => setBusy(false))
+  }
+  const downloadManifest = () => {
+    if (!manifest) return
+    const a = document.createElement('a'); a.href = `data:text/csv;charset=utf-8,${encodeURIComponent(manifest)}`; a.download = 'qr-manifest.csv'; a.click()
+  }
+
+  return (
+    <div className="hub-card space-y-3">
+      <div className="flex items-center justify-between">
+        <h2 className="text-sm font-semibold text-foreground flex items-center gap-1.5"><FileSpreadsheet className="w-4 h-4" /> Bulk create from spreadsheet</h2>
+        <a href={qrApi.bulkTemplateUrl()} className="text-xs text-indigo-600 inline-flex items-center gap-1"><Download className="w-3.5 h-3.5" /> Template</a>
+      </div>
+      <p className="text-[11px] text-muted-foreground">Columns: name, url, lifetime, expires, usage, limit, reset{`${''}`}. Up to 2000 URL codes per file.</p>
+      <input type="file" accept=".csv,.xlsx,.xls" className="hub-input"
+        onChange={e => { setFile(e.target.files?.[0] ?? null); setSummary(null); setCommitted(false); setRows([]) }} />
+      {err && <p className="text-xs text-rose-600">{err}</p>}
+      <div className="flex items-center gap-2">
+        <button onClick={() => run('validate')} disabled={!file || busy}
+          className="text-sm px-3.5 py-2 rounded-lg border border-border hover:bg-accent disabled:opacity-40">Validate</button>
+        <button onClick={() => run('commit')} disabled={!file || busy || !summary || summary.valid === 0 || committed}
+          className="text-sm px-3.5 py-2 rounded-lg bg-indigo-600 text-white hover:opacity-90 disabled:opacity-40">
+          {committed ? 'Created' : `Create ${summary?.valid ?? ''} valid`}
+        </button>
+        {committed && manifest && <button onClick={downloadManifest} className="text-xs px-3 py-2 rounded-lg border border-border hover:bg-accent inline-flex items-center gap-1"><Download className="w-3.5 h-3.5" /> Manifest</button>}
+      </div>
+      {summary && (
+        <div className="text-xs">
+          <p className="text-muted-foreground mb-2">
+            {committed ? <><b className="text-emerald-600">{summary.created}</b> created, </> : <><b>{summary.valid}</b> valid, </>}
+            <b className={summary.errors ? 'text-rose-600' : ''}>{summary.errors}</b> with errors of {summary.total} rows.
+          </p>
+          {rows.filter(r => r.status === 'error').length > 0 && (
+            <div className="max-h-40 overflow-auto border border-border rounded-lg">
+              <table className="w-full">
+                <tbody>
+                  {rows.filter(r => r.status === 'error').map(r => (
+                    <tr key={r.row} className="border-b border-border/60">
+                      <td className="px-2 py-1 text-muted-foreground whitespace-nowrap">Row {r.row}</td>
+                      <td className="px-2 py-1">{r.name || '—'}</td>
+                      <td className="px-2 py-1 text-rose-600">{r.errors?.join('; ')}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </div>
+      )}
     </div>
   )
 }

@@ -16,10 +16,14 @@
    ═══════════════════════════════════════════════════════════════════════════ */
 
 import express from "express";
+import multer from "multer";
 import { config } from "./config.js";
 import { qrSvg } from "./qr.js";
 import {
-  addSubmission, createQr, getEnabledTeams, getKnownTeams, getQrById,
+  manifestCsv, parseSheet, templateCsv, validateBulkRow, type BulkRowResult,
+} from "./qr-bulk.js";
+import {
+  addSubmission, analyticsForQr, analyticsOverview, createQr, getEnabledTeams, getKnownTeams, getQrById,
   getQrByToken, issueNonce, listQrs, listSubmissions, logEvent, redeem, resetQuota, resolveStatus,
   setEnabledTeams, setLifetime, setState, setUsagePolicy, teamHasAccess, updateDestination, usageSummary,
   type QrCode, type QrDestinationInput, type QrDestinationType, type QrLifetimeMode, type QrResetPeriod,
@@ -332,6 +336,20 @@ export function registerQrApi(app: express.Express, { asyncHandler, sendError }:
     res.json({ qrs: rows.map(r => ({ ...r, public_url: publicUrl(r.public_token) })) });
   }));
 
+  // Scoped analytics overview. Registered before /api/qr/:id so "analytics" is
+  // not read as a code id.
+  app.get("/api/qr/analytics", asyncHandler(async (req, res) => {
+    const user = userOf(res);
+    if (!user) return sendError(res, 401, "Not signed in.");
+    const enabled = await getEnabledTeams();
+    if (!teamHasAccess(user.role, user.team, enabled)) return sendError(res, 403, "No access to QR codes.");
+    const scopeTeam = user.role === "super_admin"
+      ? (typeof req.query.team === "string" && req.query.team ? req.query.team : null)
+      : user.team;
+    const days = Math.min(365, Math.max(1, Number(req.query.days) || 30));
+    res.json({ analytics: await analyticsOverview(scopeTeam, days) });
+  }));
+
   app.post("/api/qr", asyncHandler(async (req, res) => {
     const user = userOf(res);
     if (!user) return sendError(res, 401, "Not signed in.");
@@ -443,6 +461,14 @@ export function registerQrApi(app: express.Express, { asyncHandler, sendError }:
     res.json({ submissions: rows });
   }));
 
+  app.get("/api/qr/:id/analytics", asyncHandler(async (req, res) => {
+    const user = userOf(res);
+    if (!user) return sendError(res, 401, "Not signed in.");
+    const qr = await loadScoped(res, String(req.params.id));
+    if (!qr) return;
+    res.json({ byType: await analyticsForQr(qr.qr_id) });
+  }));
+
   /* ─── usage policy (QR-11…22) ─────────────────────────────────────────── */
 
   app.get("/api/qr/:id/usage", asyncHandler(async (req, res) => {
@@ -482,5 +508,52 @@ export function registerQrApi(app: express.Express, { asyncHandler, sendError }:
     if (!qr) return;
     const updated = await resetQuota(qr.qr_id, user.id);
     res.json({ qr: { ...updated!, public_url: publicUrl(updated!.public_token) }, usage: usageSummary(updated!) });
+  }));
+
+  /* ─── bulk create (BL-01…13) ──────────────────────────────────────────── */
+
+  const bulkUpload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 5 * 1024 * 1024 } });
+
+  app.get("/api/qr/bulk/template", asyncHandler(async (_req, res) => {
+    const user = userOf(res);
+    if (!user) return sendError(res, 401, "Not signed in.");
+    res.set("Content-Type", "text/csv; charset=utf-8").set("Content-Disposition", `attachment; filename="qr-bulk-template.csv"`).send(templateCsv());
+  }));
+
+  // Validation-first: mode=validate previews, mode=commit creates valid rows.
+  app.post("/api/qr/bulk", bulkUpload.single("file"), asyncHandler(async (req, res) => {
+    const user = userOf(res);
+    if (!user) return sendError(res, 401, "Not signed in.");
+    const enabled = await getEnabledTeams();
+    if (!teamHasAccess(user.role, user.team, enabled)) return sendError(res, 403, "No access to QR codes.");
+    if (!req.file?.buffer) return sendError(res, 400, "Upload an .xlsx or .csv file.");
+
+    let rows: Record<string, string>[];
+    try { rows = parseSheet(req.file.buffer); } catch { return sendError(res, 400, "Could not read that file."); }
+    if (rows.length === 0) return sendError(res, 400, "The file has no data rows.");
+    if (rows.length > 2000) return sendError(res, 400, "Phase 4 accepts up to 2000 rows per file.");
+
+    const commit = (req.query.mode ?? req.body?.mode) === "commit";
+    const isSuperAdmin = user.role === "super_admin";
+    const results: BulkRowResult[] = [];
+
+    for (let i = 0; i < rows.length; i++) {
+      const line = i + 2; // header is row 1
+      const v = validateBulkRow(rows[i], { isSuperAdmin, userTeam: user.team });
+      if (!v.ok) { results.push({ row: line, name: rows[i].name ?? "", status: "error", errors: v.errors }); continue; }
+      if (!commit) { results.push({ row: line, name: v.value.create.title, status: "valid" }); continue; }
+
+      const created = await createQr({ ...v.value.create, ownerId: user.id, createdBy: user.id });
+      if (v.value.usage) await setUsagePolicy(created.qr_id, { ...v.value.usage, timezone: "Asia/Kolkata" }, user.id);
+      results.push({ row: line, name: created.title, status: "created", qr_id: created.qr_id, public_url: publicUrl(created.public_token) });
+    }
+
+    const summary = {
+      total: results.length,
+      valid: results.filter(r => r.status === "valid").length,
+      created: results.filter(r => r.status === "created").length,
+      errors: results.filter(r => r.status === "error").length,
+    };
+    res.json({ mode: commit ? "commit" : "validate", summary, rows: results, manifest: commit ? manifestCsv(results) : null });
   }));
 }
