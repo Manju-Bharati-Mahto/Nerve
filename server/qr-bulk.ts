@@ -13,6 +13,7 @@ import { isSafeDestinationUrl, type CreateQrInput, type QrLifetimeMode, type QrR
 export interface BulkRowInput {
   create: Omit<CreateQrInput, "ownerId" | "createdBy">;
   usage: { mode: QrUsageMode; limit: number | null; resetPeriod: QrResetPeriod } | null;
+  externalRef: string | null;
 }
 
 export interface BulkRowResult {
@@ -34,6 +35,7 @@ const HEADERS: Record<string, string> = {
   limit: "limit", usage_limit: "limit", total_limit: "limit",
   reset: "reset", reset_period: "reset",
   team: "team", department: "team",
+  external_reference_id: "external_ref", external_ref: "external_ref", reference: "external_ref", ref: "external_ref", external_id: "external_ref",
 };
 
 function canonical(raw: Record<string, unknown>): Record<string, string> {
@@ -105,12 +107,14 @@ export function validateBulkRow(
   if (ctx.isSuperAdmin && r.team) team = r.team;
   else if (!ctx.isSuperAdmin && !team) errors.push("your account has no department");
 
+  const externalRef = r.external_ref?.trim() || null;
+
   if (errors.length) return { ok: false, errors };
   return {
     ok: true,
     value: {
-      create: { title: name!, destination: { type: "url", url: url! }, lifetimeMode, expiresAt, team },
-      usage,
+      create: { title: name!, destination: { type: "url", url: url! }, lifetimeMode, expiresAt, team, externalRef },
+      usage, externalRef,
     },
   };
 }
@@ -118,9 +122,9 @@ export function validateBulkRow(
 /** Download template: canonical headers + one illustrative (synthetic) row. */
 export function templateCsv(): string {
   return [
-    "name,url,lifetime,expires,usage,limit,reset,team",
-    "Admissions poster,https://paruluniversity.ac.in/admissions,permanent,,unlimited,,,",
-    "Event pass,https://paruluniversity.ac.in/event,temporary,2026-12-31T18:00,total,100,,",
+    "external_reference_id,name,url,lifetime,expires,usage,limit,reset,team",
+    "STU-0001,Admissions poster,https://paruluniversity.ac.in/admissions,permanent,,unlimited,,,",
+    "STU-0002,Event pass,https://paruluniversity.ac.in/event,temporary,2026-12-31T18:00,total,100,,",
   ].join("\r\n");
 }
 

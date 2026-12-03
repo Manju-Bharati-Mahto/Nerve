@@ -187,14 +187,18 @@ export const qrApi = {
   printUrl: (id: string, mm = 40) => `${API_BASE_URL}/qr/${id}/print?mm=${mm}`,
   bulkTemplateUrl: () => `${API_BASE_URL}/qr/bulk/template`,
 
-  bulk: async (file: File, mode: "validate" | "commit") => {
+  bulk: async (file: File, mode: "validate" | "commit", op: "create" | "update" | "upsert" = "create") => {
     const fd = new FormData(); fd.append("file", file)
-    const res = await fetch(`${API_BASE_URL}/qr/bulk?mode=${mode}`, { method: "POST", credentials: "same-origin", body: fd })
+    const res = await fetch(`${API_BASE_URL}/qr/bulk?mode=${mode}&op=${op}`, { method: "POST", credentials: "same-origin", body: fd })
     const data = await res.json()
     if (!res.ok) throw new Error(data?.error || data?.message || `Upload failed (${res.status})`)
-    return data as { mode: string; summary: BulkSummary; rows: BulkRow[]; manifest: string | null }
+    return data as { mode: string; op: string; summary: BulkSummary; rows: BulkRow[]; manifest: string | null }
   },
+
+  notices: () => req<{ notices: QrNotice[] }>("/qr/notices"),
 };
+
+export interface QrNotice { qr_id: string; title: string; kind: "expiring_soon" | "exhausted"; detail: string }
 
 export interface BulkSummary { total: number; valid: number; created: number; errors: number }
 export interface BulkRow { row: number; name: string; status: "valid" | "error" | "created"; errors?: string[]; qr_id?: string; public_url?: string }

@@ -218,6 +218,10 @@ export async function bootstrapQrDatabase(): Promise<void> {
     // Appearance / branding of the QR artwork (UX-01).
     await client.query(`ALTER TABLE qr_codes ADD COLUMN IF NOT EXISTS appearance JSONB NOT NULL DEFAULT '{}'::jsonb`);
 
+    // Stable external reference for bulk upsert (BL-02).
+    await client.query(`ALTER TABLE qr_codes ADD COLUMN IF NOT EXISTS external_ref TEXT`);
+    await client.query(`CREATE INDEX IF NOT EXISTS idx_qr_external_ref ON qr_codes(team, external_ref)`);
+
     // Usage / redemption policy (QR-11…22), added over the earlier schema.
     await client.query(`ALTER TABLE qr_codes ADD COLUMN IF NOT EXISTS usage_mode     TEXT    NOT NULL DEFAULT 'unlimited'`);
     await client.query(`ALTER TABLE qr_codes ADD COLUMN IF NOT EXISTS usage_limit    INTEGER`);
@@ -629,6 +633,14 @@ export interface CreateQrInput {
   ownerId: string | null;
   createdBy: string | null;
   state?: QrState;
+  externalRef?: string | null;
+}
+
+/** Find a code by its external reference within a department (bulk upsert, BL-02). */
+export async function findByExternalRef(team: string | null, ref: string): Promise<QrCode | null> {
+  const res = await pool.query<QrCode>(
+    `SELECT * FROM qr_codes WHERE external_ref = $1 AND team IS NOT DISTINCT FROM $2 LIMIT 1`, [ref, team]);
+  return res.rows[0] ?? null;
 }
 
 export async function createQr(input: CreateQrInput): Promise<QrCode> {
@@ -653,10 +665,10 @@ export async function createQr(input: CreateQrInput): Promise<QrCode> {
     await client.query(
       `INSERT INTO qr_codes
          (qr_id, public_token, title, destination_type, destination_url, destination_config,
-          lifetime_mode, expires_at, state, team, owner_id, created_by, current_version_id)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)`,
+          lifetime_mode, expires_at, state, team, owner_id, created_by, current_version_id, external_ref)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14)`,
       [qrId, token, input.title, type, url, JSON.stringify(config),
-       input.lifetimeMode, input.expiresAt, input.state ?? "active", input.team, input.ownerId, input.createdBy, versionId],
+       input.lifetimeMode, input.expiresAt, input.state ?? "active", input.team, input.ownerId, input.createdBy, versionId, input.externalRef ?? null],
     );
     await client.query(
       `INSERT INTO qr_versions (version_id, qr_id, destination_type, destination_url, destination_config, created_by)
@@ -987,6 +999,34 @@ export async function analyticsOverview(team: string | null, days = 30): Promise
     byDay: byDay.rows.map(r => ({ day: r.d, count: Number(r.n) })),
     top: top.rows.map(r => ({ qr_id: r.qr_id, title: r.title, hits: Number(r.n) })),
   };
+}
+
+/* ─── notices (§10.4, computed on read — no scheduler) ───────────────────── */
+
+export interface QrNotice { qr_id: string; title: string; kind: "expiring_soon" | "exhausted"; detail: string }
+
+export async function computeNotices(team: string | null): Promise<QrNotice[]> {
+  const scope = team !== null ? `AND team = $1` : ``;
+  const vals = team !== null ? [team] : [];
+  const notices: QrNotice[] = [];
+
+  const exp = await pool.query<{ qr_id: string; title: string; expires_at: string }>(
+    `SELECT qr_id, title, expires_at FROM qr_codes
+      WHERE state = 'active' AND lifetime_mode = 'temporary' AND expires_at IS NOT NULL
+        AND expires_at > now() AND expires_at < now() + interval '7 days' ${scope}
+      ORDER BY expires_at LIMIT 50`, vals);
+  for (const r of exp.rows) {
+    const days = Math.max(0, Math.ceil((new Date(r.expires_at).getTime() - Date.now()) / 86400000));
+    notices.push({ qr_id: r.qr_id, title: r.title, kind: "expiring_soon", detail: days <= 1 ? "expires within a day" : `expires in ${days} days` });
+  }
+
+  const exh = await pool.query<{ qr_id: string; title: string }>(
+    `SELECT qr_id, title FROM qr_codes
+      WHERE state = 'active' AND usage_mode IN ('single','total') AND used_total >= COALESCE(usage_limit, 1) ${scope}
+      LIMIT 50`, vals);
+  for (const r of exh.rows) notices.push({ qr_id: r.qr_id, title: r.title, kind: "exhausted", detail: "usage limit reached" });
+
+  return notices;
 }
 
 /** Per-code event counts (for the detail page). */

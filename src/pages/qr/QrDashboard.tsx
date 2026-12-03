@@ -64,6 +64,7 @@ export default function QrDashboard() {
         </div>
       </div>
 
+      <NoticesPanel />
       {access?.canManageAccess && <AccessPanel />}
       {access?.canManageTeam && <TeamAccessPanel />}
       {(access?.canManageTeam || access?.canManageAccess) && <ApprovalsPanel />}
@@ -322,6 +323,27 @@ function TeamAccessPanel() {
   )
 }
 
+/* ─── Notices: expiring soon / exhausted (§10.4) ──────────────────────────── */
+function NoticesPanel() {
+  const [notices, setNotices] = useState<{ qr_id: string; title: string; kind: string; detail: string }[]>([])
+  useEffect(() => { qrApi.notices().then(r => setNotices(r.notices)).catch(() => {}) }, [])
+  if (notices.length === 0) return null
+  return (
+    <div className="hub-card border-amber-200 bg-amber-50/50 space-y-1.5">
+      <div className="flex items-center gap-2"><Clock className="w-4 h-4 text-amber-600" />
+        <h2 className="text-sm font-semibold text-foreground">Needs attention ({notices.length})</h2></div>
+      <ul className="space-y-1">
+        {notices.slice(0, 8).map((n, i) => (
+          <li key={i} className="text-xs flex justify-between gap-2">
+            <Link to={`/qr/${n.qr_id}`} className="text-foreground hover:text-indigo-600 truncate">{n.title}</Link>
+            <span className={`shrink-0 ${n.kind === 'exhausted' ? 'text-rose-600' : 'text-amber-700'}`}>{n.detail}</span>
+          </li>
+        ))}
+      </ul>
+    </div>
+  )
+}
+
 /* ─── Analytics overview (§7) ──────────────────────────────────────────────── */
 function AnalyticsPanel() {
   const [a, setA] = useState<QrAnalytics | null>(null)
@@ -392,11 +414,12 @@ function BulkImport({ onDone }: { onDone: () => void }) {
   const [rows, setRows] = useState<BulkRow[]>([])
   const [committed, setCommitted] = useState(false)
   const [manifest, setManifest] = useState<string | null>(null)
+  const [op, setOp] = useState<'create' | 'update' | 'upsert'>('create')
 
   const run = (mode: 'validate' | 'commit') => {
     if (!file) return
     setErr(null); setBusy(true)
-    qrApi.bulk(file, mode)
+    qrApi.bulk(file, mode, op)
       .then(r => { setSummary(r.summary); setRows(r.rows); setManifest(r.manifest); if (mode === 'commit') { setCommitted(true); onDone() } })
       .catch(e => setErr(e.message))
       .finally(() => setBusy(false))
@@ -412,9 +435,17 @@ function BulkImport({ onDone }: { onDone: () => void }) {
         <h2 className="text-sm font-semibold text-foreground flex items-center gap-1.5"><FileSpreadsheet className="w-4 h-4" /> Bulk create from spreadsheet</h2>
         <a href={qrApi.bulkTemplateUrl()} className="text-xs text-indigo-600 inline-flex items-center gap-1"><Download className="w-3.5 h-3.5" /> Template</a>
       </div>
-      <p className="text-[11px] text-muted-foreground">Columns: name, url, lifetime, expires, usage, limit, reset{`${''}`}. Up to 2000 URL codes per file.</p>
-      <input type="file" accept=".csv,.xlsx,.xls" className="hub-input"
-        onChange={e => { setFile(e.target.files?.[0] ?? null); setSummary(null); setCommitted(false); setRows([]) }} />
+      <p className="text-[11px] text-muted-foreground">Columns: external_reference_id, name, url, lifetime, expires, usage, limit, reset. Up to 2000 URL codes per file.</p>
+      <div className="flex items-center gap-2">
+        <select className="hub-input w-40" value={op} onChange={e => { setOp(e.target.value as typeof op); setSummary(null); setCommitted(false) }}>
+          <option value="create">Create new</option>
+          <option value="upsert">Create or update</option>
+          <option value="update">Update only</option>
+        </select>
+        <input type="file" accept=".csv,.xlsx,.xls" className="hub-input flex-1"
+          onChange={e => { setFile(e.target.files?.[0] ?? null); setSummary(null); setCommitted(false); setRows([]) }} />
+      </div>
+      {op !== 'create' && <p className="text-[11px] text-muted-foreground">Update/upsert match on <b>external_reference_id</b> and keep each code's token and URL.</p>}
       {err && <p className="text-xs text-rose-600">{err}</p>}
       <div className="flex items-center gap-2">
         <button onClick={() => run('validate')} disabled={!file || busy}

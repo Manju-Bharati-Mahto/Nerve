@@ -23,8 +23,8 @@ import {
   manifestCsv, parseSheet, templateCsv, validateBulkRow, type BulkRowResult,
 } from "./qr-bulk.js";
 import {
-  addSubmission, analyticsForQr, analyticsOverview, approvePendingChange, createPendingChange, createQr, duplicateQr,
-  getApprovalTeams, getBlockedHosts, getEnabledTeams, getKnownTeams, getPendingChange, getQrById,
+  addSubmission, analyticsForQr, analyticsOverview, approvePendingChange, computeNotices, createPendingChange, createQr, duplicateQr,
+  findByExternalRef, getApprovalTeams, getBlockedHosts, getEnabledTeams, getKnownTeams, getPendingChange, getQrById,
   getQrByToken, grantUser, isDeptManager, isSafeDestinationUrl, isUserGranted, issueNonce, listPendingChanges, listQrs,
   listSubmissions, listTeamMembers, logEvent, redeem, rejectPendingChange, resetQuota, resolveStatus, restoreVersion,
   revokeUser, setApprovalTeams, setAppearance, setBlockedHosts, setEnabledTeams, setLifetime, setState, setUsagePolicy,
@@ -441,6 +441,17 @@ export function registerQrApi(app: express.Express, { asyncHandler, sendError }:
     res.json({ analytics: await analyticsOverview(scopeTeam, days) });
   }));
 
+  // Computed notices (expiring soon / exhausted) — no scheduler needed.
+  app.get("/api/qr/notices", asyncHandler(async (req, res) => {
+    const user = userOf(res);
+    if (!user) return sendError(res, 401, "Not signed in.");
+    if (!(await accessFor(user)).canAccess) return sendError(res, 403, "No access to QR codes.");
+    const scopeTeam = user.role === "super_admin"
+      ? (typeof req.query.team === "string" && req.query.team ? req.query.team : null)
+      : user.team;
+    res.json({ notices: await computeNotices(scopeTeam) });
+  }));
+
   app.post("/api/qr", asyncHandler(async (req, res) => {
     const user = userOf(res);
     if (!user) return sendError(res, 401, "Not signed in.");
@@ -762,6 +773,8 @@ h1{font-size:16px;margin:10px 0 4px}.u{font-size:11px;color:#555;word-break:brea
     if (rows.length > 2000) return sendError(res, 400, "Phase 4 accepts up to 2000 rows per file.");
 
     const commit = (req.query.mode ?? req.body?.mode) === "commit";
+    const opRaw = String(req.query.op ?? req.body?.op ?? "create");
+    const op: "create" | "update" | "upsert" = ["create", "update", "upsert"].includes(opRaw) ? opRaw as "create" | "update" | "upsert" : "create";
     const isSuperAdmin = user.role === "super_admin";
     const results: BulkRowResult[] = [];
 
@@ -769,11 +782,26 @@ h1{font-size:16px;margin:10px 0 4px}.u{font-size:11px;color:#555;word-break:brea
       const line = i + 2; // header is row 1
       const v = validateBulkRow(rows[i], { isSuperAdmin, userTeam: user.team });
       if (!v.ok) { results.push({ row: line, name: rows[i].name ?? "", status: "error", errors: v.errors }); continue; }
+      // update / upsert need a stable key to match on (BL-02).
+      if ((op === "update" || op === "upsert") && !v.value.externalRef) {
+        results.push({ row: line, name: v.value.create.title, status: "error", errors: ["external_reference_id is required for update/upsert"] }); continue;
+      }
       if (!commit) { results.push({ row: line, name: v.value.create.title, status: "valid" }); continue; }
 
-      const created = await createQr({ ...v.value.create, ownerId: user.id, createdBy: user.id });
-      if (v.value.usage) await setUsagePolicy(created.qr_id, { ...v.value.usage, timezone: "Asia/Kolkata" }, user.id);
-      results.push({ row: line, name: created.title, status: "created", qr_id: created.qr_id, public_url: publicUrl(created.public_token) });
+      const existing = v.value.externalRef ? await findByExternalRef(v.value.create.team ?? null, v.value.externalRef) : null;
+      if (op === "update" && !existing) {
+        results.push({ row: line, name: v.value.create.title, status: "error", errors: ["no existing code with that reference to update"] }); continue;
+      }
+      if (existing && op !== "create") {
+        // Update in place — token and URL preserved, new content version published.
+        await updateDestination(existing.qr_id, v.value.create.destination, user.id);
+        if (v.value.usage) await setUsagePolicy(existing.qr_id, { ...v.value.usage, timezone: "Asia/Kolkata" }, user.id);
+        results.push({ row: line, name: existing.title, status: "created", qr_id: existing.qr_id, public_url: publicUrl(existing.public_token) });
+      } else {
+        const created = await createQr({ ...v.value.create, ownerId: user.id, createdBy: user.id });
+        if (v.value.usage) await setUsagePolicy(created.qr_id, { ...v.value.usage, timezone: "Asia/Kolkata" }, user.id);
+        results.push({ row: line, name: created.title, status: "created", qr_id: created.qr_id, public_url: publicUrl(created.public_token) });
+      }
     }
 
     const summary = {
@@ -782,6 +810,6 @@ h1{font-size:16px;margin:10px 0 4px}.u{font-size:11px;color:#555;word-break:brea
       created: results.filter(r => r.status === "created").length,
       errors: results.filter(r => r.status === "error").length,
     };
-    res.json({ mode: commit ? "commit" : "validate", summary, rows: results, manifest: commit ? manifestCsv(results) : null });
+    res.json({ mode: commit ? "commit" : "validate", op, summary, rows: results, manifest: commit ? manifestCsv(results) : null });
   }));
 }

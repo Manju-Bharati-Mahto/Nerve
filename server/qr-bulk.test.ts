@@ -39,4 +39,14 @@ describe("validateBulkRow (BL-05)", () => {
     expect(r.ok).toBe(true);
     if (r.ok) expect(r.value.create.team).toBe("media");
   });
+
+  it("captures an external reference for upsert (BL-02)", () => {
+    const r = validateBulkRow({ external_reference_id: "STU-7", name: "X", url: "https://a.test" }, ctx);
+    expect(r.ok).toBe(true);
+    if (r.ok) { expect(r.value.externalRef).toBe("STU-7"); expect(r.value.create.externalRef).toBe("STU-7"); }
+  });
+
+  it("rejects an internal/SSRF url in bulk too", () => {
+    expect(validateBulkRow({ name: "X", url: "http://127.0.0.1/x" }, ctx).ok).toBe(false);
+  });
 });
