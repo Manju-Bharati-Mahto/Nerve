@@ -7,13 +7,35 @@ const API_BASE_URL = (import.meta.env.VITE_API_BASE_URL || "/api").replace(/\/$/
 
 export type QrLifetimeMode = "permanent" | "temporary";
 export type QrState = "draft" | "active" | "paused" | "expired" | "archived";
+export type QrDestinationType = "url" | "profile" | "contact" | "file" | "form";
+
+export interface QrLink { label: string; url: string; platform?: string }
+export interface QrFormField { key: string; label: string; type: "text" | "email" | "tel" | "textarea"; required: boolean }
+export interface QrDestinationConfig {
+  url?: string;
+  displayName?: string; headline?: string; bio?: string; avatarUrl?: string; links?: QrLink[];
+  contact?: { name?: string; title?: string; org?: string; email?: string; phone?: string; website?: string; address?: string };
+  file?: { title?: string; url?: string; format?: string; sizeLabel?: string };
+  form?: { intro?: string; successMessage?: string; fields?: QrFormField[] };
+}
+
+/** The payload the create/update endpoints accept for a destination. */
+export interface DestinationPayload {
+  destinationType: QrDestinationType;
+  destinationUrl?: string;
+  config?: QrDestinationConfig;
+}
+
+export interface QrSubmission { id: string; qr_id: string; data: Record<string, string>; created_at: string }
 
 export interface QrCode {
   qr_id: string;
   public_token: string;
   public_url: string;
   title: string;
+  destination_type: QrDestinationType;
   destination_url: string;
+  destination_config: QrDestinationConfig;
   lifetime_mode: QrLifetimeMode;
   expires_at: string | null;
   state: QrState;
@@ -28,7 +50,9 @@ export interface QrCode {
 export interface QrVersion {
   version_id: string;
   qr_id: string;
+  destination_type: QrDestinationType;
   destination_url: string;
+  destination_config: QrDestinationConfig;
   created_by: string | null;
   created_at: string;
 }
@@ -79,14 +103,15 @@ export const qrApi = {
   },
 
   create: (input: {
-    title: string; destinationUrl: string; lifetimeMode: QrLifetimeMode;
-    expiresAt?: string | null; team?: string;
-  }) => req<{ qr: QrCode }>("/qr", { method: "POST", body: JSON.stringify(input) }),
+    title: string; lifetimeMode: QrLifetimeMode; expiresAt?: string | null; team?: string;
+  } & DestinationPayload) => req<{ qr: QrCode }>("/qr", { method: "POST", body: JSON.stringify(input) }),
 
   get: (id: string) => req<{ qr: QrCode; versions: QrVersion[]; audit: QrAuditEntry[] }>(`/qr/${id}`),
 
-  updateDestination: (id: string, destinationUrl: string) =>
-    req<{ qr: QrCode }>(`/qr/${id}/destination`, { method: "PATCH", body: JSON.stringify({ destinationUrl }) }),
+  updateDestination: (id: string, dest: DestinationPayload) =>
+    req<{ qr: QrCode }>(`/qr/${id}/destination`, { method: "PATCH", body: JSON.stringify(dest) }),
+
+  submissions: (id: string) => req<{ submissions: QrSubmission[] }>(`/qr/${id}/submissions`),
 
   setLifetime: (id: string, lifetimeMode: QrLifetimeMode, expiresAt: string | null) =>
     req<{ qr: QrCode }>(`/qr/${id}/lifetime`, { method: "POST", body: JSON.stringify({ lifetimeMode, expiresAt }) }),

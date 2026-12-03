@@ -27,11 +27,46 @@ import { getSetting, setSetting } from "./settings-db.js";
 export type QrLifetimeMode = "permanent" | "temporary";
 export type QrState = "draft" | "active" | "paused" | "expired" | "archived";
 
+/** The kind of thing a code resolves to (CT-01…06). */
+export type QrDestinationType = "url" | "profile" | "contact" | "file" | "form";
+
+/** A single link card on a profile / link-hub (CT-03). */
+export interface QrLink { label: string; url: string; platform?: string }
+
+/** A form field schema entry (CT-06). */
+export interface QrFormField { key: string; label: string; type: "text" | "email" | "tel" | "textarea"; required: boolean }
+
+/**
+ * Type-specific content, versioned alongside the code. Only the block matching
+ * destination_type is meaningful; the rest stay undefined.
+ */
+export interface QrDestinationConfig {
+  // url
+  url?: string;
+  // profile / link-hub
+  displayName?: string;
+  headline?: string;
+  bio?: string;
+  avatarUrl?: string;
+  links?: QrLink[];
+  // contact card
+  contact?: {
+    name?: string; title?: string; org?: string;
+    email?: string; phone?: string; website?: string; address?: string;
+  };
+  // file
+  file?: { title?: string; url?: string; format?: string; sizeLabel?: string };
+  // form
+  form?: { intro?: string; fields?: QrFormField[]; successMessage?: string };
+}
+
 export interface QrCode {
   qr_id: string;
   public_token: string;
   title: string;
+  destination_type: QrDestinationType;
   destination_url: string;
+  destination_config: QrDestinationConfig;
   lifetime_mode: QrLifetimeMode;
   expires_at: string | null;
   state: QrState;
@@ -46,8 +81,17 @@ export interface QrCode {
 export interface QrVersion {
   version_id: string;
   qr_id: string;
+  destination_type: QrDestinationType;
   destination_url: string;
+  destination_config: QrDestinationConfig;
   created_by: string | null;
+  created_at: string;
+}
+
+export interface QrSubmission {
+  id: string;
+  qr_id: string;
+  data: Record<string, string>;
   created_at: string;
 }
 
@@ -123,6 +167,22 @@ export async function bootstrapQrDatabase(): Promise<void> {
       )
     `);
     await client.query(`CREATE INDEX IF NOT EXISTS idx_qr_events_qr ON qr_events(qr_id, occurred_at DESC)`);
+
+    // Typed, versioned destinations (CT-01…06) — added over the Phase 1 schema.
+    await client.query(`ALTER TABLE qr_codes    ADD COLUMN IF NOT EXISTS destination_type   TEXT  NOT NULL DEFAULT 'url'`);
+    await client.query(`ALTER TABLE qr_codes    ADD COLUMN IF NOT EXISTS destination_config JSONB NOT NULL DEFAULT '{}'::jsonb`);
+    await client.query(`ALTER TABLE qr_versions ADD COLUMN IF NOT EXISTS destination_type   TEXT  NOT NULL DEFAULT 'url'`);
+    await client.query(`ALTER TABLE qr_versions ADD COLUMN IF NOT EXISTS destination_config JSONB NOT NULL DEFAULT '{}'::jsonb`);
+
+    await client.query(`
+      CREATE TABLE IF NOT EXISTS qr_form_submissions (
+        id         TEXT PRIMARY KEY,
+        qr_id      TEXT NOT NULL REFERENCES qr_codes(qr_id) ON DELETE CASCADE,
+        data       JSONB NOT NULL,
+        created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+      )
+    `);
+    await client.query(`CREATE INDEX IF NOT EXISTS idx_qr_submissions_qr ON qr_form_submissions(qr_id, created_at DESC)`);
   } finally {
     client.release();
   }
@@ -240,9 +300,34 @@ async function audit(
   );
 }
 
+export interface QrDestinationInput {
+  type: QrDestinationType;
+  url?: string | null;              // for the 'url' type
+  config?: QrDestinationConfig;     // for profile / contact / file / form
+}
+
+/** The single URL stored for a fast resolve; '' for types that render a page. */
+export function storedUrl(d: QrDestinationInput): string {
+  if (d.type === "url") return (d.url ?? d.config?.url ?? "").trim();
+  if (d.type === "file") return (d.config?.file?.url ?? "").trim();
+  return "";
+}
+
+/** Keep only the content block that matches the type, so a version is clean. */
+export function normalizeConfig(d: QrDestinationInput): QrDestinationConfig {
+  const c = d.config ?? {};
+  switch (d.type) {
+    case "url":     return { url: (d.url ?? c.url ?? "").trim() };
+    case "profile": return { displayName: c.displayName, headline: c.headline, bio: c.bio, avatarUrl: c.avatarUrl, links: c.links ?? [] };
+    case "contact": return { contact: c.contact ?? {} };
+    case "file":    return { file: c.file ?? {} };
+    case "form":    return { form: { intro: c.form?.intro, successMessage: c.form?.successMessage, fields: c.form?.fields ?? [] } };
+  }
+}
+
 export interface CreateQrInput {
   title: string;
-  destinationUrl: string;
+  destination: QrDestinationInput;
   lifetimeMode: QrLifetimeMode;
   expiresAt: string | null;
   team: string | null;
@@ -265,21 +350,24 @@ export async function createQr(input: CreateQrInput): Promise<QrCode> {
 
     const qrId = randomUUID();
     const versionId = randomUUID();
+    const type = input.destination.type;
+    const url = storedUrl(input.destination);
+    const config = normalizeConfig(input.destination);
 
     await client.query(
       `INSERT INTO qr_codes
-         (qr_id, public_token, title, destination_url, lifetime_mode, expires_at,
-          state, team, owner_id, created_by, current_version_id)
-       VALUES ($1,$2,$3,$4,$5,$6,'active',$7,$8,$9,$10)`,
-      [qrId, token, input.title, input.destinationUrl, input.lifetimeMode,
-       input.expiresAt, input.team, input.ownerId, input.createdBy, versionId],
+         (qr_id, public_token, title, destination_type, destination_url, destination_config,
+          lifetime_mode, expires_at, state, team, owner_id, created_by, current_version_id)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,'active',$9,$10,$11,$12)`,
+      [qrId, token, input.title, type, url, JSON.stringify(config),
+       input.lifetimeMode, input.expiresAt, input.team, input.ownerId, input.createdBy, versionId],
     );
     await client.query(
-      `INSERT INTO qr_versions (version_id, qr_id, destination_url, created_by)
-       VALUES ($1,$2,$3,$4)`,
-      [versionId, qrId, input.destinationUrl, input.createdBy],
+      `INSERT INTO qr_versions (version_id, qr_id, destination_type, destination_url, destination_config, created_by)
+       VALUES ($1,$2,$3,$4,$5,$6)`,
+      [versionId, qrId, type, url, JSON.stringify(config), input.createdBy],
     );
-    await audit(client, qrId, input.createdBy, "qr_created", null, input.destinationUrl);
+    await audit(client, qrId, input.createdBy, "qr_created", null, `${type}:${url || "(page)"}`);
 
     await client.query("COMMIT");
     return (await getQrById(qrId))!.qr;
@@ -292,13 +380,14 @@ export async function createQr(input: CreateQrInput): Promise<QrCode> {
 }
 
 /**
- * Change where a code points WITHOUT touching its token or public URL (QR-04).
- * Publishes a new version, updates the denormalised current destination for a
- * fast resolve, and records the change. The printed QR is unaffected.
+ * Change what a code resolves to WITHOUT touching its token or public URL
+ * (QR-04). Publishes a new version with the full typed content, updates the
+ * denormalised current destination for a fast resolve, and records the change.
+ * The printed QR is unaffected.
  */
 export async function updateDestination(
   qrId: string,
-  newUrl: string,
+  destination: QrDestinationInput,
   actorId: string | null,
 ): Promise<QrCode | null> {
   const client = await pool.connect();
@@ -309,17 +398,22 @@ export async function updateDestination(
     if (!row) { await client.query("ROLLBACK"); return null; }
 
     const versionId = randomUUID();
+    const type = destination.type;
+    const url = storedUrl(destination);
+    const config = normalizeConfig(destination);
+
     await client.query(
-      `INSERT INTO qr_versions (version_id, qr_id, destination_url, created_by)
-       VALUES ($1,$2,$3,$4)`,
-      [versionId, qrId, newUrl, actorId],
+      `INSERT INTO qr_versions (version_id, qr_id, destination_type, destination_url, destination_config, created_by)
+       VALUES ($1,$2,$3,$4,$5,$6)`,
+      [versionId, qrId, type, url, JSON.stringify(config), actorId],
     );
     await client.query(
-      `UPDATE qr_codes SET destination_url = $1, current_version_id = $2, updated_at = now()
-       WHERE qr_id = $3`,
-      [newUrl, versionId, qrId],
+      `UPDATE qr_codes SET destination_type = $1, destination_url = $2, destination_config = $3,
+         current_version_id = $4, updated_at = now() WHERE qr_id = $5`,
+      [type, url, JSON.stringify(config), versionId, qrId],
     );
-    await audit(client, qrId, actorId, "destination_changed", row.destination_url, newUrl);
+    await audit(client, qrId, actorId, "destination_changed",
+      `${row.destination_type}:${row.destination_url || "(page)"}`, `${type}:${url || "(page)"}`);
     await client.query("COMMIT");
     return (await getQrById(qrId))!.qr;
   } catch (e) {
@@ -328,6 +422,22 @@ export async function updateDestination(
   } finally {
     client.release();
   }
+}
+
+/* ─── form submissions (CT-06) ───────────────────────────────────────────── */
+
+export async function addSubmission(qrId: string, data: Record<string, string>): Promise<void> {
+  await pool.query(
+    `INSERT INTO qr_form_submissions (id, qr_id, data) VALUES ($1,$2,$3)`,
+    [randomUUID(), qrId, JSON.stringify(data)],
+  );
+}
+
+export async function listSubmissions(qrId: string): Promise<QrSubmission[]> {
+  const res = await pool.query<QrSubmission>(
+    `SELECT * FROM qr_form_submissions WHERE qr_id = $1 ORDER BY created_at DESC LIMIT 500`, [qrId],
+  );
+  return res.rows;
 }
 
 export async function setLifetime(

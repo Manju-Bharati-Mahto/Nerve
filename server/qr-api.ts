@@ -15,15 +15,16 @@
    Mounted from server/index.ts via registerQrApi(app, { asyncHandler, sendError }).
    ═══════════════════════════════════════════════════════════════════════════ */
 
-import type express from "express";
+import express from "express";
 import { config } from "./config.js";
 import { qrSvg } from "./qr.js";
 import {
-  createQr, getEnabledTeams, getKnownTeams, getQrById,
-  getQrByToken, listQrs, logEvent, resolveStatus, setEnabledTeams, setLifetime,
+  addSubmission, createQr, getEnabledTeams, getKnownTeams, getQrById,
+  getQrByToken, listQrs, listSubmissions, logEvent, resolveStatus, setEnabledTeams, setLifetime,
   setState, teamHasAccess, updateDestination,
-  type QrCode, type QrLifetimeMode, type QrState,
+  type QrCode, type QrDestinationInput, type QrDestinationType, type QrLifetimeMode, type QrState,
 } from "./qr-db.js";
+import { renderContact, renderFile, renderForm, renderProfile, vcard } from "./qr-render.js";
 
 interface QrApiHelpers {
   asyncHandler: (fn: (req: express.Request, res: express.Response, next: express.NextFunction) => Promise<unknown>) =>
@@ -50,6 +51,73 @@ function escapeHtml(s: string): string {
     ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]!));
 }
 
+const slug = (s: string, i: number) =>
+  (s || `field_${i}`).toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_+|_+$/g, "").slice(0, 40) || `field_${i}`;
+
+/**
+ * Validate the destination payload for a type, returning a clean
+ * QrDestinationInput or a human error. Unknown fields are dropped.
+ */
+function buildDestination(body: unknown): { ok: true; destination: QrDestinationInput } | { ok: false; error: string } {
+  const b = (body ?? {}) as Record<string, unknown>;
+  const type = b.destinationType as QrDestinationType;
+  const cfg = (b.config ?? {}) as Record<string, unknown>;
+
+  switch (type) {
+    case "url": {
+      const url = (b.destinationUrl ?? cfg.url) as unknown;
+      if (!isSafeHttpUrl(url)) return { ok: false, error: "Enter a valid http(s) destination URL." };
+      return { ok: true, destination: { type, url: url.trim() } };
+    }
+    case "profile": {
+      const links = Array.isArray(cfg.links) ? (cfg.links as Record<string, unknown>[]) : [];
+      const clean = links
+        .filter(l => isSafeHttpUrl(l.url))
+        .map(l => ({ label: String(l.label ?? "").slice(0, 80), url: String(l.url).trim(), platform: l.platform ? String(l.platform).slice(0, 40) : undefined }));
+      if (!cfg.displayName && clean.length === 0) return { ok: false, error: "Add a display name or at least one link." };
+      return { ok: true, destination: { type, config: {
+        displayName: cfg.displayName ? String(cfg.displayName).slice(0, 120) : undefined,
+        headline: cfg.headline ? String(cfg.headline).slice(0, 160) : undefined,
+        bio: cfg.bio ? String(cfg.bio).slice(0, 600) : undefined,
+        avatarUrl: isSafeHttpUrl(cfg.avatarUrl) ? String(cfg.avatarUrl).trim() : undefined,
+        links: clean,
+      } } };
+    }
+    case "contact": {
+      const c = (cfg.contact ?? {}) as Record<string, unknown>;
+      const str = (v: unknown, n = 160) => v ? String(v).slice(0, n) : undefined;
+      if (!c.name && !c.email && !c.phone) return { ok: false, error: "A contact needs at least a name, email or phone." };
+      return { ok: true, destination: { type, config: { contact: {
+        name: str(c.name), title: str(c.title), org: str(c.org), email: str(c.email),
+        phone: str(c.phone), website: isSafeHttpUrl(c.website) ? String(c.website).trim() : undefined, address: str(c.address, 300),
+      } } } };
+    }
+    case "file": {
+      const f = (cfg.file ?? {}) as Record<string, unknown>;
+      if (!isSafeHttpUrl(f.url)) return { ok: false, error: "Enter a valid http(s) file link." };
+      return { ok: true, destination: { type, config: { file: {
+        title: f.title ? String(f.title).slice(0, 160) : undefined, url: String(f.url).trim(),
+        format: f.format ? String(f.format).slice(0, 20) : undefined, sizeLabel: f.sizeLabel ? String(f.sizeLabel).slice(0, 20) : undefined,
+      } } } };
+    }
+    case "form": {
+      const f = (cfg.form ?? {}) as Record<string, unknown>;
+      const rawFields = Array.isArray(f.fields) ? (f.fields as Record<string, unknown>[]) : [];
+      const fields = rawFields.map((x, i) => {
+        const t = ["text", "email", "tel", "textarea"].includes(String(x.type)) ? String(x.type) : "text";
+        return { key: slug(String(x.key ?? x.label ?? ""), i), label: String(x.label ?? `Field ${i + 1}`).slice(0, 120), type: t as "text" | "email" | "tel" | "textarea", required: !!x.required };
+      });
+      if (fields.length === 0) return { ok: false, error: "A form needs at least one field." };
+      return { ok: true, destination: { type, config: { form: {
+        intro: f.intro ? String(f.intro).slice(0, 400) : undefined,
+        successMessage: f.successMessage ? String(f.successMessage).slice(0, 300) : undefined, fields,
+      } } } };
+    }
+    default:
+      return { ok: false, error: "Choose a destination type (url, profile, contact, file or form)." };
+  }
+}
+
 /** A minimal, dependency-free branded status page for non-redirect states. */
 function statusPage(res: express.Response, httpStatus: number, heading: string, message: string): void {
   res.status(httpStatus).set("Content-Type", "text/html; charset=utf-8").set("Cache-Control", "no-store").send(
@@ -73,35 +141,92 @@ function statusPage(res: express.Response, httpStatus: number, heading: string, 
 }
 
 export function registerQrApi(app: express.Express, { asyncHandler, sendError }: QrApiHelpers): void {
+  const page = (res: express.Response, html: string) =>
+    res.status(200).set("Content-Type", "text/html; charset=utf-8").set("Cache-Control", "no-store").send(html);
+
+  // A non-redirect status (expired/paused/archived/draft) always wins over
+  // whatever the code points at (section 6). Returns true if it handled the
+  // response, so the caller stops.
+  async function gateBlocked(res: express.Response, qr: QrCode): Promise<boolean> {
+    const status = resolveStatus(qr);
+    if (status === "redirect") return false;
+    if (status === "expired") { await logEvent(qr.qr_id, "qr_expired_hit", "expired"); statusPage(res, 410, "This code has expired", "The link behind this QR code is no longer active."); return true; }
+    if (status === "paused") { await logEvent(qr.qr_id, "qr_paused_hit", "paused"); statusPage(res, 403, "Temporarily unavailable", "This QR code has been paused by its owner."); return true; }
+    if (status === "archived") { await logEvent(qr.qr_id, "qr_paused_hit", "archived"); statusPage(res, 410, "No longer available", "This QR code has been retired."); return true; }
+    await logEvent(qr.qr_id, "qr_invalid", status); statusPage(res, 404, "Not published", "This QR code is not published yet."); return true;
+  }
+
   /* ─── PUBLIC resolver ─────────────────────────────────────────────────── */
   app.get("/q/:token", asyncHandler(async (req, res) => {
     const token = String(req.params.token || "");
     const qr = await getQrByToken(token);
-    if (!qr) {
-      return statusPage(res, 404, "Code not recognised", "This QR code is not active on Parul Nerve.");
+    if (!qr) return statusPage(res, 404, "Code not recognised", "This QR code is not active on Parul Nerve.");
+    if (await gateBlocked(res, qr)) return;
+
+    await logEvent(qr.qr_id, "qr_resolved", qr.destination_type);
+    switch (qr.destination_type) {
+      case "url": {
+        if (!isSafeHttpUrl(qr.destination_url)) return statusPage(res, 404, "Not published", "This QR code has no valid destination yet.");
+        // 302 + no-store: the target is mutable, so it must never be cached.
+        return res.status(302).set("Cache-Control", "no-store").set("Location", qr.destination_url).end();
+      }
+      case "profile": await logEvent(qr.qr_id, "page_view", "profile"); return page(res, renderProfile(qr, token));
+      case "contact": await logEvent(qr.qr_id, "page_view", "contact"); return page(res, renderContact(qr, token));
+      case "file":    await logEvent(qr.qr_id, "page_view", "file");    return page(res, renderFile(qr, token));
+      case "form":    await logEvent(qr.qr_id, "form_started", "form"); return page(res, renderForm(qr, token));
     }
-    const status = resolveStatus(qr);
-    if (status === "redirect" && isSafeHttpUrl(qr.destination_url)) {
-      await logEvent(qr.qr_id, "qr_resolved", "ok");
-      // 302 + no-store: the target is mutable, so it must never be cached. 302
-      // (not a permanent 301) keeps a browser coming back to the resolver.
-      return res.status(302).set("Cache-Control", "no-store").set("Location", qr.destination_url).end();
+  }));
+
+  // Tracked outbound link from a profile (section 7.2): count the click, then go.
+  app.get("/q/:token/go", asyncHandler(async (req, res) => {
+    const qr = await getQrByToken(String(req.params.token || ""));
+    if (!qr || qr.destination_type !== "profile") return statusPage(res, 404, "Not found", "That link is not available.");
+    if (await gateBlocked(res, qr)) return;
+    const i = Number(req.query.i);
+    const link = qr.destination_config.links?.[i];
+    if (!isSafeHttpUrl(link?.url)) return statusPage(res, 404, "Not found", "That link is not available.");
+    await logEvent(qr.qr_id, "social_link_click", link!.platform || "link");
+    return res.status(302).set("Cache-Control", "no-store").set("Location", link!.url!).end();
+  }));
+
+  // Save contact (vCard) for a contact card.
+  app.get("/q/:token/vcard", asyncHandler(async (req, res) => {
+    const qr = await getQrByToken(String(req.params.token || ""));
+    if (!qr || qr.destination_type !== "contact") return statusPage(res, 404, "Not found", "No contact available.");
+    if (await gateBlocked(res, qr)) return;
+    await logEvent(qr.qr_id, "vcard_download", "contact");
+    res.set("Content-Type", "text/vcard; charset=utf-8")
+      .set("Content-Disposition", `attachment; filename="contact.vcf"`)
+      .set("Cache-Control", "no-store").send(vcard(qr));
+  }));
+
+  // Download the file a file-QR points at.
+  app.get("/q/:token/download", asyncHandler(async (req, res) => {
+    const qr = await getQrByToken(String(req.params.token || ""));
+    if (!qr || qr.destination_type !== "file") return statusPage(res, 404, "Not found", "No file available.");
+    if (await gateBlocked(res, qr)) return;
+    const url = qr.destination_config.file?.url;
+    if (!isSafeHttpUrl(url)) return statusPage(res, 404, "Not found", "No file available.");
+    await logEvent(qr.qr_id, "file_download", "file");
+    return res.status(302).set("Cache-Control", "no-store").set("Location", url).end();
+  }));
+
+  // Form submission — stores only the declared fields (CT-06).
+  app.post("/q/:token/submit", express.urlencoded({ extended: false, limit: "64kb" }), asyncHandler(async (req, res) => {
+    const token = String(req.params.token || "");
+    const qr = await getQrByToken(token);
+    if (!qr || qr.destination_type !== "form") return statusPage(res, 404, "Not found", "This form is not available.");
+    if (await gateBlocked(res, qr)) return;
+    const fields = qr.destination_config.form?.fields ?? [];
+    const data: Record<string, string> = {};
+    for (const f of fields) {
+      const v = typeof req.body?.[f.key] === "string" ? req.body[f.key].trim() : "";
+      if (f.required && !v) return page(res, renderForm(qr, token, { error: `“${f.label}” is required.` }));
+      if (v) data[f.key] = v.slice(0, 2000);
     }
-    if (status === "expired") {
-      await logEvent(qr.qr_id, "qr_expired_hit", "expired");
-      return statusPage(res, 410, "This code has expired", "The link behind this QR code is no longer active.");
-    }
-    if (status === "paused") {
-      await logEvent(qr.qr_id, "qr_paused_hit", "paused");
-      return statusPage(res, 403, "Temporarily unavailable", "This QR code has been paused by its owner.");
-    }
-    if (status === "archived") {
-      await logEvent(qr.qr_id, "qr_paused_hit", "archived");
-      return statusPage(res, 410, "No longer available", "This QR code has been retired.");
-    }
-    // draft, or an unsafe stored destination
-    await logEvent(qr.qr_id, "qr_invalid", status);
-    return statusPage(res, 404, "Not published", "This QR code is not published yet.");
+    await addSubmission(qr.qr_id, data);
+    await logEvent(qr.qr_id, "form_submitted", "form");
+    return page(res, renderForm(qr, token, { done: true }));
   }));
 
   /* ─── helpers for the private API ─────────────────────────────────────── */
@@ -181,12 +306,12 @@ export function registerQrApi(app: express.Express, { asyncHandler, sendError }:
     if (!teamHasAccess(user.role, user.team, enabled)) return sendError(res, 403, "No access to QR codes.");
 
     const title = typeof req.body?.title === "string" ? req.body.title.trim() : "";
-    const destinationUrl = req.body?.destinationUrl;
     const lifetimeMode: QrLifetimeMode = req.body?.lifetimeMode === "temporary" ? "temporary" : "permanent";
     const expiresAtRaw = req.body?.expiresAt;
 
     if (!title) return sendError(res, 400, "A name is required.");
-    if (!isSafeHttpUrl(destinationUrl)) return sendError(res, 400, "Enter a valid http(s) destination URL.");
+    const dest = buildDestination(req.body);
+    if (!dest.ok) return sendError(res, 400, dest.error);
 
     let expiresAt: string | null = null;
     if (lifetimeMode === "temporary") {
@@ -205,7 +330,7 @@ export function registerQrApi(app: express.Express, { asyncHandler, sendError }:
     }
 
     const created = await createQr({
-      title, destinationUrl: destinationUrl.trim(), lifetimeMode, expiresAt,
+      title, destination: dest.destination, lifetimeMode, expiresAt,
       team, ownerId: user.id, createdBy: user.id,
     });
     res.status(201).json({ qr: { ...created, public_url: publicUrl(created.public_token) } });
@@ -229,8 +354,9 @@ export function registerQrApi(app: express.Express, { asyncHandler, sendError }:
     if (!user) return sendError(res, 401, "Not signed in.");
     const qr = await loadScoped(res, String(req.params.id));
     if (!qr) return;
-    if (!isSafeHttpUrl(req.body?.destinationUrl)) return sendError(res, 400, "Enter a valid http(s) destination URL.");
-    const updated = await updateDestination(qr.qr_id, req.body.destinationUrl.trim(), user.id);
+    const dest = buildDestination(req.body);
+    if (!dest.ok) return sendError(res, 400, dest.error);
+    const updated = await updateDestination(qr.qr_id, dest.destination, user.id);
     res.json({ qr: { ...updated!, public_url: publicUrl(updated!.public_token) } });
   }));
 
@@ -272,5 +398,15 @@ export function registerQrApi(app: express.Express, { asyncHandler, sendError }:
     if (!qr) return;
     const svg = qrSvg(publicUrl(qr.public_token), { scale: 10, quiet: 4, title: qr.title });
     res.set("Content-Type", "image/svg+xml; charset=utf-8").set("Cache-Control", "no-store").send(svg);
+  }));
+
+  // Form submissions, for the code's department (CT-06 / AT-09).
+  app.get("/api/qr/:id/submissions", asyncHandler(async (req, res) => {
+    const user = userOf(res);
+    if (!user) return sendError(res, 401, "Not signed in.");
+    const qr = await loadScoped(res, String(req.params.id));
+    if (!qr) return;
+    const rows = await listSubmissions(qr.qr_id);
+    res.json({ submissions: rows });
   }));
 }

@@ -1,8 +1,13 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { QrCode, Plus, Search, ShieldCheck, ExternalLink, Loader2 } from 'lucide-react'
-import { qrApi, type QrCode as Qr, type QrLifetimeMode } from '@/lib/qr-api'
+import { qrApi, type QrCode as Qr, type QrLifetimeMode, type DestinationPayload } from '@/lib/qr-api'
 import { useQrAccess } from './QrAccess'
+import DestinationEditor, { emptyDestination } from './DestinationEditor'
+
+const TYPE_LABEL: Record<string, string> = {
+  url: 'Link', profile: 'Profile', contact: 'Contact', file: 'File', form: 'Form',
+}
 
 function domainOf(url: string): string {
   try { return new URL(url).hostname } catch { return url }
@@ -108,8 +113,11 @@ export default function QrDashboard() {
                     {q.team && <div className="text-[11px] text-muted-foreground">{cap(q.team)}</div>}
                   </td>
                   <td className="px-4 py-3">
+                    <span className="text-[10px] px-1.5 py-0.5 rounded bg-indigo-50 text-indigo-700 mr-1.5">{TYPE_LABEL[q.destination_type]}</span>
                     <span className="inline-flex items-center gap-1 text-muted-foreground">
-                      {domainOf(q.destination_url)} <ExternalLink className="w-3 h-3" />
+                      {q.destination_type === 'url'
+                        ? <>{domainOf(q.destination_url)} <ExternalLink className="w-3 h-3" /></>
+                        : (q.destination_config.displayName || q.destination_config.contact?.name || q.destination_config.file?.title || '—')}
                     </span>
                   </td>
                   <td className="px-4 py-3">
@@ -184,12 +192,12 @@ function AccessPanel() {
   )
 }
 
-/* ─── Create a redirect QR ────────────────────────────────────────────────── */
+/* ─── Create a QR (any destination type) ──────────────────────────────────── */
 function CreateForm({ team, canChooseTeam, onCreated, onCancel }: {
   team: string | null; canChooseTeam: boolean; onCreated: () => void; onCancel: () => void
 }) {
   const [title, setTitle] = useState('')
-  const [url, setUrl] = useState('https://')
+  const [dest, setDest] = useState<DestinationPayload>(emptyDestination('url'))
   const [mode, setMode] = useState<QrLifetimeMode>('permanent')
   const [expiresAt, setExpiresAt] = useState('')
   const [teamChoice, setTeamChoice] = useState(team ?? '')
@@ -199,7 +207,7 @@ function CreateForm({ team, canChooseTeam, onCreated, onCancel }: {
   const submit = () => {
     setErr(null); setBusy(true)
     qrApi.create({
-      title, destinationUrl: url, lifetimeMode: mode,
+      title, ...dest, lifetimeMode: mode,
       expiresAt: mode === 'temporary' ? expiresAt : null,
       team: canChooseTeam && teamChoice ? teamChoice : undefined,
     })
@@ -210,16 +218,15 @@ function CreateForm({ team, canChooseTeam, onCreated, onCancel }: {
 
   return (
     <div className="hub-card space-y-3">
-      <h2 className="text-sm font-semibold text-foreground">New redirect QR</h2>
-      <div className="grid sm:grid-cols-2 gap-3">
-        <div>
-          <label className="hub-label">Name *</label>
-          <input className="hub-input" value={title} onChange={e => setTitle(e.target.value)} placeholder="Admissions poster 2026" />
-        </div>
-        <div>
-          <label className="hub-label">Destination URL *</label>
-          <input className="hub-input" value={url} onChange={e => setUrl(e.target.value)} placeholder="https://paruluniversity.ac.in/…" />
-        </div>
+      <h2 className="text-sm font-semibold text-foreground">New QR code</h2>
+      <div>
+        <label className="hub-label">Name *</label>
+        <input className="hub-input" value={title} onChange={e => setTitle(e.target.value)} placeholder="Admissions poster 2026" />
+      </div>
+
+      <DestinationEditor value={dest} onChange={setDest} />
+
+      <div className="grid sm:grid-cols-2 gap-3 pt-1">
         <div>
           <label className="hub-label">Lifetime</label>
           <select className="hub-input" value={mode} onChange={e => setMode(e.target.value as QrLifetimeMode)}>

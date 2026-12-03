@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { generateToken, resolveStatus, teamHasAccess } from "./qr-db.js";
+import { generateToken, resolveStatus, teamHasAccess, storedUrl, normalizeConfig } from "./qr-db.js";
 
 describe("QR token (QR-01 / PR-01)", () => {
   it("is opaque, URL-safe and unpredictable", () => {
@@ -53,5 +53,29 @@ describe("teamHasAccess — department admin/manager gate", () => {
   it("does NOT admit a plain member of an enabled department", () => {
     expect(teamHasAccess("user", "media", ["media"])).toBe(false);
     expect(teamHasAccess("outreach_editor", "outreach", ["outreach"])).toBe(false);
+  });
+});
+
+describe("storedUrl / normalizeConfig — typed destinations (CT-01…06)", () => {
+  it("stores a resolve URL only for url and file types", () => {
+    expect(storedUrl({ type: "url", url: "https://a.test" })).toBe("https://a.test");
+    expect(storedUrl({ type: "file", config: { file: { url: "https://f.test/x.pdf" } } })).toBe("https://f.test/x.pdf");
+    expect(storedUrl({ type: "profile", config: { displayName: "X" } })).toBe("");
+    expect(storedUrl({ type: "contact", config: { contact: { name: "Y" } } })).toBe("");
+    expect(storedUrl({ type: "form", config: { form: { fields: [] } } })).toBe("");
+  });
+
+  it("keeps only the content block matching the type", () => {
+    const cfg = normalizeConfig({ type: "profile", config: {
+      displayName: "Dr X", links: [{ label: "W", url: "https://w.test" }],
+      contact: { name: "leak" }, // belongs to another type — must be dropped
+    } });
+    expect(cfg.displayName).toBe("Dr X");
+    expect(cfg.links).toHaveLength(1);
+    expect(cfg.contact).toBeUndefined();
+  });
+
+  it("maps a bare url onto the url block", () => {
+    expect(normalizeConfig({ type: "url", url: "https://z.test" }).url).toBe("https://z.test");
   });
 });

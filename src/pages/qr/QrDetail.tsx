@@ -1,9 +1,13 @@
 import { useCallback, useEffect, useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import {
-  ArrowLeft, Copy, Check, Download, Pause, Play, Archive, Loader2, History, Pencil,
+  ArrowLeft, Copy, Check, Download, Pause, Play, Archive, Loader2, History, Pencil, ExternalLink, Inbox,
 } from 'lucide-react'
-import { qrApi, type QrCode, type QrVersion, type QrAuditEntry, type QrLifetimeMode } from '@/lib/qr-api'
+import {
+  qrApi, type QrCode, type QrVersion, type QrAuditEntry, type QrLifetimeMode,
+  type DestinationPayload, type QrSubmission,
+} from '@/lib/qr-api'
+import DestinationEditor from './DestinationEditor'
 
 const cap = (s: string) => s ? s[0].toUpperCase() + s.slice(1) : s
 
@@ -50,6 +54,8 @@ export default function QrDetail() {
           <Lifecycle qr={qr} onChanged={load} />
         </div>
       </div>
+
+      {qr.destination_type === 'form' && <Submissions id={qr.qr_id} />}
 
       <VersionsAndAudit versions={versions} audit={audit} />
     </div>
@@ -116,27 +122,66 @@ function PublicUrl({ url }: { url: string }) {
 
 /* ─── Edit destination — URL/token stay the same ──────────────────────────── */
 function Destination({ qr, onSaved }: { qr: QrCode; onSaved: () => void }) {
-  const [url, setUrl] = useState(qr.destination_url)
+  const [dest, setDest] = useState<DestinationPayload>({
+    destinationType: qr.destination_type,
+    destinationUrl: qr.destination_url || undefined,
+    config: qr.destination_config,
+  })
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState<string | null>(null)
-  const dirty = url.trim() !== qr.destination_url
 
   const save = () => {
     setErr(null); setBusy(true)
-    qrApi.updateDestination(qr.qr_id, url.trim()).then(onSaved).catch(e => setErr(e.message)).finally(() => setBusy(false))
+    qrApi.updateDestination(qr.qr_id, dest).then(onSaved).catch(e => setErr(e.message)).finally(() => setBusy(false))
   }
   return (
     <div>
-      <label className="hub-label flex items-center gap-1.5"><Pencil className="w-3.5 h-3.5" /> Destination</label>
-      <div className="flex items-center gap-2 mt-1">
-        <input className="hub-input flex-1" value={url} onChange={e => setUrl(e.target.value)} />
-        <button onClick={save} disabled={!dirty || busy}
-          className="text-sm px-3 py-2 rounded-lg bg-indigo-600 text-white hover:opacity-90 disabled:opacity-40">
-          {busy ? 'Saving…' : 'Update'}
-        </button>
-      </div>
+      <label className="hub-label flex items-center gap-1.5 mb-1"><Pencil className="w-3.5 h-3.5" /> Destination</label>
+      <DestinationEditor value={dest} onChange={setDest} />
       {err && <p className="text-xs text-rose-600 mt-1">{err}</p>}
-      <p className="text-[11px] text-muted-foreground mt-1">Updating the destination publishes a new version — the printed QR is unaffected.</p>
+      <div className="flex items-center gap-3 mt-2">
+        <button onClick={save} disabled={busy}
+          className="text-sm px-3 py-2 rounded-lg bg-indigo-600 text-white hover:opacity-90 disabled:opacity-40">
+          {busy ? 'Saving…' : 'Publish update'}
+        </button>
+        <a href={qr.public_url} target="_blank" rel="noreferrer"
+          className="inline-flex items-center gap-1 text-xs text-muted-foreground hover:text-foreground">
+          <ExternalLink className="w-3.5 h-3.5" /> Open public page
+        </a>
+      </div>
+      <p className="text-[11px] text-muted-foreground mt-1">Publishing a change creates a new version — the printed QR is unaffected.</p>
+    </div>
+  )
+}
+
+/* ─── Form submissions ────────────────────────────────────────────────────── */
+function Submissions({ id }: { id: string }) {
+  const [rows, setRows] = useState<QrSubmission[]>([])
+  const [loading, setLoading] = useState(true)
+  useEffect(() => { qrApi.submissions(id).then(r => setRows(r.submissions)).catch(() => {}).finally(() => setLoading(false)) }, [id])
+  const keys = Array.from(new Set(rows.flatMap(r => Object.keys(r.data))))
+  return (
+    <div className="hub-card">
+      <h2 className="text-sm font-semibold text-foreground mb-3 flex items-center gap-1.5"><Inbox className="w-4 h-4" /> Responses ({rows.length})</h2>
+      {loading ? <p className="text-xs text-muted-foreground">Loading…</p>
+        : rows.length === 0 ? <p className="text-xs text-muted-foreground">No responses yet.</p>
+        : (
+          <div className="overflow-x-auto">
+            <table className="w-full text-xs">
+              <thead><tr className="text-left text-muted-foreground border-b border-border">
+                <th className="py-2 pr-3">When</th>{keys.map(k => <th key={k} className="py-2 pr-3">{k}</th>)}
+              </tr></thead>
+              <tbody>
+                {rows.map(r => (
+                  <tr key={r.id} className="border-b border-border/60">
+                    <td className="py-2 pr-3 text-muted-foreground whitespace-nowrap">{new Date(r.created_at).toLocaleString()}</td>
+                    {keys.map(k => <td key={k} className="py-2 pr-3">{r.data[k] ?? ''}</td>)}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
     </div>
   )
 }
