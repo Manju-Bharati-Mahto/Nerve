@@ -44,7 +44,7 @@ export type QrUsageMode = "unlimited" | "single" | "total" | "recurring";
 export type QrResetPeriod = "none" | "day" | "week" | "month";
 
 /** QR artwork branding (UX-01). */
-export interface QrAppearance { dark?: string; light?: string; scale?: number }
+export interface QrAppearance { dark?: string; light?: string; scale?: number; logo?: string }
 export type QrDurationUnit = "minute" | "hour" | "day" | "week" | "month";
 
 /** Minutes for a duration unit (months ≈ 30d; a precise month needs calendar math, QR-20). */
@@ -93,6 +93,9 @@ export interface QrCode {
   appearance: QrAppearance;
   lifetime_mode: QrLifetimeMode;
   expires_at: string | null;
+  start_rule: string | null;
+  duration_minutes: number | null;
+  first_access_at: string | null;
   state: QrState;
   usage_mode: QrUsageMode;
   usage_limit: number | null;
@@ -221,6 +224,11 @@ export async function bootstrapQrDatabase(): Promise<void> {
     // Stable external reference for bulk upsert (BL-02).
     await client.query(`ALTER TABLE qr_codes ADD COLUMN IF NOT EXISTS external_ref TEXT`);
     await client.query(`CREATE INDEX IF NOT EXISTS idx_qr_external_ref ON qr_codes(team, external_ref)`);
+
+    // First-access timer (QR-19): expiry begins on first successful open.
+    await client.query(`ALTER TABLE qr_codes ADD COLUMN IF NOT EXISTS start_rule       TEXT`);
+    await client.query(`ALTER TABLE qr_codes ADD COLUMN IF NOT EXISTS duration_minutes INTEGER`);
+    await client.query(`ALTER TABLE qr_codes ADD COLUMN IF NOT EXISTS first_access_at  TIMESTAMPTZ`);
 
     // Usage / redemption policy (QR-11…22), added over the earlier schema.
     await client.query(`ALTER TABLE qr_codes ADD COLUMN IF NOT EXISTS usage_mode     TEXT    NOT NULL DEFAULT 'unlimited'`);
@@ -634,6 +642,13 @@ export interface CreateQrInput {
   createdBy: string | null;
   state?: QrState;
   externalRef?: string | null;
+  startRule?: string | null;        // 'first_access' defers expiry to first open
+  durationMinutes?: number | null;  // used when startRule = 'first_access'
+}
+
+const UNIT_MIN: Record<QrDurationUnit, number> = { minute: 1, hour: 60, day: 1440, week: 10080, month: 43200 };
+export function durationMinutes(value: number, unit: QrDurationUnit): number {
+  return value * UNIT_MIN[unit];
 }
 
 /** Find a code by its external reference within a department (bulk upsert, BL-02). */
@@ -665,10 +680,12 @@ export async function createQr(input: CreateQrInput): Promise<QrCode> {
     await client.query(
       `INSERT INTO qr_codes
          (qr_id, public_token, title, destination_type, destination_url, destination_config,
-          lifetime_mode, expires_at, state, team, owner_id, created_by, current_version_id, external_ref)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14)`,
+          lifetime_mode, expires_at, state, team, owner_id, created_by, current_version_id, external_ref,
+          start_rule, duration_minutes)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16)`,
       [qrId, token, input.title, type, url, JSON.stringify(config),
-       input.lifetimeMode, input.expiresAt, input.state ?? "active", input.team, input.ownerId, input.createdBy, versionId, input.externalRef ?? null],
+       input.lifetimeMode, input.expiresAt, input.state ?? "active", input.team, input.ownerId, input.createdBy, versionId,
+       input.externalRef ?? null, input.startRule ?? null, input.durationMinutes ?? null],
     );
     await client.query(
       `INSERT INTO qr_versions (version_id, qr_id, destination_type, destination_url, destination_config, created_by)
@@ -826,6 +843,13 @@ export async function redeem(qrId: string, nonce: string, now: Date = new Date()
       await client.query(
         `UPDATE qr_codes SET used_total = used_total + 1, period_used = $1, period_key = $2, updated_at = now() WHERE qr_id = $3`,
         [newPeriodUsed, newPeriodKey, qrId]);
+    }
+    // First-access timer (QR-19): start the clock on the first successful open,
+    // atomically, whatever the usage mode.
+    if (qr.start_rule === "first_access" && !qr.first_access_at && qr.duration_minutes) {
+      const exp = new Date(now.getTime() + qr.duration_minutes * 60000).toISOString();
+      await client.query(`UPDATE qr_codes SET first_access_at = $1, expires_at = $2, updated_at = now() WHERE qr_id = $3`,
+        [now.toISOString(), exp, qrId]);
     }
     await client.query(`UPDATE qr_quota_nonces SET redeemed = true WHERE nonce = $1`, [nonce]);
     await client.query("COMMIT");

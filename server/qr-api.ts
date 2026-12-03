@@ -28,7 +28,7 @@ import {
   getQrByToken, grantUser, isDeptManager, isSafeDestinationUrl, isUserGranted, issueNonce, listPendingChanges, listQrs,
   listSubmissions, listTeamMembers, logEvent, redeem, rejectPendingChange, resetQuota, resolveStatus, restoreVersion,
   revokeUser, setApprovalTeams, setAppearance, setBlockedHosts, setEnabledTeams, setLifetime, setState, setUsagePolicy,
-  transferOwner, updateDestination, usageSummary, computeExpiry,
+  transferOwner, updateDestination, usageSummary, computeExpiry, durationMinutes,
   type QrCode, type QrDestinationInput, type QrDestinationType, type QrDurationUnit, type QrLifetimeMode, type QrResetPeriod,
   type QrState, type QrUsageMode,
 } from "./qr-db.js";
@@ -189,11 +189,16 @@ export function registerQrApi(app: express.Express, { asyncHandler, sendError }:
     if (!qr) return statusPage(res, 404, "Code not recognised", "This QR code is not active on Parul Nerve.");
     if (await gateBlocked(res, qr)) return;
 
-    // Unlimited codes open directly. A restricted code shows a confirmation gate
-    // that leaks nothing (QR-12); the explicit POST /redeem consumes an allowance.
-    if (qr.usage_mode === "unlimited") return deliver(res, qr, token, lang);
+    // A first-access code must gate even when unlimited, so the explicit POST
+    // starts its timer rather than a bot/preview (QR-19).
+    const needsFirstAccess = qr.start_rule === "first_access" && !qr.first_access_at;
 
-    if (usageSummary(qr).remaining === 0) {
+    // Unlimited codes open directly. A restricted or first-access code shows a
+    // confirmation gate that leaks nothing (QR-12); the explicit POST /redeem
+    // consumes an allowance and/or starts the timer.
+    if (qr.usage_mode === "unlimited" && !needsFirstAccess) return deliver(res, qr, token, lang);
+
+    if (qr.usage_mode !== "unlimited" && usageSummary(qr).remaining === 0) {
       await logEvent(qr.qr_id, "quota_denied", "exhausted");
       return page(res, renderLimit(qr, token, remainingLabel(qr), lang));
     }
@@ -471,11 +476,16 @@ export function registerQrApi(app: express.Express, { asyncHandler, sendError }:
     if (primaryUrl && !isSafeDestinationUrl(primaryUrl, denylist)) return sendError(res, 400, "That destination host is blocked by the Super Admin.");
 
     let expiresAt: string | null = null;
+    let startRule: string | null = null;
+    let durationMins: number | null = null;
     if (lifetimeMode === "temporary") {
       const dv = Number(req.body?.durationValue);
       const du = req.body?.durationUnit as QrDurationUnit;
-      if (Number.isInteger(dv) && dv > 0 && ["minute", "hour", "day", "week", "month"].includes(du)) {
-        expiresAt = computeExpiry(dv, du);   // custom duration from now (QR-18)
+      const hasDuration = Number.isInteger(dv) && dv > 0 && ["minute", "hour", "day", "week", "month"].includes(du);
+      if (req.body?.startRule === "first_access" && hasDuration) {
+        startRule = "first_access"; durationMins = durationMinutes(dv, du);   // expiry begins on first open (QR-19)
+      } else if (hasDuration) {
+        expiresAt = computeExpiry(dv, du);                                    // custom duration from now (QR-18)
       } else {
         const when = typeof expiresAtRaw === "string" ? new Date(expiresAtRaw) : null;
         if (!when || Number.isNaN(when.getTime())) return sendError(res, 400, "A temporary code needs an expiry date/time or a duration.");
@@ -493,7 +503,7 @@ export function registerQrApi(app: express.Express, { asyncHandler, sendError }:
     }
 
     const created = await createQr({
-      title, destination: dest.destination, lifetimeMode, expiresAt,
+      title, destination: dest.destination, lifetimeMode, expiresAt, startRule, durationMinutes: durationMins,
       team, ownerId: user.id, createdBy: user.id,
     });
     res.status(201).json({ qr: { ...created, public_url: publicUrl(created.public_token) } });
@@ -647,7 +657,7 @@ export function registerQrApi(app: express.Express, { asyncHandler, sendError }:
     const a = qr.appearance ?? {};
     const svg = qrSvg(publicUrl(qr.public_token), {
       scale: typeof a.scale === "number" ? a.scale : 10, quiet: 4, title: qr.title,
-      dark: a.dark || "#000000", light: a.light || "#ffffff",
+      dark: a.dark || "#000000", light: a.light || "#ffffff", logo: a.logo,
     });
     res.set("Content-Type", "image/svg+xml; charset=utf-8").set("Cache-Control", "no-store").send(svg);
   }));
@@ -664,7 +674,9 @@ export function registerQrApi(app: express.Express, { asyncHandler, sendError }:
     const light = hex(req.body?.light, "#ffffff");
     const scale = Math.min(20, Math.max(4, Number(req.body?.scale) || 10));
     if (contrastRatio(dark, light) < 3) return sendError(res, 400, "Those colours are too low-contrast to scan reliably — pick a darker foreground or lighter background.");
-    const updated = await setAppearance(qr.qr_id, { dark, light, scale }, user.id);
+    const logoRaw = req.body?.logo;
+    const logo = typeof logoRaw === "string" && /^(https:\/\/|data:image\/)/i.test(logoRaw.trim()) ? logoRaw.trim() : undefined;
+    const updated = await setAppearance(qr.qr_id, { dark, light, scale, logo }, user.id);
     res.json({ qr: { ...updated!, public_url: publicUrl(updated!.public_token) } });
   }));
 
@@ -677,7 +689,7 @@ export function registerQrApi(app: express.Express, { asyncHandler, sendError }:
     if (!qr) return;
     const a = qr.appearance ?? {};
     const mm = Math.min(120, Math.max(15, Number(req.query.mm) || 40));
-    const svg = qrSvg(publicUrl(qr.public_token), { scale: 12, quiet: 4, title: qr.title, dark: a.dark || "#000000", light: a.light || "#ffffff" });
+    const svg = qrSvg(publicUrl(qr.public_token), { scale: 12, quiet: 4, title: qr.title, dark: a.dark || "#000000", light: a.light || "#ffffff", logo: a.logo });
     const url = publicUrl(qr.public_token);
     res.set("Content-Type", "text/html; charset=utf-8").send(
       `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>${qr.title.replace(/[<&]/g, "")} — print</title>

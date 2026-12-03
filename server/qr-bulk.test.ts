@@ -41,7 +41,9 @@ describe("validateBulkRow (BL-05)", () => {
   });
 
   it("captures an external reference for upsert (BL-02)", () => {
-    const r = validateBulkRow({ external_reference_id: "STU-7", name: "X", url: "https://a.test" }, ctx);
+    // validateBulkRow sees rows AFTER parseSheet has mapped headers, so the
+    // spreadsheet's "external_reference_id" column arrives as external_ref.
+    const r = validateBulkRow({ external_ref: "STU-7", name: "X", url: "https://a.test" }, ctx);
     expect(r.ok).toBe(true);
     if (r.ok) { expect(r.value.externalRef).toBe("STU-7"); expect(r.value.create.externalRef).toBe("STU-7"); }
   });

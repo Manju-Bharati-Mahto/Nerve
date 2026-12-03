@@ -113,6 +113,7 @@ function QrArtwork({ qr, onChanged }: { qr: QrCode; onChanged: () => void }) {
   const svgUrl = `${qrApi.svgUrl(id)}?v=${encodeURIComponent(qr.updated_at)}`
   const [dark, setDark] = useState(qr.appearance?.dark || '#000000')
   const [light, setLight] = useState(qr.appearance?.light || '#ffffff')
+  const [logo, setLogo] = useState(qr.appearance?.logo || '')
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState<string | null>(null)
 
@@ -133,7 +134,7 @@ function QrArtwork({ qr, onChanged }: { qr: QrCode; onChanged: () => void }) {
   }
   const applyColours = () => {
     setErr(null); setBusy(true)
-    qrApi.setAppearance(id, { dark, light, scale: qr.appearance?.scale ?? 10 })
+    qrApi.setAppearance(id, { dark, light, scale: qr.appearance?.scale ?? 10, logo: logo.trim() || undefined })
       .then(onChanged).catch(e => setErr(e.message)).finally(() => setBusy(false))
   }
 
@@ -154,6 +155,9 @@ function QrArtwork({ qr, onChanged }: { qr: QrCode; onChanged: () => void }) {
           <label className="flex items-center gap-1.5">Light <input type="color" value={light} onChange={e => setLight(e.target.value)} className="w-7 h-7 rounded border border-border" /></label>
           <button onClick={applyColours} disabled={busy} className="text-xs px-2.5 py-1.5 rounded-lg border border-border hover:bg-accent">Apply</button>
         </div>
+        <input className="hub-input text-xs" placeholder="Centre logo — https:// image URL (optional)"
+          value={logo} onChange={e => setLogo(e.target.value)} aria-label="Centre logo image URL" />
+        <p className="text-[10px] text-muted-foreground text-center">A logo switches the code to high error-correction (H) so it still scans.</p>
         {err && <p className="text-[11px] text-rose-600 text-center">{err}</p>}
       </div>
       <p className="text-[11px] text-muted-foreground text-center">SVG, PNG and print all resolve to the same URL.</p>

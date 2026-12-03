@@ -493,6 +493,7 @@ function CreateForm({ team, canChooseTeam, onCreated, onCancel }: {
   const [durKind, setDurKind] = useState<'duration' | 'date'>('duration')
   const [durValue, setDurValue] = useState('7')
   const [durUnit, setDurUnit] = useState<'minute' | 'hour' | 'day' | 'week' | 'month'>('day')
+  const [firstAccess, setFirstAccess] = useState(false)
   const [expiresAt, setExpiresAt] = useState('')
   const [teamChoice, setTeamChoice] = useState(team ?? '')
   const [busy, setBusy] = useState(false)
@@ -506,6 +507,7 @@ function CreateForm({ team, canChooseTeam, onCreated, onCancel }: {
       expiresAt: temp && durKind === 'date' ? expiresAt : null,
       durationValue: temp && durKind === 'duration' && durValue ? Number(durValue) : undefined,
       durationUnit: temp && durKind === 'duration' ? durUnit : undefined,
+      startRule: temp && durKind === 'duration' && firstAccess ? 'first_access' : undefined,
       team: canChooseTeam && teamChoice ? teamChoice : undefined,
     })
       .then(onCreated)
@@ -545,6 +547,10 @@ function CreateForm({ team, canChooseTeam, onCreated, onCancel }: {
                   <select className="hub-input w-28" value={durUnit} onChange={e => setDurUnit(e.target.value as typeof durUnit)}>
                     <option value="minute">minutes</option><option value="hour">hours</option><option value="day">days</option><option value="week">weeks</option><option value="month">months</option>
                   </select>
+                  <label className="text-xs text-muted-foreground inline-flex items-center gap-1.5">
+                    <input type="checkbox" checked={firstAccess} onChange={e => setFirstAccess(e.target.checked)} />
+                    Start the countdown on first open
+                  </label>
                 </>
               ) : (
                 <input type="datetime-local" className="hub-input flex-1" value={expiresAt} onChange={e => setExpiresAt(e.target.value)} />
