@@ -31,7 +31,9 @@ export default defineConfig(() => ({
       },
       // Dynamic QR resolver: a scanned code hits /q/{token} on the API, not the
       // SPA. Mirrors the nginx /q/ block in production (see nginx/nerve.conf).
-      "/q": {
+      // Anchored regex: a bare "/q" key is a PREFIX match and would also swallow
+      // the SPA's own /qr route (a refresh on /qr then hit Express → 404).
+      "^/q/": {
         target: "http://127.0.0.1:3001",
         changeOrigin: true,
       },
