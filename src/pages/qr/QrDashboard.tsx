@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { QrCode, Plus, Search, ShieldCheck, ExternalLink, Loader2, Upload, Download, FileSpreadsheet, BarChart3 } from 'lucide-react'
-import { qrApi, type QrCode as Qr, type QrLifetimeMode, type DestinationPayload, type BulkSummary, type BulkRow, type QrAnalytics } from '@/lib/qr-api'
+import { QrCode, Plus, Search, ShieldCheck, ExternalLink, Loader2, Upload, Download, FileSpreadsheet, BarChart3, Users } from 'lucide-react'
+import { qrApi, type QrCode as Qr, type QrLifetimeMode, type DestinationPayload, type BulkSummary, type BulkRow, type QrAnalytics, type QrTeamMember } from '@/lib/qr-api'
 import { useQrAccess } from './QrAccess'
 import DestinationEditor, { emptyDestination } from './DestinationEditor'
 
@@ -64,6 +64,7 @@ export default function QrDashboard() {
       </div>
 
       {access?.canManageAccess && <AccessPanel />}
+      {access?.canManageTeam && <TeamAccessPanel />}
 
       <AnalyticsPanel />
 
@@ -196,6 +197,56 @@ function AccessPanel() {
         </button>
         {saved && <span className="text-xs text-emerald-600">Saved. Super Admin always has access.</span>}
       </div>
+    </div>
+  )
+}
+
+/* ─── Team access (department admin/manager grants users) ──────────────────── */
+function TeamAccessPanel() {
+  const [members, setMembers] = useState<QrTeamMember[]>([])
+  const [team, setTeam] = useState('')
+  const [busyId, setBusyId] = useState<string | null>(null)
+
+  useEffect(() => { qrApi.teamAccess().then(r => { setTeam(r.team); setMembers(r.members) }).catch(() => {}) }, [])
+
+  const toggle = (m: QrTeamMember) => {
+    setBusyId(m.id)
+    qrApi.setTeamAccess(m.id, !m.granted)
+      .then(() => setMembers(ms => ms.map(x => x.id === m.id ? { ...x, granted: !x.granted } : x)))
+      .finally(() => setBusyId(null))
+  }
+
+  return (
+    <div className="hub-card space-y-3 border-indigo-200">
+      <div className="flex items-center gap-2">
+        <Users className="w-4 h-4 text-indigo-600" />
+        <h2 className="text-sm font-semibold text-foreground">Team access</h2>
+        <span className="text-[11px] text-muted-foreground">Choose who in {cap(team) || 'your team'} can use QR codes.</span>
+      </div>
+      {members.length === 0 ? (
+        <p className="text-xs text-muted-foreground">No other members in your department.</p>
+      ) : (
+        <ul className="divide-y divide-border">
+          {members.map(m => (
+            <li key={m.id} className="flex items-center justify-between py-2 text-sm">
+              <div>
+                <span className="text-foreground">{m.full_name || m.email}</span>
+                <span className="text-[11px] text-muted-foreground ml-2">{m.role.replace(/_/g, ' ')}</span>
+              </div>
+              {m.is_manager ? (
+                <span className="text-[11px] text-emerald-600">Always has access</span>
+              ) : (
+                <button onClick={() => toggle(m)} disabled={busyId === m.id}
+                  className={`text-xs px-3 py-1 rounded-full border transition-colors ${
+                    m.granted ? 'bg-indigo-600 text-white border-indigo-600' : 'bg-background text-muted-foreground border-border hover:border-indigo-300'}`}>
+                  {m.granted ? 'Has access' : 'No access'}
+                </button>
+              )}
+            </li>
+          ))}
+        </ul>
+      )}
+      <p className="text-[11px] text-muted-foreground">Admins and managers of this department always have access. You can grant or remove it for everyone else.</p>
     </div>
   )
 }

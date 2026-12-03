@@ -223,6 +223,17 @@ export async function bootstrapQrDatabase(): Promise<void> {
         created_at TIMESTAMPTZ NOT NULL DEFAULT now()
       )
     `);
+
+    // Per-user grants a department admin/manager hands out within their team,
+    // once a Super Admin has switched the department on.
+    await client.query(`
+      CREATE TABLE IF NOT EXISTS qr_user_grants (
+        user_id    TEXT PRIMARY KEY,
+        team       TEXT,
+        granted_by TEXT,
+        created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+      )
+    `);
   } finally {
     client.release();
   }
@@ -369,6 +380,37 @@ export function isDeptManager(role: string): boolean {
 export function teamHasAccess(role: string, team: string | null, enabled: string[]): boolean {
   if (role === "super_admin") return true;
   return !!team && enabled.includes(team) && isDeptManager(role);
+}
+
+/* ─── per-user grants within a department (delegated to its admin/manager) ── */
+
+export interface QrTeamMember { id: string; full_name: string; email: string; role: string; granted: boolean; is_manager: boolean }
+
+export async function isUserGranted(userId: string): Promise<boolean> {
+  const res = await pool.query(`SELECT 1 FROM qr_user_grants WHERE user_id = $1`, [userId]);
+  return (res.rowCount ?? 0) > 0;
+}
+
+export async function grantUser(userId: string, team: string | null, grantedBy: string): Promise<void> {
+  await pool.query(
+    `INSERT INTO qr_user_grants (user_id, team, granted_by) VALUES ($1,$2,$3)
+     ON CONFLICT (user_id) DO UPDATE SET team = EXCLUDED.team, granted_by = EXCLUDED.granted_by`,
+    [userId, team, grantedBy],
+  );
+}
+
+export async function revokeUser(userId: string): Promise<void> {
+  await pool.query(`DELETE FROM qr_user_grants WHERE user_id = $1`, [userId]);
+}
+
+/** A department's members, each flagged with current access (manager = implicit). */
+export async function listTeamMembers(team: string): Promise<QrTeamMember[]> {
+  const res = await pool.query<{ id: string; full_name: string; email: string; role: string; granted: boolean }>(
+    `SELECT u.id, u.full_name, u.email, u.role, (g.user_id IS NOT NULL) AS granted
+       FROM users u LEFT JOIN qr_user_grants g ON g.user_id = u.id
+      WHERE u.team = $1 AND u.role <> 'super_admin'
+      ORDER BY u.full_name`, [team]);
+  return res.rows.map(r => ({ ...r, is_manager: isDeptManager(r.role) }));
 }
 
 /**

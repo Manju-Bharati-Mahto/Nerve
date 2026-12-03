@@ -24,8 +24,9 @@ import {
 } from "./qr-bulk.js";
 import {
   addSubmission, analyticsForQr, analyticsOverview, createQr, getEnabledTeams, getKnownTeams, getQrById,
-  getQrByToken, issueNonce, listQrs, listSubmissions, logEvent, redeem, resetQuota, resolveStatus,
-  setEnabledTeams, setLifetime, setState, setUsagePolicy, teamHasAccess, updateDestination, usageSummary,
+  getQrByToken, grantUser, isDeptManager, isUserGranted, issueNonce, listQrs, listSubmissions, listTeamMembers,
+  logEvent, redeem, resetQuota, resolveStatus, revokeUser,
+  setEnabledTeams, setLifetime, setState, setUsagePolicy, updateDestination, usageSummary,
   type QrCode, type QrDestinationInput, type QrDestinationType, type QrLifetimeMode, type QrResetPeriod,
   type QrState, type QrUsageMode,
 } from "./qr-db.js";
@@ -272,6 +273,18 @@ export function registerQrApi(app: express.Express, { asyncHandler, sendError }:
     return u ? { id: u.id, role: u.role, team: u.team ?? null } : null;
   };
 
+  // Two-level access: a Super Admin switches a department on and has everything;
+  // a department's admin/manager then has access AND may grant it to users in
+  // their team; a plain member has access only once granted.
+  async function accessFor(user: CurrentUser): Promise<{ canAccess: boolean; canManageAccess: boolean; canManageTeam: boolean; deptOn: boolean }> {
+    if (user.role === "super_admin") return { canAccess: true, canManageAccess: true, canManageTeam: false, deptOn: true };
+    const enabled = await getEnabledTeams();
+    const deptOn = !!user.team && enabled.includes(user.team);
+    const manager = isDeptManager(user.role);
+    const granted = deptOn && !manager ? await isUserGranted(user.id) : false;
+    return { canAccess: deptOn && (manager || granted), canManageAccess: false, canManageTeam: deptOn && manager, deptOn };
+  }
+
   // Resolve a QR for a caller, enforcing department scope. Returns the row, or
   // null after already sending the right error.
   async function loadScoped(res: express.Response, id: string): Promise<QrCode | null> {
@@ -291,10 +304,12 @@ export function registerQrApi(app: express.Express, { asyncHandler, sendError }:
   app.get("/api/qr/access/me", asyncHandler(async (_req, res) => {
     const user = userOf(res);
     if (!user) return sendError(res, 401, "Not signed in.");
+    const a = await accessFor(user);
     const enabled = await getEnabledTeams();
     res.json({
-      canAccess: teamHasAccess(user.role, user.team, enabled),
-      canManageAccess: user.role === "super_admin",
+      canAccess: a.canAccess,
+      canManageAccess: a.canManageAccess,
+      canManageTeam: a.canManageTeam,
       team: user.team,
       enabledTeams: enabled,
     });
@@ -317,13 +332,50 @@ export function registerQrApi(app: express.Express, { asyncHandler, sendError }:
     res.json({ enabledTeams: saved });
   }));
 
+  /* ─── per-user access within a department (delegated to its lead) ──────── */
+
+  // Resolve which team the caller manages: their own, or (Super Admin) ?team.
+  function managedTeam(user: CurrentUser, requested: unknown): string | null {
+    if (user.role === "super_admin") return typeof requested === "string" && requested ? requested : null;
+    return user.team;
+  }
+
+  app.get("/api/qr/team-access", asyncHandler(async (req, res) => {
+    const user = userOf(res);
+    if (!user) return sendError(res, 401, "Not signed in.");
+    const a = await accessFor(user);
+    if (!a.canManageTeam && user.role !== "super_admin") return sendError(res, 403, "Only a department admin or manager can grant access.");
+    const team = managedTeam(user, req.query.team);
+    if (!team) return sendError(res, 400, "No department to manage.");
+    res.json({ team, members: await listTeamMembers(team) });
+  }));
+
+  app.put("/api/qr/team-access", asyncHandler(async (req, res) => {
+    const user = userOf(res);
+    if (!user) return sendError(res, 401, "Not signed in.");
+    const a = await accessFor(user);
+    if (!a.canManageTeam && user.role !== "super_admin") return sendError(res, 403, "Only a department admin or manager can grant access.");
+    const team = managedTeam(user, req.body?.team);
+    if (!team) return sendError(res, 400, "No department to manage.");
+    const userId = typeof req.body?.userId === "string" ? req.body.userId : "";
+    const grant = !!req.body?.grant;
+    if (!userId) return sendError(res, 400, "Expected { userId, grant }.");
+
+    // The target must be a member of the team being managed.
+    const member = (await listTeamMembers(team)).find(m => m.id === userId);
+    if (!member) return sendError(res, 403, "That user is not in this department.");
+    if (member.is_manager) return sendError(res, 400, "Admins and managers already have access.");
+
+    if (grant) await grantUser(userId, team, user.id); else await revokeUser(userId);
+    res.json({ ok: true });
+  }));
+
   /* ─── codes ───────────────────────────────────────────────────────────── */
 
   app.get("/api/qr", asyncHandler(async (req, res) => {
     const user = userOf(res);
     if (!user) return sendError(res, 401, "Not signed in.");
-    const enabled = await getEnabledTeams();
-    if (!teamHasAccess(user.role, user.team, enabled)) return sendError(res, 403, "No access to QR codes.");
+    if (!(await accessFor(user)).canAccess) return sendError(res, 403, "No access to QR codes.");
 
     const scopeTeam = user.role === "super_admin"
       ? (typeof req.query.team === "string" && req.query.team ? req.query.team : null)
@@ -341,8 +393,7 @@ export function registerQrApi(app: express.Express, { asyncHandler, sendError }:
   app.get("/api/qr/analytics", asyncHandler(async (req, res) => {
     const user = userOf(res);
     if (!user) return sendError(res, 401, "Not signed in.");
-    const enabled = await getEnabledTeams();
-    if (!teamHasAccess(user.role, user.team, enabled)) return sendError(res, 403, "No access to QR codes.");
+    if (!(await accessFor(user)).canAccess) return sendError(res, 403, "No access to QR codes.");
     const scopeTeam = user.role === "super_admin"
       ? (typeof req.query.team === "string" && req.query.team ? req.query.team : null)
       : user.team;
@@ -353,8 +404,7 @@ export function registerQrApi(app: express.Express, { asyncHandler, sendError }:
   app.post("/api/qr", asyncHandler(async (req, res) => {
     const user = userOf(res);
     if (!user) return sendError(res, 401, "Not signed in.");
-    const enabled = await getEnabledTeams();
-    if (!teamHasAccess(user.role, user.team, enabled)) return sendError(res, 403, "No access to QR codes.");
+    if (!(await accessFor(user)).canAccess) return sendError(res, 403, "No access to QR codes.");
 
     const title = typeof req.body?.title === "string" ? req.body.title.trim() : "";
     const lifetimeMode: QrLifetimeMode = req.body?.lifetimeMode === "temporary" ? "temporary" : "permanent";
@@ -524,8 +574,7 @@ export function registerQrApi(app: express.Express, { asyncHandler, sendError }:
   app.post("/api/qr/bulk", bulkUpload.single("file"), asyncHandler(async (req, res) => {
     const user = userOf(res);
     if (!user) return sendError(res, 401, "Not signed in.");
-    const enabled = await getEnabledTeams();
-    if (!teamHasAccess(user.role, user.team, enabled)) return sendError(res, 403, "No access to QR codes.");
+    if (!(await accessFor(user)).canAccess) return sendError(res, 403, "No access to QR codes.");
     if (!req.file?.buffer) return sendError(res, 400, "Upload an .xlsx or .csv file.");
 
     let rows: Record<string, string>[];

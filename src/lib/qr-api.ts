@@ -89,10 +89,13 @@ export interface QrAuditEntry {
 
 export interface QrAccessMe {
   canAccess: boolean;
-  canManageAccess: boolean;
+  canManageAccess: boolean;   // Super Admin — manages which departments are on
+  canManageTeam: boolean;     // a department admin/manager — grants users in their team
   team: string | null;
   enabledTeams: string[];
 }
+
+export interface QrTeamMember { id: string; full_name: string; email: string; role: string; granted: boolean; is_manager: boolean }
 
 async function req<T>(path: string, init?: RequestInit): Promise<T> {
   const res = await fetch(`${API_BASE_URL}${path}`, {
@@ -111,6 +114,11 @@ export const qrApi = {
   accessConfig: () => req<{ allTeams: string[]; enabledTeams: string[] }>("/qr/access"),
   saveAccess: (teams: string[]) =>
     req<{ enabledTeams: string[] }>("/qr/access", { method: "PUT", body: JSON.stringify({ teams }) }),
+
+  teamAccess: (team?: string) =>
+    req<{ team: string; members: QrTeamMember[] }>(`/qr/team-access${team ? `?team=${encodeURIComponent(team)}` : ""}`),
+  setTeamAccess: (userId: string, grant: boolean, team?: string) =>
+    req<{ ok: boolean }>("/qr/team-access", { method: "PUT", body: JSON.stringify({ userId, grant, team }) }),
 
   list: (params: { team?: string; search?: string; state?: QrState } = {}) => {
     const q = new URLSearchParams();
