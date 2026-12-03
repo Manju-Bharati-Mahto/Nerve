@@ -20,11 +20,12 @@ import { config } from "./config.js";
 import { qrSvg } from "./qr.js";
 import {
   addSubmission, createQr, getEnabledTeams, getKnownTeams, getQrById,
-  getQrByToken, listQrs, listSubmissions, logEvent, resolveStatus, setEnabledTeams, setLifetime,
-  setState, teamHasAccess, updateDestination,
-  type QrCode, type QrDestinationInput, type QrDestinationType, type QrLifetimeMode, type QrState,
+  getQrByToken, issueNonce, listQrs, listSubmissions, logEvent, redeem, resetQuota, resolveStatus,
+  setEnabledTeams, setLifetime, setState, setUsagePolicy, teamHasAccess, updateDestination, usageSummary,
+  type QrCode, type QrDestinationInput, type QrDestinationType, type QrLifetimeMode, type QrResetPeriod,
+  type QrState, type QrUsageMode,
 } from "./qr-db.js";
-import { renderContact, renderFile, renderForm, renderProfile, vcard } from "./qr-render.js";
+import { renderContact, renderFile, renderForm, renderGate, renderLimit, renderProfile, vcard } from "./qr-render.js";
 
 interface QrApiHelpers {
   asyncHandler: (fn: (req: express.Request, res: express.Response, next: express.NextFunction) => Promise<unknown>) =>
@@ -156,6 +157,27 @@ export function registerQrApi(app: express.Express, { asyncHandler, sendError }:
     await logEvent(qr.qr_id, "qr_invalid", status); statusPage(res, 404, "Not published", "This QR code is not published yet."); return true;
   }
 
+  // The actual delivery once a code is cleared to open: redirect or hosted page.
+  async function deliver(res: express.Response, qr: QrCode, token: string) {
+    await logEvent(qr.qr_id, "qr_resolved", qr.destination_type);
+    switch (qr.destination_type) {
+      case "url":
+        if (!isSafeHttpUrl(qr.destination_url)) return statusPage(res, 404, "Not published", "This QR code has no valid destination yet.");
+        return res.status(302).set("Cache-Control", "no-store").set("Location", qr.destination_url).end();
+      case "profile": await logEvent(qr.qr_id, "page_view", "profile"); return page(res, renderProfile(qr, token));
+      case "contact": await logEvent(qr.qr_id, "page_view", "contact"); return page(res, renderContact(qr, token));
+      case "file":    await logEvent(qr.qr_id, "page_view", "file");    return page(res, renderFile(qr, token));
+      case "form":    await logEvent(qr.qr_id, "form_started", "form"); return page(res, renderForm(qr, token));
+    }
+  }
+
+  function remainingLabel(qr: QrCode): string {
+    const s = usageSummary(qr);
+    if (s.remaining == null) return "";
+    const per = s.resetPeriod !== "none" ? ` per ${s.resetPeriod}` : "";
+    return `${s.remaining} of ${s.limit}${per} remaining`;
+  }
+
   /* ─── PUBLIC resolver ─────────────────────────────────────────────────── */
   app.get("/q/:token", asyncHandler(async (req, res) => {
     const token = String(req.params.token || "");
@@ -163,18 +185,29 @@ export function registerQrApi(app: express.Express, { asyncHandler, sendError }:
     if (!qr) return statusPage(res, 404, "Code not recognised", "This QR code is not active on Parul Nerve.");
     if (await gateBlocked(res, qr)) return;
 
-    await logEvent(qr.qr_id, "qr_resolved", qr.destination_type);
-    switch (qr.destination_type) {
-      case "url": {
-        if (!isSafeHttpUrl(qr.destination_url)) return statusPage(res, 404, "Not published", "This QR code has no valid destination yet.");
-        // 302 + no-store: the target is mutable, so it must never be cached.
-        return res.status(302).set("Cache-Control", "no-store").set("Location", qr.destination_url).end();
-      }
-      case "profile": await logEvent(qr.qr_id, "page_view", "profile"); return page(res, renderProfile(qr, token));
-      case "contact": await logEvent(qr.qr_id, "page_view", "contact"); return page(res, renderContact(qr, token));
-      case "file":    await logEvent(qr.qr_id, "page_view", "file");    return page(res, renderFile(qr, token));
-      case "form":    await logEvent(qr.qr_id, "form_started", "form"); return page(res, renderForm(qr, token));
+    // Unlimited codes open directly. A restricted code shows a confirmation gate
+    // that leaks nothing (QR-12); the explicit POST /redeem consumes an allowance.
+    if (qr.usage_mode === "unlimited") return deliver(res, qr, token);
+
+    if (usageSummary(qr).remaining === 0) {
+      await logEvent(qr.qr_id, "quota_denied", "exhausted");
+      return statusPage(res, 409, "Limit reached", "This QR code has reached its usage limit.");
     }
+    const nonce = await issueNonce(qr.qr_id);
+    return page(res, renderGate(qr, token, nonce, remainingLabel(qr)));
+  }));
+
+  // Explicit redemption — the only thing that consumes an allowance (QR-12/14).
+  app.post("/q/:token/redeem", express.urlencoded({ extended: false, limit: "16kb" }), asyncHandler(async (req, res) => {
+    const token = String(req.params.token || "");
+    const qr = await getQrByToken(token);
+    if (!qr) return statusPage(res, 404, "Code not recognised", "This QR code is not active on Parul Nerve.");
+    const nonce = typeof req.body?.nonce === "string" ? req.body.nonce : "";
+    const result = await redeem(qr.qr_id, nonce);
+    if (result === "granted") { await logEvent(qr.qr_id, "redemption_granted", qr.usage_mode); return deliver(res, qr, token); }
+    if (result === "exhausted") { await logEvent(qr.qr_id, "quota_denied", "exhausted"); return res.status(409).set("Cache-Control", "no-store").type("html").send(renderLimit(qr, remainingLabel(qr))); }
+    if (result === "blocked") return gateBlocked(res, qr);
+    return statusPage(res, 400, "Try again", "This confirmation has expired. Please scan the code again.");
   }));
 
   // Tracked outbound link from a profile (section 7.2): count the click, then go.
@@ -408,5 +441,46 @@ export function registerQrApi(app: express.Express, { asyncHandler, sendError }:
     if (!qr) return;
     const rows = await listSubmissions(qr.qr_id);
     res.json({ submissions: rows });
+  }));
+
+  /* ─── usage policy (QR-11…22) ─────────────────────────────────────────── */
+
+  app.get("/api/qr/:id/usage", asyncHandler(async (req, res) => {
+    const user = userOf(res);
+    if (!user) return sendError(res, 401, "Not signed in.");
+    const qr = await loadScoped(res, String(req.params.id));
+    if (!qr) return;
+    res.json({ usage: usageSummary(qr) });
+  }));
+
+  app.put("/api/qr/:id/usage", asyncHandler(async (req, res) => {
+    const user = userOf(res);
+    if (!user) return sendError(res, 401, "Not signed in.");
+    const qr = await loadScoped(res, String(req.params.id));
+    if (!qr) return;
+
+    const mode = req.body?.mode as QrUsageMode;
+    if (!["unlimited", "single", "total", "recurring"].includes(mode)) return sendError(res, 400, "Invalid usage mode.");
+    let limit: number | null = null;
+    if (mode === "total" || mode === "recurring") {
+      const n = Number(req.body?.limit);
+      if (!Number.isInteger(n) || n <= 0) return sendError(res, 400, "Enter a whole number greater than zero for the limit.");
+      limit = n;
+    }
+    const resetPeriod = (mode === "recurring" ? req.body?.resetPeriod : "none") as QrResetPeriod;
+    if (mode === "recurring" && !["day", "week", "month"].includes(resetPeriod)) return sendError(res, 400, "Choose a reset period (day, week or month).");
+    const timezone = typeof req.body?.timezone === "string" && req.body.timezone ? req.body.timezone : "Asia/Kolkata";
+
+    const updated = await setUsagePolicy(qr.qr_id, { mode, limit, resetPeriod, timezone }, user.id);
+    res.json({ qr: { ...updated!, public_url: publicUrl(updated!.public_token) }, usage: usageSummary(updated!) });
+  }));
+
+  app.post("/api/qr/:id/quota-reset", asyncHandler(async (req, res) => {
+    const user = userOf(res);
+    if (!user) return sendError(res, 401, "Not signed in.");
+    const qr = await loadScoped(res, String(req.params.id));
+    if (!qr) return;
+    const updated = await resetQuota(qr.qr_id, user.id);
+    res.json({ qr: { ...updated!, public_url: publicUrl(updated!.public_token) }, usage: usageSummary(updated!) });
   }));
 }

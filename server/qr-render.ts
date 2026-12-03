@@ -160,4 +160,28 @@ export function renderForm(qr: QrCode, token: string, state?: { done?: boolean; 
   return layout(qr.title, body);
 }
 
+/* ─── Confirmation gate + limit-reached (QR-12 / QR-17) ──────────────────── */
+
+/**
+ * A restricted code's GET renders this gate — it leaks no destination or
+ * content (QR-12). Only the explicit POST (Continue) consumes an allowance.
+ */
+export function renderGate(qr: QrCode, token: string, nonce: string, remainingLabel: string): string {
+  const body = `<div class="card">
+    <h1>${esc(qr.title)}</h1>
+    <p class="bio">This QR code has limited uses. Continue to open it${remainingLabel ? ` — ${esc(remainingLabel)}` : ""}.</p>
+    <form method="post" action="/q/${esc(token)}/redeem">
+      <input type="hidden" name="nonce" value="${esc(nonce)}">
+      <div class="links"><button class="btn" type="submit" style="border:0;cursor:pointer;width:100%">Continue</button></div>
+    </form>
+  </div>`;
+  return layout(qr.title, body);
+}
+
+export function renderLimit(qr: QrCode, usedRemaining: string): string {
+  const body = `<div class="card"><div class="ok"><h1 style="color:#c0493c">Limit reached</h1>
+    <p class="bio">This QR code has reached its usage limit.${usedRemaining ? ` ${esc(usedRemaining)}` : ""}</p></div></div>`;
+  return layout(qr.title, body);
+}
+
 export type { QrDestinationConfig };

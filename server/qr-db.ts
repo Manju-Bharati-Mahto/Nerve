@@ -30,6 +30,19 @@ export type QrState = "draft" | "active" | "paused" | "expired" | "archived";
 /** The kind of thing a code resolves to (CT-01…06). */
 export type QrDestinationType = "url" | "profile" | "contact" | "file" | "form";
 
+/**
+ * Creator-controlled usage policy (QR-11…22). All modes count SUCCESSFUL grants,
+ * not camera scans. Strict per-authenticated-person limits (QR-13) need a public
+ * SSO identity Nerve does not have for anonymous visitors, so the enforceable
+ * modes here are all global counters:
+ *   unlimited  — no cap (default; resolves directly, no gate)
+ *   single     — one successful redemption, ever (bearer)
+ *   total      — a fixed number of redemptions, ever
+ *   recurring  — a number per calendar day / week / month, in a timezone
+ */
+export type QrUsageMode = "unlimited" | "single" | "total" | "recurring";
+export type QrResetPeriod = "none" | "day" | "week" | "month";
+
 /** A single link card on a profile / link-hub (CT-03). */
 export interface QrLink { label: string; url: string; platform?: string }
 
@@ -70,6 +83,13 @@ export interface QrCode {
   lifetime_mode: QrLifetimeMode;
   expires_at: string | null;
   state: QrState;
+  usage_mode: QrUsageMode;
+  usage_limit: number | null;
+  reset_period: QrResetPeriod;
+  quota_timezone: string;
+  used_total: number;
+  period_key: string | null;
+  period_used: number;
   team: string | null;
   owner_id: string | null;
   created_by: string | null;
@@ -183,6 +203,26 @@ export async function bootstrapQrDatabase(): Promise<void> {
       )
     `);
     await client.query(`CREATE INDEX IF NOT EXISTS idx_qr_submissions_qr ON qr_form_submissions(qr_id, created_at DESC)`);
+
+    // Usage / redemption policy (QR-11…22), added over the earlier schema.
+    await client.query(`ALTER TABLE qr_codes ADD COLUMN IF NOT EXISTS usage_mode     TEXT    NOT NULL DEFAULT 'unlimited'`);
+    await client.query(`ALTER TABLE qr_codes ADD COLUMN IF NOT EXISTS usage_limit    INTEGER`);
+    await client.query(`ALTER TABLE qr_codes ADD COLUMN IF NOT EXISTS reset_period   TEXT    NOT NULL DEFAULT 'none'`);
+    await client.query(`ALTER TABLE qr_codes ADD COLUMN IF NOT EXISTS quota_timezone TEXT    NOT NULL DEFAULT 'Asia/Kolkata'`);
+    await client.query(`ALTER TABLE qr_codes ADD COLUMN IF NOT EXISTS used_total     INTEGER NOT NULL DEFAULT 0`);
+    await client.query(`ALTER TABLE qr_codes ADD COLUMN IF NOT EXISTS period_key     TEXT`);
+    await client.query(`ALTER TABLE qr_codes ADD COLUMN IF NOT EXISTS period_used    INTEGER NOT NULL DEFAULT 0`);
+
+    // One-time gate nonces give redemption idempotency: a refresh or retry
+    // re-presents the same nonce and never debits twice (QR-14).
+    await client.query(`
+      CREATE TABLE IF NOT EXISTS qr_quota_nonces (
+        nonce      TEXT PRIMARY KEY,
+        qr_id      TEXT NOT NULL REFERENCES qr_codes(qr_id) ON DELETE CASCADE,
+        redeemed   BOOLEAN NOT NULL DEFAULT false,
+        created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+      )
+    `);
   } finally {
     client.release();
   }
@@ -220,6 +260,69 @@ export function resolveStatus(
     return "expired";
   }
   return "redirect";
+}
+
+/* ─── usage / redemption policy (pure, unit-tested) ──────────────────────── */
+
+const pad = (n: number) => String(n).padStart(2, "0");
+
+function localYMD(tz: string, now: Date): { y: number; m: number; d: number } {
+  try {
+    const parts = new Intl.DateTimeFormat("en-CA", { timeZone: tz, year: "numeric", month: "2-digit", day: "2-digit" }).formatToParts(now);
+    const get = (t: string) => Number(parts.find(p => p.type === t)!.value);
+    return { y: get("year"), m: get("month"), d: get("day") };
+  } catch {
+    return { y: now.getUTCFullYear(), m: now.getUTCMonth() + 1, d: now.getUTCDate() };
+  }
+}
+
+function isoWeek(y: number, m: number, d: number): string {
+  const dt = new Date(Date.UTC(y, m - 1, d));
+  const day = (dt.getUTCDay() + 6) % 7; // Mon=0
+  dt.setUTCDate(dt.getUTCDate() - day + 3); // nearest Thursday
+  const firstThu = new Date(Date.UTC(dt.getUTCFullYear(), 0, 4));
+  const week = 1 + Math.round(((dt.getTime() - firstThu.getTime()) / 86400000 - 3 + ((firstThu.getUTCDay() + 6) % 7)) / 7);
+  return `${dt.getUTCFullYear()}-W${pad(week)}`;
+}
+
+/** The current period's key for a recurring cap, in the creator's timezone (QR-16). */
+export function periodKey(reset: QrResetPeriod, tz: string, now: Date = new Date()): string {
+  if (reset === "none") return "all";
+  const { y, m, d } = localYMD(tz, now);
+  if (reset === "day") return `${y}-${pad(m)}-${pad(d)}`;
+  if (reset === "month") return `${y}-${pad(m)}`;
+  return isoWeek(y, m, d);
+}
+
+/** How many grants remain, or null for unlimited. periodUsed is for the CURRENT period. */
+export function usageRemaining(
+  mode: QrUsageMode, limit: number | null, usedTotal: number, periodUsed: number,
+): number | null {
+  switch (mode) {
+    case "unlimited": return null;
+    case "single":    return Math.max(0, 1 - usedTotal);
+    case "total":     return Math.max(0, (limit ?? 0) - usedTotal);
+    case "recurring": return Math.max(0, (limit ?? 0) - periodUsed);
+  }
+}
+
+export interface QrUsageSummary {
+  restricted: boolean; mode: QrUsageMode; limit: number | null;
+  used: number; remaining: number | null; resetPeriod: QrResetPeriod; timezone: string;
+  nextResetKey: string | null;
+}
+
+export function usageSummary(qr: QrCode, now: Date = new Date()): QrUsageSummary {
+  const curKey = periodKey(qr.reset_period, qr.quota_timezone, now);
+  const periodUsed = qr.period_key === curKey ? qr.period_used : 0;
+  const used = qr.usage_mode === "recurring" ? periodUsed : qr.used_total;
+  return {
+    restricted: qr.usage_mode !== "unlimited",
+    mode: qr.usage_mode, limit: qr.usage_limit,
+    used, remaining: usageRemaining(qr.usage_mode, qr.usage_limit, qr.used_total, periodUsed),
+    resetPeriod: qr.reset_period, timezone: qr.quota_timezone,
+    nextResetKey: qr.usage_mode === "recurring" ? curKey : null,
+  };
 }
 
 /* ─── department access (which teams the module is switched on for) ──────── */
@@ -438,6 +541,96 @@ export async function listSubmissions(qrId: string): Promise<QrSubmission[]> {
     `SELECT * FROM qr_form_submissions WHERE qr_id = $1 ORDER BY created_at DESC LIMIT 500`, [qrId],
   );
   return res.rows;
+}
+
+/* ─── usage policy writes + atomic redemption (QR-14…22) ─────────────────── */
+
+export interface UsagePolicyInput {
+  mode: QrUsageMode;
+  limit: number | null;
+  resetPeriod: QrResetPeriod;
+  timezone: string;
+}
+
+export async function setUsagePolicy(qrId: string, p: UsagePolicyInput, actorId: string | null): Promise<QrCode | null> {
+  const cur = await pool.query<QrCode>(`SELECT * FROM qr_codes WHERE qr_id = $1`, [qrId]);
+  const row = cur.rows[0];
+  if (!row) return null;
+  const limit = p.mode === "single" ? 1 : p.mode === "unlimited" ? null : p.limit;
+  const reset = p.mode === "recurring" ? p.resetPeriod : "none";
+  // Counters are NOT reset here (QR-16: policy changes never silently reset).
+  await pool.query(
+    `UPDATE qr_codes SET usage_mode = $1, usage_limit = $2, reset_period = $3, quota_timezone = $4, updated_at = now()
+     WHERE qr_id = $5`,
+    [p.mode, limit, reset, p.timezone || "Asia/Kolkata", qrId],
+  );
+  await audit(pool, qrId, actorId, "usage_policy_changed",
+    `${row.usage_mode}${row.usage_limit != null ? ` ${row.usage_limit}` : ""}`,
+    `${p.mode}${limit != null ? ` ${limit}` : ""}${reset !== "none" ? `/${reset}` : ""}`);
+  return (await getQrById(qrId))!.qr;
+}
+
+/** An explicit, audited reset of the counters (QR-16) — never a silent side effect. */
+export async function resetQuota(qrId: string, actorId: string | null): Promise<QrCode | null> {
+  const cur = await pool.query<QrCode>(`SELECT used_total FROM qr_codes WHERE qr_id = $1`, [qrId]);
+  if (!cur.rows[0]) return null;
+  await pool.query(`UPDATE qr_codes SET used_total = 0, period_used = 0, period_key = NULL, updated_at = now() WHERE qr_id = $1`, [qrId]);
+  await audit(pool, qrId, actorId, "quota_reset", String(cur.rows[0].used_total), "0");
+  return (await getQrById(qrId))!.qr;
+}
+
+/** A single-use gate nonce, so a redeem can be retried without double-debiting. */
+export async function issueNonce(qrId: string): Promise<string> {
+  const nonce = `${generateToken()}${generateToken()}`;
+  await pool.query(`INSERT INTO qr_quota_nonces (nonce, qr_id) VALUES ($1,$2)`, [nonce, qrId]);
+  return nonce;
+}
+
+export type RedeemResult = "granted" | "exhausted" | "invalid" | "blocked";
+
+/**
+ * Atomically grant one redemption (QR-14): check state/expiry/counters and
+ * commit the debit in one transaction, so 100 parallel redeems on a single-use
+ * code yield exactly one grant. A nonce already redeemed returns `granted`
+ * without a second debit (idempotent retry/refresh).
+ */
+export async function redeem(qrId: string, nonce: string, now: Date = new Date()): Promise<RedeemResult> {
+  const client = await pool.connect();
+  try {
+    await client.query("BEGIN");
+    const nres = await client.query<{ redeemed: boolean }>(
+      `SELECT redeemed FROM qr_quota_nonces WHERE nonce = $1 AND qr_id = $2 FOR UPDATE`, [nonce, qrId]);
+    const nrow = nres.rows[0];
+    if (!nrow) { await client.query("ROLLBACK"); return "invalid"; }
+    if (nrow.redeemed) { await client.query("COMMIT"); return "granted"; }
+
+    const qres = await client.query<QrCode>(`SELECT * FROM qr_codes WHERE qr_id = $1 FOR UPDATE`, [qrId]);
+    const qr = qres.rows[0];
+    if (!qr) { await client.query("ROLLBACK"); return "invalid"; }
+    // Expiry / pause / archive always override a usage grant (section 6).
+    if (resolveStatus(qr, now) !== "redirect") { await client.query("ROLLBACK"); return "blocked"; }
+
+    if (qr.usage_mode !== "unlimited") {
+      const curKey = periodKey(qr.reset_period, qr.quota_timezone, now);
+      const periodUsed = qr.usage_mode === "recurring" && qr.period_key !== curKey ? 0 : qr.period_used;
+      const remaining = usageRemaining(qr.usage_mode, qr.usage_limit, qr.used_total, periodUsed);
+      if (remaining !== null && remaining <= 0) { await client.query("ROLLBACK"); return "exhausted"; }
+
+      const newPeriodUsed = qr.usage_mode === "recurring" ? periodUsed + 1 : qr.period_used;
+      const newPeriodKey = qr.usage_mode === "recurring" ? curKey : qr.period_key;
+      await client.query(
+        `UPDATE qr_codes SET used_total = used_total + 1, period_used = $1, period_key = $2, updated_at = now() WHERE qr_id = $3`,
+        [newPeriodUsed, newPeriodKey, qrId]);
+    }
+    await client.query(`UPDATE qr_quota_nonces SET redeemed = true WHERE nonce = $1`, [nonce]);
+    await client.query("COMMIT");
+    return "granted";
+  } catch (e) {
+    await client.query("ROLLBACK");
+    throw e;
+  } finally {
+    client.release();
+  }
 }
 
 export async function setLifetime(

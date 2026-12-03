@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { generateToken, resolveStatus, teamHasAccess, storedUrl, normalizeConfig } from "./qr-db.js";
+import { generateToken, resolveStatus, teamHasAccess, storedUrl, normalizeConfig, periodKey, usageRemaining } from "./qr-db.js";
 
 describe("QR token (QR-01 / PR-01)", () => {
   it("is opaque, URL-safe and unpredictable", () => {
@@ -77,5 +77,28 @@ describe("storedUrl / normalizeConfig — typed destinations (CT-01…06)", () =
 
   it("maps a bare url onto the url block", () => {
     expect(normalizeConfig({ type: "url", url: "https://z.test" }).url).toBe("https://z.test");
+  });
+});
+
+describe("usage limits (QR-11…22)", () => {
+  it("periodKey is stable within a window and shaped per reset", () => {
+    const now = new Date("2026-12-03T10:00:00Z");
+    expect(periodKey("none", "Asia/Kolkata", now)).toBe("all");
+    expect(periodKey("day", "Asia/Kolkata", now)).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+    expect(periodKey("month", "Asia/Kolkata", now)).toMatch(/^\d{4}-\d{2}$/);
+    expect(periodKey("week", "Asia/Kolkata", now)).toMatch(/^\d{4}-W\d{2}$/);
+    // Two instants on the same local day share a day key.
+    expect(periodKey("day", "Asia/Kolkata", new Date("2026-12-03T01:00:00Z")))
+      .toBe(periodKey("day", "Asia/Kolkata", new Date("2026-12-03T15:00:00Z")));
+  });
+
+  it("usageRemaining reflects each mode", () => {
+    expect(usageRemaining("unlimited", null, 999, 999)).toBeNull();
+    expect(usageRemaining("single", 1, 0, 0)).toBe(1);
+    expect(usageRemaining("single", 1, 1, 0)).toBe(0);
+    expect(usageRemaining("total", 5, 2, 0)).toBe(3);
+    expect(usageRemaining("total", 5, 5, 0)).toBe(0);
+    expect(usageRemaining("recurring", 3, 100, 1)).toBe(2); // period counter, not lifetime
+    expect(usageRemaining("recurring", 3, 0, 3)).toBe(0);
   });
 });

@@ -1,11 +1,11 @@
 import { useCallback, useEffect, useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import {
-  ArrowLeft, Copy, Check, Download, Pause, Play, Archive, Loader2, History, Pencil, ExternalLink, Inbox,
+  ArrowLeft, Copy, Check, Download, Pause, Play, Archive, Loader2, History, Pencil, ExternalLink, Inbox, Ticket,
 } from 'lucide-react'
 import {
   qrApi, type QrCode, type QrVersion, type QrAuditEntry, type QrLifetimeMode,
-  type DestinationPayload, type QrSubmission,
+  type DestinationPayload, type QrSubmission, type QrUsageMode, type QrResetPeriod, type QrUsageSummary,
 } from '@/lib/qr-api'
 import DestinationEditor from './DestinationEditor'
 
@@ -52,6 +52,7 @@ export default function QrDetail() {
           <PublicUrl url={qr.public_url} />
           <Destination qr={qr} onSaved={load} />
           <Lifecycle qr={qr} onChanged={load} />
+          <Usage qr={qr} onChanged={load} />
         </div>
       </div>
 
@@ -150,6 +151,58 @@ function Destination({ qr, onSaved }: { qr: QrCode; onSaved: () => void }) {
         </a>
       </div>
       <p className="text-[11px] text-muted-foreground mt-1">Publishing a change creates a new version — the printed QR is unaffected.</p>
+    </div>
+  )
+}
+
+/* ─── Usage & redemption limits (QR-11…22) ────────────────────────────────── */
+function Usage({ qr, onChanged }: { qr: QrCode; onChanged: () => void }) {
+  const [mode, setMode] = useState<QrUsageMode>(qr.usage_mode)
+  const [limit, setLimit] = useState<string>(qr.usage_limit ? String(qr.usage_limit) : '')
+  const [reset, setReset] = useState<QrResetPeriod>(qr.reset_period === 'none' ? 'day' : qr.reset_period)
+  const [summary, setSummary] = useState<QrUsageSummary | null>(null)
+  const [busy, setBusy] = useState(false)
+  const [err, setErr] = useState<string | null>(null)
+
+  useEffect(() => { qrApi.usage(qr.qr_id).then(r => setSummary(r.usage)).catch(() => {}) }, [qr.qr_id, qr.updated_at])
+
+  const save = () => {
+    setErr(null); setBusy(true)
+    qrApi.setUsage(qr.qr_id, { mode, limit: limit ? Number(limit) : undefined, resetPeriod: reset })
+      .then(() => onChanged()).catch(e => setErr(e.message)).finally(() => setBusy(false))
+  }
+  const doReset = () => { setBusy(true); qrApi.resetQuota(qr.qr_id).then(() => onChanged()).finally(() => setBusy(false)) }
+
+  return (
+    <div className="space-y-2">
+      <label className="hub-label flex items-center gap-1.5"><Ticket className="w-3.5 h-3.5" /> Usage limit</label>
+      {summary && summary.restricted && (
+        <p className="text-[11px] text-muted-foreground">
+          Used <b>{summary.used}</b>{summary.limit != null && <> of <b>{summary.limit}</b></>}
+          {summary.remaining != null && <> · {summary.remaining} remaining</>}
+          {summary.resetPeriod !== 'none' && <> · resets each {summary.resetPeriod}</>}
+        </p>
+      )}
+      <div className="flex flex-wrap items-end gap-2">
+        <select className="hub-input w-40" value={mode} onChange={e => setMode(e.target.value as QrUsageMode)}>
+          <option value="unlimited">Unlimited</option>
+          <option value="single">Single use</option>
+          <option value="total">Total uses</option>
+          <option value="recurring">Uses per period</option>
+        </select>
+        {(mode === 'total' || mode === 'recurring') && (
+          <input className="hub-input w-24" type="number" min={1} placeholder="e.g. 5" value={limit} onChange={e => setLimit(e.target.value)} />
+        )}
+        {mode === 'recurring' && (
+          <select className="hub-input w-28" value={reset} onChange={e => setReset(e.target.value as QrResetPeriod)}>
+            <option value="day">per day</option><option value="week">per week</option><option value="month">per month</option>
+          </select>
+        )}
+        <button onClick={save} disabled={busy} className="text-xs px-3 py-2 rounded-lg border border-border hover:bg-accent">Apply</button>
+        {summary?.restricted && <button onClick={doReset} disabled={busy} className="text-xs px-3 py-2 rounded-lg border border-border hover:bg-accent text-muted-foreground">Reset counter</button>}
+      </div>
+      {err && <p className="text-xs text-rose-600">{err}</p>}
+      <p className="text-[11px] text-muted-foreground">Restricted codes show a confirmation gate before opening; a scan or refresh never consumes a use.</p>
     </div>
   )
 }

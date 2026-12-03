@@ -8,6 +8,13 @@ const API_BASE_URL = (import.meta.env.VITE_API_BASE_URL || "/api").replace(/\/$/
 export type QrLifetimeMode = "permanent" | "temporary";
 export type QrState = "draft" | "active" | "paused" | "expired" | "archived";
 export type QrDestinationType = "url" | "profile" | "contact" | "file" | "form";
+export type QrUsageMode = "unlimited" | "single" | "total" | "recurring";
+export type QrResetPeriod = "none" | "day" | "week" | "month";
+
+export interface QrUsageSummary {
+  restricted: boolean; mode: QrUsageMode; limit: number | null;
+  used: number; remaining: number | null; resetPeriod: QrResetPeriod; timezone: string; nextResetKey: string | null;
+}
 
 export interface QrLink { label: string; url: string; platform?: string }
 export interface QrFormField { key: string; label: string; type: "text" | "email" | "tel" | "textarea"; required: boolean }
@@ -39,6 +46,12 @@ export interface QrCode {
   lifetime_mode: QrLifetimeMode;
   expires_at: string | null;
   state: QrState;
+  usage_mode: QrUsageMode;
+  usage_limit: number | null;
+  reset_period: QrResetPeriod;
+  quota_timezone: string;
+  used_total: number;
+  period_used: number;
   team: string | null;
   owner_id: string | null;
   created_by: string | null;
@@ -112,6 +125,11 @@ export const qrApi = {
     req<{ qr: QrCode }>(`/qr/${id}/destination`, { method: "PATCH", body: JSON.stringify(dest) }),
 
   submissions: (id: string) => req<{ submissions: QrSubmission[] }>(`/qr/${id}/submissions`),
+
+  usage: (id: string) => req<{ usage: QrUsageSummary }>(`/qr/${id}/usage`),
+  setUsage: (id: string, p: { mode: QrUsageMode; limit?: number | null; resetPeriod?: QrResetPeriod; timezone?: string }) =>
+    req<{ qr: QrCode; usage: QrUsageSummary }>(`/qr/${id}/usage`, { method: "PUT", body: JSON.stringify(p) }),
+  resetQuota: (id: string) => req<{ qr: QrCode; usage: QrUsageSummary }>(`/qr/${id}/quota-reset`, { method: "POST", body: "{}" }),
 
   setLifetime: (id: string, lifetimeMode: QrLifetimeMode, expiresAt: string | null) =>
     req<{ qr: QrCode }>(`/qr/${id}/lifetime`, { method: "POST", body: JSON.stringify({ lifetimeMode, expiresAt }) }),
