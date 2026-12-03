@@ -459,6 +459,9 @@ function CreateForm({ team, canChooseTeam, onCreated, onCancel }: {
   const [title, setTitle] = useState('')
   const [dest, setDest] = useState<DestinationPayload>(emptyDestination('url'))
   const [mode, setMode] = useState<QrLifetimeMode>('permanent')
+  const [durKind, setDurKind] = useState<'duration' | 'date'>('duration')
+  const [durValue, setDurValue] = useState('7')
+  const [durUnit, setDurUnit] = useState<'minute' | 'hour' | 'day' | 'week' | 'month'>('day')
   const [expiresAt, setExpiresAt] = useState('')
   const [teamChoice, setTeamChoice] = useState(team ?? '')
   const [busy, setBusy] = useState(false)
@@ -466,9 +469,12 @@ function CreateForm({ team, canChooseTeam, onCreated, onCancel }: {
 
   const submit = () => {
     setErr(null); setBusy(true)
+    const temp = mode === 'temporary'
     qrApi.create({
       title, ...dest, lifetimeMode: mode,
-      expiresAt: mode === 'temporary' ? expiresAt : null,
+      expiresAt: temp && durKind === 'date' ? expiresAt : null,
+      durationValue: temp && durKind === 'duration' && durValue ? Number(durValue) : undefined,
+      durationUnit: temp && durKind === 'duration' ? durUnit : undefined,
       team: canChooseTeam && teamChoice ? teamChoice : undefined,
     })
       .then(onCreated)
@@ -495,9 +501,24 @@ function CreateForm({ team, canChooseTeam, onCreated, onCancel }: {
           </select>
         </div>
         {mode === 'temporary' && (
-          <div>
-            <label className="hub-label">Expires</label>
-            <input type="datetime-local" className="hub-input" value={expiresAt} onChange={e => setExpiresAt(e.target.value)} />
+          <div className="sm:col-span-2">
+            <label className="hub-label">Expiry</label>
+            <div className="flex flex-wrap items-center gap-2">
+              <select className="hub-input w-32" value={durKind} onChange={e => setDurKind(e.target.value as 'duration' | 'date')}>
+                <option value="duration">After a duration</option>
+                <option value="date">On a date</option>
+              </select>
+              {durKind === 'duration' ? (
+                <>
+                  <input type="number" min={1} className="hub-input w-20" value={durValue} onChange={e => setDurValue(e.target.value)} />
+                  <select className="hub-input w-28" value={durUnit} onChange={e => setDurUnit(e.target.value as typeof durUnit)}>
+                    <option value="minute">minutes</option><option value="hour">hours</option><option value="day">days</option><option value="week">weeks</option><option value="month">months</option>
+                  </select>
+                </>
+              ) : (
+                <input type="datetime-local" className="hub-input flex-1" value={expiresAt} onChange={e => setExpiresAt(e.target.value)} />
+              )}
+            </div>
           </div>
         )}
         {canChooseTeam && (

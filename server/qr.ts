@@ -337,8 +337,11 @@ export function qrMatrix(text: string): boolean[][] {
  * Render `text` as a standalone SVG. `scale` is module size in px and `quiet`
  * the mandatory light border, in modules (the standard requires 4).
  */
-export function qrSvg(text: string, opts: { scale?: number; quiet?: number; title?: string } = {}): string {
-  const { scale = 4, quiet = 4, title } = opts;
+export function qrSvg(
+  text: string,
+  opts: { scale?: number; quiet?: number; title?: string; dark?: string; light?: string } = {},
+): string {
+  const { scale = 4, quiet = 4, title, dark = "#000000", light = "#ffffff" } = opts;
   const m = qrMatrix(text);
   const n = m.length;
   const dim = (n + quiet * 2) * scale;
@@ -350,5 +353,23 @@ export function qrSvg(text: string, opts: { scale?: number; quiet?: number; titl
       if (m[r][c]) d += `M${(c + quiet) * scale} ${(r + quiet) * scale}h${scale}v${scale}h-${scale}z`;
 
   return `<svg xmlns="http://www.w3.org/2000/svg" width="${dim}" height="${dim}" viewBox="0 0 ${dim} ${dim}" shape-rendering="crispEdges" role="img"${title ? ` aria-label="${title.replace(/"/g, "&quot;")}"` : ""}>`
-    + `<rect width="${dim}" height="${dim}" fill="#fff"/><path d="${d}" fill="#000"/></svg>`;
+    + `<rect width="${dim}" height="${dim}" fill="${light}"/><path d="${d}" fill="${dark}"/></svg>`;
+}
+
+/**
+ * Luminance-contrast ratio between two #rrggbb colours (WCAG). A QR needs dark
+ * modules well darker than the background to scan — we require ≥ 3:1.
+ */
+export function contrastRatio(a: string, b: string): number {
+  const lum = (hex: string): number => {
+    const m = /^#?([0-9a-f]{6})$/i.exec(hex.trim());
+    const n = m ? parseInt(m[1], 16) : 0;
+    const ch = [(n >> 16) & 255, (n >> 8) & 255, n & 255].map(v => {
+      const s = v / 255;
+      return s <= 0.03928 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4;
+    });
+    return 0.2126 * ch[0] + 0.7152 * ch[1] + 0.0722 * ch[2];
+  };
+  const l1 = lum(a), l2 = lum(b);
+  return (Math.max(l1, l2) + 0.05) / (Math.min(l1, l2) + 0.05);
 }

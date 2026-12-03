@@ -18,7 +18,7 @@
 import express from "express";
 import multer from "multer";
 import { config } from "./config.js";
-import { qrSvg } from "./qr.js";
+import { qrSvg, contrastRatio } from "./qr.js";
 import {
   manifestCsv, parseSheet, templateCsv, validateBulkRow, type BulkRowResult,
 } from "./qr-bulk.js";
@@ -27,9 +27,9 @@ import {
   getApprovalTeams, getBlockedHosts, getEnabledTeams, getKnownTeams, getPendingChange, getQrById,
   getQrByToken, grantUser, isDeptManager, isSafeDestinationUrl, isUserGranted, issueNonce, listPendingChanges, listQrs,
   listSubmissions, listTeamMembers, logEvent, redeem, rejectPendingChange, resetQuota, resolveStatus, restoreVersion,
-  revokeUser, setApprovalTeams, setBlockedHosts, setEnabledTeams, setLifetime, setState, setUsagePolicy, transferOwner,
-  updateDestination, usageSummary,
-  type QrCode, type QrDestinationInput, type QrDestinationType, type QrLifetimeMode, type QrResetPeriod,
+  revokeUser, setApprovalTeams, setAppearance, setBlockedHosts, setEnabledTeams, setLifetime, setState, setUsagePolicy,
+  transferOwner, updateDestination, usageSummary, computeExpiry,
+  type QrCode, type QrDestinationInput, type QrDestinationType, type QrDurationUnit, type QrLifetimeMode, type QrResetPeriod,
   type QrState, type QrUsageMode,
 } from "./qr-db.js";
 import { langOf, renderContact, renderFile, renderForm, renderGate, renderLimit, renderProfile, vcard, type Lang } from "./qr-render.js";
@@ -461,10 +461,16 @@ export function registerQrApi(app: express.Express, { asyncHandler, sendError }:
 
     let expiresAt: string | null = null;
     if (lifetimeMode === "temporary") {
-      const when = typeof expiresAtRaw === "string" ? new Date(expiresAtRaw) : null;
-      if (!when || Number.isNaN(when.getTime())) return sendError(res, 400, "A temporary code needs an expiry date/time.");
-      if (when.getTime() <= Date.now()) return sendError(res, 400, "The expiry must be in the future.");
-      expiresAt = when.toISOString();
+      const dv = Number(req.body?.durationValue);
+      const du = req.body?.durationUnit as QrDurationUnit;
+      if (Number.isInteger(dv) && dv > 0 && ["minute", "hour", "day", "week", "month"].includes(du)) {
+        expiresAt = computeExpiry(dv, du);   // custom duration from now (QR-18)
+      } else {
+        const when = typeof expiresAtRaw === "string" ? new Date(expiresAtRaw) : null;
+        if (!when || Number.isNaN(when.getTime())) return sendError(res, 400, "A temporary code needs an expiry date/time or a duration.");
+        if (when.getTime() <= Date.now()) return sendError(res, 400, "The expiry must be in the future.");
+        expiresAt = when.toISOString();
+      }
     }
 
     // Super Admin may place a code in any department; everyone else only in theirs.
@@ -627,8 +633,51 @@ export function registerQrApi(app: express.Express, { asyncHandler, sendError }:
     if (!user) return sendError(res, 401, "Not signed in.");
     const qr = await loadScoped(res, String(req.params.id));
     if (!qr) return;
-    const svg = qrSvg(publicUrl(qr.public_token), { scale: 10, quiet: 4, title: qr.title });
+    const a = qr.appearance ?? {};
+    const svg = qrSvg(publicUrl(qr.public_token), {
+      scale: typeof a.scale === "number" ? a.scale : 10, quiet: 4, title: qr.title,
+      dark: a.dark || "#000000", light: a.light || "#ffffff",
+    });
     res.set("Content-Type", "image/svg+xml; charset=utf-8").set("Cache-Control", "no-store").send(svg);
+  }));
+
+  // Branding: foreground/background colour + module size, with a contrast guard
+  // so an unscannable combination is refused (UX-01).
+  app.put("/api/qr/:id/appearance", asyncHandler(async (req, res) => {
+    const user = userOf(res);
+    if (!user) return sendError(res, 401, "Not signed in.");
+    const qr = await loadScoped(res, String(req.params.id));
+    if (!qr) return;
+    const hex = (v: unknown, d: string) => (typeof v === "string" && /^#[0-9a-f]{6}$/i.test(v)) ? v : d;
+    const dark = hex(req.body?.dark, "#000000");
+    const light = hex(req.body?.light, "#ffffff");
+    const scale = Math.min(20, Math.max(4, Number(req.body?.scale) || 10));
+    if (contrastRatio(dark, light) < 3) return sendError(res, 400, "Those colours are too low-contrast to scan reliably — pick a darker foreground or lighter background.");
+    const updated = await setAppearance(qr.qr_id, { dark, light, scale }, user.id);
+    res.json({ qr: { ...updated!, public_url: publicUrl(updated!.public_token) } });
+  }));
+
+  // Print-ready page: the QR at a chosen physical size with its printed URL and
+  // a four-module quiet zone, styled for the browser's "Save as PDF" (PR-02/03).
+  app.get("/api/qr/:id/print", asyncHandler(async (req, res) => {
+    const user = userOf(res);
+    if (!user) return sendError(res, 401, "Not signed in.");
+    const qr = await loadScoped(res, String(req.params.id));
+    if (!qr) return;
+    const a = qr.appearance ?? {};
+    const mm = Math.min(120, Math.max(15, Number(req.query.mm) || 40));
+    const svg = qrSvg(publicUrl(qr.public_token), { scale: 12, quiet: 4, title: qr.title, dark: a.dark || "#000000", light: a.light || "#ffffff" });
+    const url = publicUrl(qr.public_token);
+    res.set("Content-Type", "text/html; charset=utf-8").send(
+      `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>${qr.title.replace(/[<&]/g, "")} — print</title>
+<style>@page{margin:14mm} body{font-family:system-ui,sans-serif;text-align:center;color:#17130f}
+.qr{width:${mm}mm;height:${mm}mm;margin:0 auto}.qr svg{width:100%;height:100%}
+h1{font-size:16px;margin:10px 0 4px}.u{font-size:11px;color:#555;word-break:break-all}
+.hint{margin-top:14px;font-size:10px;color:#888}@media print{.hint{display:none}}</style></head>
+<body><div class="qr">${svg}</div><h1>${qr.title.replace(/[<&]/g, "")}</h1>
+<p class="u">${url}</p><p class="u">paruluniversity.ac.in</p>
+<p class="hint">Use your browser's Print → Save as PDF. Keep the quiet-zone border; do not crop.</p>
+<script>try{matchMedia('print')}catch(e){}</script></body></html>`);
   }));
 
   // Form submissions, for the code's department (CT-06 / AT-09).

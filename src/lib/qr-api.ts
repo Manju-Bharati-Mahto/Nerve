@@ -49,6 +49,7 @@ export interface QrCode {
   destination_type: QrDestinationType;
   destination_url: string;
   destination_config: QrDestinationConfig;
+  appearance: { dark?: string; light?: string; scale?: number };
   lifetime_mode: QrLifetimeMode;
   expires_at: string | null;
   state: QrState;
@@ -145,6 +146,7 @@ export const qrApi = {
 
   create: (input: {
     title: string; lifetimeMode: QrLifetimeMode; expiresAt?: string | null; team?: string;
+    durationValue?: number; durationUnit?: "minute" | "hour" | "day" | "week" | "month";
   } & DestinationPayload) => req<{ qr: QrCode }>("/qr", { method: "POST", body: JSON.stringify(input) }),
 
   get: (id: string) => req<{ qr: QrCode; versions: QrVersion[]; audit: QrAuditEntry[] }>(`/qr/${id}`),
@@ -178,7 +180,11 @@ export const qrApi = {
   },
   qrAnalytics: (id: string) => req<{ byType: Record<string, number> }>(`/qr/${id}/analytics`),
 
+  setAppearance: (id: string, a: { dark: string; light: string; scale: number }) =>
+    req<{ qr: QrCode }>(`/qr/${id}/appearance`, { method: "PUT", body: JSON.stringify(a) }),
+
   svgUrl: (id: string) => `${API_BASE_URL}/qr/${id}/export.svg`,
+  printUrl: (id: string, mm = 40) => `${API_BASE_URL}/qr/${id}/print?mm=${mm}`,
   bulkTemplateUrl: () => `${API_BASE_URL}/qr/bulk/template`,
 
   bulk: async (file: File, mode: "validate" | "commit") => {

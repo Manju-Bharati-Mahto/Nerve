@@ -1,5 +1,6 @@
 import { describe, it, expect } from "vitest";
-import { generateToken, resolveStatus, teamHasAccess, storedUrl, normalizeConfig, periodKey, usageRemaining, isSafeDestinationUrl } from "./qr-db.js";
+import { generateToken, resolveStatus, teamHasAccess, storedUrl, normalizeConfig, periodKey, usageRemaining, isSafeDestinationUrl, computeExpiry } from "./qr-db.js";
+import { contrastRatio } from "./qr.js";
 
 describe("QR token (QR-01 / PR-01)", () => {
   it("is opaque, URL-safe and unpredictable", () => {
@@ -104,6 +105,20 @@ describe("isSafeDestinationUrl (SEC-02/03)", () => {
     expect(isSafeDestinationUrl("https://bad.example/x", ["bad.example"])).toBe(false);
     expect(isSafeDestinationUrl("https://sub.bad.example/x", ["bad.example"])).toBe(false);
     expect(isSafeDestinationUrl("https://good.example/x", ["bad.example"])).toBe(true);
+  });
+});
+
+describe("appearance + duration (UX-01 / QR-18)", () => {
+  it("computes a future expiry from a duration", () => {
+    const from = new Date("2026-01-01T00:00:00Z");
+    expect(computeExpiry(2, "day", from)).toBe("2026-01-03T00:00:00.000Z");
+    expect(computeExpiry(3, "hour", from)).toBe("2026-01-01T03:00:00.000Z");
+    expect(computeExpiry(1, "week", from)).toBe("2026-01-08T00:00:00.000Z");
+  });
+  it("contrast ratio separates scannable from unscannable colours", () => {
+    expect(contrastRatio("#000000", "#ffffff")).toBeGreaterThan(3);   // black on white — fine
+    expect(contrastRatio("#0a1f5c", "#ffffff")).toBeGreaterThan(3);   // navy on white — fine
+    expect(contrastRatio("#ffff00", "#ffffff")).toBeLessThan(3);      // yellow on white — too low
   });
 });
 

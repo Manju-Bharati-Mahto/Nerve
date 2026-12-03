@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from 'react'
 import { Link, useParams, useNavigate } from 'react-router-dom'
 import {
   ArrowLeft, Copy, Check, Download, Pause, Play, Archive, Loader2, History, Pencil, ExternalLink, Inbox, Ticket,
-  CopyPlus, ShieldAlert, ShieldCheck, UserCog, RotateCcw, Send,
+  CopyPlus, ShieldAlert, ShieldCheck, UserCog, RotateCcw, Send, Printer,
 } from 'lucide-react'
 import {
   qrApi, type QrCode, type QrVersion, type QrAuditEntry, type QrLifetimeMode,
@@ -64,7 +64,7 @@ export default function QrDetail() {
       <QrStats id={qr.qr_id} />
 
       <div className="grid md:grid-cols-[220px_1fr] gap-6">
-        <QrArtwork id={qr.qr_id} title={qr.title} />
+        <QrArtwork qr={qr} onChanged={load} />
         <div className="space-y-6">
           <PublicUrl url={qr.public_url} />
           <Destination qr={qr} onSaved={load} />
@@ -107,28 +107,34 @@ function QrStats({ id }: { id: string }) {
   )
 }
 
-/* ─── QR image + export ───────────────────────────────────────────────────── */
-function QrArtwork({ id, title }: { id: string; title: string }) {
-  const svgUrl = qrApi.svgUrl(id)
+/* ─── QR image + export + appearance (UX-01) ──────────────────────────────── */
+function QrArtwork({ qr, onChanged }: { qr: QrCode; onChanged: () => void }) {
+  const id = qr.qr_id, title = qr.title
+  const svgUrl = `${qrApi.svgUrl(id)}?v=${encodeURIComponent(qr.updated_at)}`
+  const [dark, setDark] = useState(qr.appearance?.dark || '#000000')
+  const [light, setLight] = useState(qr.appearance?.light || '#ffffff')
+  const [busy, setBusy] = useState(false)
+  const [err, setErr] = useState<string | null>(null)
 
-  const download = (href: string, name: string) => {
-    const a = document.createElement('a'); a.href = href; a.download = name; a.click()
-  }
+  const download = (href: string, name: string) => { const a = document.createElement('a'); a.href = href; a.download = name; a.click() }
   const downloadPng = async () => {
     const svgText = await (await fetch(svgUrl, { credentials: 'same-origin' })).text()
-    const blob = new Blob([svgText], { type: 'image/svg+xml' })
-    const objUrl = URL.createObjectURL(blob)
+    const objUrl = URL.createObjectURL(new Blob([svgText], { type: 'image/svg+xml' }))
     const img = new Image()
     img.onload = () => {
       const size = 1024
       const canvas = document.createElement('canvas'); canvas.width = size; canvas.height = size
       const ctx = canvas.getContext('2d')!
-      ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, size, size)
-      ctx.drawImage(img, 0, 0, size, size)
+      ctx.fillStyle = light; ctx.fillRect(0, 0, size, size); ctx.drawImage(img, 0, 0, size, size)
       URL.revokeObjectURL(objUrl)
       download(canvas.toDataURL('image/png'), `${title.replace(/[^\w.-]+/g, '_')}.png`)
     }
     img.src = objUrl
+  }
+  const applyColours = () => {
+    setErr(null); setBusy(true)
+    qrApi.setAppearance(id, { dark, light, scale: qr.appearance?.scale ?? 10 })
+      .then(onChanged).catch(e => setErr(e.message)).finally(() => setBusy(false))
   }
 
   return (
@@ -136,15 +142,21 @@ function QrArtwork({ id, title }: { id: string; title: string }) {
       <img src={svgUrl} alt={`QR code for ${title}`} className="w-40 h-40" />
       <div className="flex gap-2">
         <button onClick={() => download(svgUrl, `${title.replace(/[^\w.-]+/g, '_')}.svg`)}
-          className="inline-flex items-center gap-1 text-xs px-2.5 py-1.5 rounded-lg border border-border hover:bg-accent">
-          <Download className="w-3.5 h-3.5" /> SVG
-        </button>
+          className="inline-flex items-center gap-1 text-xs px-2.5 py-1.5 rounded-lg border border-border hover:bg-accent"><Download className="w-3.5 h-3.5" /> SVG</button>
         <button onClick={downloadPng}
-          className="inline-flex items-center gap-1 text-xs px-2.5 py-1.5 rounded-lg border border-border hover:bg-accent">
-          <Download className="w-3.5 h-3.5" /> PNG
-        </button>
+          className="inline-flex items-center gap-1 text-xs px-2.5 py-1.5 rounded-lg border border-border hover:bg-accent"><Download className="w-3.5 h-3.5" /> PNG</button>
+        <a href={qrApi.printUrl(id)} target="_blank" rel="noreferrer"
+          className="inline-flex items-center gap-1 text-xs px-2.5 py-1.5 rounded-lg border border-border hover:bg-accent"><Printer className="w-3.5 h-3.5" /> Print</a>
       </div>
-      <p className="text-[11px] text-muted-foreground text-center">Both exports resolve to the same URL.</p>
+      <div className="w-full border-t border-border pt-3 space-y-2">
+        <div className="flex items-center justify-center gap-3 text-xs">
+          <label className="flex items-center gap-1.5">Dark <input type="color" value={dark} onChange={e => setDark(e.target.value)} className="w-7 h-7 rounded border border-border" /></label>
+          <label className="flex items-center gap-1.5">Light <input type="color" value={light} onChange={e => setLight(e.target.value)} className="w-7 h-7 rounded border border-border" /></label>
+          <button onClick={applyColours} disabled={busy} className="text-xs px-2.5 py-1.5 rounded-lg border border-border hover:bg-accent">Apply</button>
+        </div>
+        {err && <p className="text-[11px] text-rose-600 text-center">{err}</p>}
+      </div>
+      <p className="text-[11px] text-muted-foreground text-center">SVG, PNG and print all resolve to the same URL.</p>
     </div>
   )
 }

@@ -43,6 +43,16 @@ export type QrDestinationType = "url" | "profile" | "contact" | "file" | "form";
 export type QrUsageMode = "unlimited" | "single" | "total" | "recurring";
 export type QrResetPeriod = "none" | "day" | "week" | "month";
 
+/** QR artwork branding (UX-01). */
+export interface QrAppearance { dark?: string; light?: string; scale?: number }
+export type QrDurationUnit = "minute" | "hour" | "day" | "week" | "month";
+
+/** Minutes for a duration unit (months ≈ 30d; a precise month needs calendar math, QR-20). */
+export function computeExpiry(value: number, unit: QrDurationUnit, from: Date = new Date()): string {
+  const perUnit: Record<QrDurationUnit, number> = { minute: 60000, hour: 3600000, day: 86400000, week: 604800000, month: 2592000000 };
+  return new Date(from.getTime() + value * perUnit[unit]).toISOString();
+}
+
 /** A single link card on a profile / link-hub (CT-03). */
 export interface QrLink { label: string; url: string; platform?: string }
 
@@ -80,6 +90,7 @@ export interface QrCode {
   destination_type: QrDestinationType;
   destination_url: string;
   destination_config: QrDestinationConfig;
+  appearance: QrAppearance;
   lifetime_mode: QrLifetimeMode;
   expires_at: string | null;
   state: QrState;
@@ -203,6 +214,9 @@ export async function bootstrapQrDatabase(): Promise<void> {
       )
     `);
     await client.query(`CREATE INDEX IF NOT EXISTS idx_qr_submissions_qr ON qr_form_submissions(qr_id, created_at DESC)`);
+
+    // Appearance / branding of the QR artwork (UX-01).
+    await client.query(`ALTER TABLE qr_codes ADD COLUMN IF NOT EXISTS appearance JSONB NOT NULL DEFAULT '{}'::jsonb`);
 
     // Usage / redemption policy (QR-11…22), added over the earlier schema.
     await client.query(`ALTER TABLE qr_codes ADD COLUMN IF NOT EXISTS usage_mode     TEXT    NOT NULL DEFAULT 'unlimited'`);
@@ -895,6 +909,14 @@ export async function transferOwner(qrId: string, newOwnerId: string, actorId: s
   if (!cur.rows[0]) return null;
   await pool.query(`UPDATE qr_codes SET owner_id = $1, updated_at = now() WHERE qr_id = $2`, [newOwnerId, qrId]);
   await audit(pool, qrId, actorId, "owner_transferred", cur.rows[0].owner_id, newOwnerId);
+  return (await getQrById(qrId))!.qr;
+}
+
+export async function setAppearance(qrId: string, appearance: QrAppearance, actorId: string | null): Promise<QrCode | null> {
+  const cur = await pool.query(`SELECT 1 FROM qr_codes WHERE qr_id = $1`, [qrId]);
+  if ((cur.rowCount ?? 0) === 0) return null;
+  await pool.query(`UPDATE qr_codes SET appearance = $1, updated_at = now() WHERE qr_id = $2`, [JSON.stringify(appearance), qrId]);
+  await audit(pool, qrId, actorId, "qr_edited", "appearance", JSON.stringify(appearance));
   return (await getQrById(qrId))!.qr;
 }
 
