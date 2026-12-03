@@ -1,13 +1,15 @@
 import { useCallback, useEffect, useState } from 'react'
-import { Link, useParams } from 'react-router-dom'
+import { Link, useParams, useNavigate } from 'react-router-dom'
 import {
   ArrowLeft, Copy, Check, Download, Pause, Play, Archive, Loader2, History, Pencil, ExternalLink, Inbox, Ticket,
+  CopyPlus, ShieldAlert, ShieldCheck, UserCog, RotateCcw, Send,
 } from 'lucide-react'
 import {
   qrApi, type QrCode, type QrVersion, type QrAuditEntry, type QrLifetimeMode,
   type DestinationPayload, type QrSubmission, type QrUsageMode, type QrResetPeriod, type QrUsageSummary,
 } from '@/lib/qr-api'
 import DestinationEditor from './DestinationEditor'
+import { useQrAccess } from './QrAccess'
 
 const cap = (s: string) => s ? s[0].toUpperCase() + s.slice(1) : s
 
@@ -46,6 +48,19 @@ export default function QrDetail() {
         </div>
       </div>
 
+      {qr.state === 'draft' && (
+        <div className="hub-card border-sky-300 bg-sky-50 flex items-center justify-between gap-3">
+          <p className="text-sm text-sky-800">This code is a <b>draft</b> — its link won't open until you publish it.</p>
+          <button onClick={() => qrApi.publish(qr.qr_id).then(load)}
+            className="text-sm px-3.5 py-2 rounded-lg bg-sky-600 text-white hover:opacity-90 inline-flex items-center gap-1.5"><Send className="w-4 h-4" /> Publish</button>
+        </div>
+      )}
+      {qr.state === 'suspended' && (
+        <div className="hub-card border-rose-300 bg-rose-50 text-sm text-rose-700 flex items-center gap-2">
+          <ShieldAlert className="w-4 h-4" /> This code is <b>suspended</b> pending review and will not open. Only a department admin or Super Admin can lift it.
+        </div>
+      )}
+
       <QrStats id={qr.qr_id} />
 
       <div className="grid md:grid-cols-[220px_1fr] gap-6">
@@ -55,12 +70,13 @@ export default function QrDetail() {
           <Destination qr={qr} onSaved={load} />
           <Lifecycle qr={qr} onChanged={load} />
           <Usage qr={qr} onChanged={load} />
+          <Manage qr={qr} onChanged={load} />
         </div>
       </div>
 
       {qr.destination_type === 'form' && <Submissions id={qr.qr_id} />}
 
-      <VersionsAndAudit versions={versions} audit={audit} />
+      <VersionsAndAudit versions={versions} audit={audit} qrId={qr.qr_id} onRestore={load} />
     </div>
   )
 }
@@ -235,6 +251,50 @@ function Usage({ qr, onChanged }: { qr: QrCode; onChanged: () => void }) {
   )
 }
 
+/* ─── Manage: duplicate, suspend, transfer (page 8 — Operate) ─────────────── */
+function Manage({ qr, onChanged }: { qr: QrCode; onChanged: () => void }) {
+  const navigate = useNavigate()
+  const { access } = useQrAccess()
+  const isAdmin = !!access?.canManageAccess || !!access?.canManageTeam
+  const [busy, setBusy] = useState(false)
+  const [members, setMembers] = useState<{ id: string; full_name: string; email: string }[]>([])
+  const [transferTo, setTransferTo] = useState('')
+
+  useEffect(() => {
+    if (isAdmin && qr.team) qrApi.teamAccess(qr.team).then(r => setMembers(r.members)).catch(() => {})
+  }, [isAdmin, qr.team])
+
+  const run = (p: Promise<unknown>, after?: (r: unknown) => void) => {
+    setBusy(true); p.then(r => after?.(r)).catch(() => {}).finally(() => setBusy(false))
+  }
+
+  return (
+    <div className="space-y-2">
+      <label className="hub-label">Manage</label>
+      <div className="flex flex-wrap gap-2">
+        <button disabled={busy} onClick={() => run(qrApi.duplicate(qr.qr_id), (r) => navigate(`/qr/${(r as { qr: QrCode }).qr.qr_id}`))}
+          className="inline-flex items-center gap-1 text-xs px-3 py-1.5 rounded-lg border border-border hover:bg-accent"><CopyPlus className="w-3.5 h-3.5" /> Duplicate</button>
+        {isAdmin && (qr.state === 'suspended'
+          ? <button disabled={busy} onClick={() => run(qrApi.unsuspend(qr.qr_id), onChanged)}
+              className="inline-flex items-center gap-1 text-xs px-3 py-1.5 rounded-lg border border-emerald-300 text-emerald-700 hover:bg-emerald-50"><ShieldCheck className="w-3.5 h-3.5" /> Lift suspension</button>
+          : <button disabled={busy || qr.state === 'archived'} onClick={() => run(qrApi.suspend(qr.qr_id), onChanged)}
+              className="inline-flex items-center gap-1 text-xs px-3 py-1.5 rounded-lg border border-rose-300 text-rose-700 hover:bg-rose-50 disabled:opacity-40"><ShieldAlert className="w-3.5 h-3.5" /> Suspend</button>)}
+      </div>
+      {isAdmin && members.length > 0 && (
+        <div className="flex gap-2 items-center">
+          <UserCog className="w-4 h-4 text-muted-foreground shrink-0" />
+          <select className="hub-input flex-1 text-xs" value={transferTo} onChange={e => setTransferTo(e.target.value)}>
+            <option value="">Transfer ownership to…</option>
+            {members.map(m => <option key={m.id} value={m.id}>{m.full_name || m.email}</option>)}
+          </select>
+          <button disabled={busy || !transferTo} onClick={() => run(qrApi.transfer(qr.qr_id, transferTo), () => { setTransferTo(''); onChanged() })}
+            className="text-xs px-3 py-2 rounded-lg border border-border hover:bg-accent disabled:opacity-40">Transfer</button>
+        </div>
+      )}
+    </div>
+  )
+}
+
 /* ─── Form submissions ────────────────────────────────────────────────────── */
 function Submissions({ id }: { id: string }) {
   const [rows, setRows] = useState<QrSubmission[]>([])
@@ -310,17 +370,29 @@ function Lifecycle({ qr, onChanged }: { qr: QrCode; onChanged: () => void }) {
 }
 
 /* ─── Versions & audit ────────────────────────────────────────────────────── */
-function VersionsAndAudit({ versions, audit }: { versions: QrVersion[]; audit: QrAuditEntry[] }) {
+function VersionsAndAudit({ versions, audit, qrId, onRestore }: {
+  versions: QrVersion[]; audit: QrAuditEntry[]; qrId: string; onRestore: () => void
+}) {
+  const [busy, setBusy] = useState<string | null>(null)
+  const restore = (vid: string) => { setBusy(vid); qrApi.restore(qrId, vid).then(onRestore).finally(() => setBusy(null)) }
+  const label = (v: QrVersion) => v.destination_type === 'url' ? v.destination_url
+    : `${v.destination_type}: ${v.destination_config.displayName || v.destination_config.contact?.name || v.destination_config.file?.title || '(page)'}`
   return (
     <div className="grid md:grid-cols-2 gap-5">
       <div className="hub-card">
         <h2 className="text-sm font-semibold text-foreground mb-3 flex items-center gap-1.5"><History className="w-4 h-4" /> Destination history</h2>
         <ul className="space-y-2">
           {versions.map((v, i) => (
-            <li key={v.version_id} className="text-xs">
-              <span className="text-muted-foreground">{new Date(v.created_at).toLocaleString()} </span>
-              {i === 0 && <span className="text-[10px] px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-700 mr-1">current</span>}
-              <span className="text-foreground break-all">{v.destination_url}</span>
+            <li key={v.version_id} className="text-xs flex items-start justify-between gap-2">
+              <span>
+                <span className="text-muted-foreground">{new Date(v.created_at).toLocaleString()} </span>
+                {i === 0 && <span className="text-[10px] px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-700 mr-1">current</span>}
+                <span className="text-foreground break-all">{label(v)}</span>
+              </span>
+              {i !== 0 && (
+                <button disabled={busy === v.version_id} onClick={() => restore(v.version_id)}
+                  className="shrink-0 inline-flex items-center gap-1 text-[11px] px-2 py-0.5 rounded border border-border hover:bg-accent text-muted-foreground"><RotateCcw className="w-3 h-3" /> Restore</button>
+              )}
             </li>
           ))}
         </ul>

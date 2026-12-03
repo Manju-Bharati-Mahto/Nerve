@@ -25,7 +25,7 @@ import { pool } from "./db.js";
 import { getSetting, setSetting } from "./settings-db.js";
 
 export type QrLifetimeMode = "permanent" | "temporary";
-export type QrState = "draft" | "active" | "paused" | "expired" | "archived";
+export type QrState = "draft" | "active" | "paused" | "expired" | "archived" | "suspended";
 
 /** The kind of thing a code resolves to (CT-01…06). */
 export type QrDestinationType = "url" | "profile" | "contact" | "file" | "form";
@@ -259,8 +259,9 @@ export function generateToken(): string {
 export function resolveStatus(
   qr: Pick<QrCode, "state" | "lifetime_mode" | "expires_at">,
   now: Date = new Date(),
-): "redirect" | "paused" | "archived" | "expired" | "draft" {
+): "redirect" | "paused" | "archived" | "expired" | "draft" | "suspended" {
   if (qr.state === "draft") return "draft";
+  if (qr.state === "suspended") return "suspended";   // safety block — only an admin clears it
   if (qr.state === "archived") return "archived";
   if (qr.state === "paused") return "paused";
   if (
@@ -478,6 +479,7 @@ export interface CreateQrInput {
   team: string | null;
   ownerId: string | null;
   createdBy: string | null;
+  state?: QrState;
 }
 
 export async function createQr(input: CreateQrInput): Promise<QrCode> {
@@ -503,9 +505,9 @@ export async function createQr(input: CreateQrInput): Promise<QrCode> {
       `INSERT INTO qr_codes
          (qr_id, public_token, title, destination_type, destination_url, destination_config,
           lifetime_mode, expires_at, state, team, owner_id, created_by, current_version_id)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,'active',$9,$10,$11,$12)`,
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)`,
       [qrId, token, input.title, type, url, JSON.stringify(config),
-       input.lifetimeMode, input.expiresAt, input.team, input.ownerId, input.createdBy, versionId],
+       input.lifetimeMode, input.expiresAt, input.state ?? "active", input.team, input.ownerId, input.createdBy, versionId],
     );
     await client.query(
       `INSERT INTO qr_versions (version_id, qr_id, destination_type, destination_url, destination_config, created_by)
@@ -708,8 +710,56 @@ export async function setState(
   const row = cur.rows[0];
   if (!row) return null;
   await pool.query(`UPDATE qr_codes SET state = $1, updated_at = now() WHERE qr_id = $2`, [state, qrId]);
-  const action = state === "paused" ? "qr_paused" : state === "archived" ? "qr_archived" : "qr_resumed";
+  const action =
+    state === "paused" ? "qr_paused" :
+    state === "archived" ? "qr_archived" :
+    state === "suspended" ? "admin_suspended" :
+    row.state === "draft" && state === "active" ? "qr_published" :
+    "qr_resumed";
   await audit(pool, qrId, actorId, action, row.state, state);
+  return (await getQrById(qrId))!.qr;
+}
+
+/* ─── lifecycle: duplicate, restore, transfer (page 8 — Operate) ──────────── */
+
+/** A copy with a brand-new token, as a draft, clearly distinct from the
+ *  original (QR-08). The original's analytics and history stay with it. */
+export async function duplicateQr(qrId: string, actorId: string | null): Promise<QrCode | null> {
+  const src = await getQrById(qrId);
+  if (!src) return null;
+  const q = src.qr;
+  const copy = await createQr({
+    title: `${q.title} (copy)`,
+    destination: { type: q.destination_type, url: q.destination_url || undefined, config: q.destination_config },
+    lifetimeMode: q.lifetime_mode, expiresAt: q.expires_at, team: q.team,
+    ownerId: actorId, createdBy: actorId, state: "draft",
+  });
+  if (q.usage_mode !== "unlimited") {
+    await setUsagePolicy(copy.qr_id, { mode: q.usage_mode, limit: q.usage_limit, resetPeriod: q.reset_period, timezone: q.quota_timezone }, actorId);
+  }
+  await audit(pool, copy.qr_id, actorId, "qr_duplicated", q.qr_id, copy.qr_id);
+  return (await getQrById(copy.qr_id))!.qr;
+}
+
+/** Republish a prior version's content as a NEW version — token unchanged,
+ *  usage history preserved (BL-11 / page 8 "restore previous content"). */
+export async function restoreVersion(qrId: string, versionId: string, actorId: string | null): Promise<QrCode | null> {
+  const v = await pool.query<QrVersion>(`SELECT * FROM qr_versions WHERE version_id = $1 AND qr_id = $2`, [versionId, qrId]);
+  const ver = v.rows[0];
+  if (!ver) return null;
+  const restored = await updateDestination(qrId, {
+    type: ver.destination_type, url: ver.destination_url || undefined, config: ver.destination_config,
+  }, actorId);
+  if (restored) await audit(pool, qrId, actorId, "rolled_back", versionId, restored.current_version_id);
+  return restored;
+}
+
+/** Hand a code to a new owner, keeping its token, history and audit (AD-02). */
+export async function transferOwner(qrId: string, newOwnerId: string, actorId: string | null): Promise<QrCode | null> {
+  const cur = await pool.query<QrCode>(`SELECT owner_id FROM qr_codes WHERE qr_id = $1`, [qrId]);
+  if (!cur.rows[0]) return null;
+  await pool.query(`UPDATE qr_codes SET owner_id = $1, updated_at = now() WHERE qr_id = $2`, [newOwnerId, qrId]);
+  await audit(pool, qrId, actorId, "owner_transferred", cur.rows[0].owner_id, newOwnerId);
   return (await getQrById(qrId))!.qr;
 }
 

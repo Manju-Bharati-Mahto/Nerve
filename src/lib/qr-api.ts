@@ -6,7 +6,7 @@
 const API_BASE_URL = (import.meta.env.VITE_API_BASE_URL || "/api").replace(/\/$/, "");
 
 export type QrLifetimeMode = "permanent" | "temporary";
-export type QrState = "draft" | "active" | "paused" | "expired" | "archived";
+export type QrState = "draft" | "active" | "paused" | "expired" | "archived" | "suspended";
 export type QrDestinationType = "url" | "profile" | "contact" | "file" | "form";
 export type QrUsageMode = "unlimited" | "single" | "total" | "recurring";
 export type QrResetPeriod = "none" | "day" | "week" | "month";
@@ -150,6 +150,13 @@ export const qrApi = {
 
   setState: (id: string, state: QrState) =>
     req<{ qr: QrCode }>(`/qr/${id}/state`, { method: "POST", body: JSON.stringify({ state }) }),
+
+  publish: (id: string) => req<{ qr: QrCode }>(`/qr/${id}/publish`, { method: "POST", body: "{}" }),
+  duplicate: (id: string) => req<{ qr: QrCode }>(`/qr/${id}/duplicate`, { method: "POST", body: "{}" }),
+  restore: (id: string, versionId: string) => req<{ qr: QrCode }>(`/qr/${id}/restore`, { method: "POST", body: JSON.stringify({ versionId }) }),
+  transfer: (id: string, ownerId: string) => req<{ qr: QrCode }>(`/qr/${id}/transfer`, { method: "POST", body: JSON.stringify({ ownerId }) }),
+  suspend: (id: string) => req<{ qr: QrCode }>(`/qr/${id}/suspend`, { method: "POST", body: "{}" }),
+  unsuspend: (id: string) => req<{ qr: QrCode }>(`/qr/${id}/unsuspend`, { method: "POST", body: "{}" }),
 
   analytics: (days = 30, team?: string) => {
     const q = new URLSearchParams({ days: String(days) }); if (team) q.set("team", team)

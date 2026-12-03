@@ -23,10 +23,10 @@ import {
   manifestCsv, parseSheet, templateCsv, validateBulkRow, type BulkRowResult,
 } from "./qr-bulk.js";
 import {
-  addSubmission, analyticsForQr, analyticsOverview, createQr, getEnabledTeams, getKnownTeams, getQrById,
+  addSubmission, analyticsForQr, analyticsOverview, createQr, duplicateQr, getEnabledTeams, getKnownTeams, getQrById,
   getQrByToken, grantUser, isDeptManager, isUserGranted, issueNonce, listQrs, listSubmissions, listTeamMembers,
-  logEvent, redeem, resetQuota, resolveStatus, revokeUser,
-  setEnabledTeams, setLifetime, setState, setUsagePolicy, updateDestination, usageSummary,
+  logEvent, redeem, resetQuota, resolveStatus, restoreVersion, revokeUser,
+  setEnabledTeams, setLifetime, setState, setUsagePolicy, transferOwner, updateDestination, usageSummary,
   type QrCode, type QrDestinationInput, type QrDestinationType, type QrLifetimeMode, type QrResetPeriod,
   type QrState, type QrUsageMode,
 } from "./qr-db.js";
@@ -158,6 +158,7 @@ export function registerQrApi(app: express.Express, { asyncHandler, sendError }:
     if (status === "redirect") return false;
     if (status === "expired") { await logEvent(qr.qr_id, "qr_expired_hit", "expired"); statusPage(res, 410, "This code has expired", "The link behind this QR code is no longer active."); return true; }
     if (status === "paused") { await logEvent(qr.qr_id, "qr_paused_hit", "paused"); statusPage(res, 403, "Temporarily unavailable", "This QR code has been paused by its owner."); return true; }
+    if (status === "suspended") { await logEvent(qr.qr_id, "qr_paused_hit", "suspended"); statusPage(res, 403, "Unavailable", "This QR code has been suspended pending review."); return true; }
     if (status === "archived") { await logEvent(qr.qr_id, "qr_paused_hit", "archived"); statusPage(res, 410, "No longer available", "This QR code has been retired."); return true; }
     await logEvent(qr.qr_id, "qr_invalid", status); statusPage(res, 404, "Not published", "This QR code is not published yet."); return true;
   }
@@ -486,9 +487,78 @@ export function registerQrApi(app: express.Express, { asyncHandler, sendError }:
     const want = req.body?.state;
     const allowed: QrState[] = ["active", "paused", "archived"];
     if (!allowed.includes(want)) return sendError(res, 400, "State must be active, paused or archived.");
+    // A safety suspension is not an owner-clearable pause (page 8 / AD-05).
+    if (qr.state === "suspended" && user.role !== "super_admin" && !(await accessFor(user)).canManageTeam) {
+      return sendError(res, 403, "Only a department admin or Super Admin can lift a suspension.");
+    }
     const updated = await setState(qr.qr_id, want, user.id);
     res.json({ qr: { ...updated!, public_url: publicUrl(updated!.public_token) } });
   }));
+
+  // Publish a draft (draft → active).
+  app.post("/api/qr/:id/publish", asyncHandler(async (req, res) => {
+    const user = userOf(res);
+    if (!user) return sendError(res, 401, "Not signed in.");
+    const qr = await loadScoped(res, String(req.params.id));
+    if (!qr) return;
+    if (qr.state !== "draft") return sendError(res, 400, "Only a draft can be published.");
+    const updated = await setState(qr.qr_id, "active", user.id);
+    res.json({ qr: { ...updated!, public_url: publicUrl(updated!.public_token) } });
+  }));
+
+  // Duplicate → a new token, as a draft (QR-08).
+  app.post("/api/qr/:id/duplicate", asyncHandler(async (req, res) => {
+    const user = userOf(res);
+    if (!user) return sendError(res, 401, "Not signed in.");
+    const qr = await loadScoped(res, String(req.params.id));
+    if (!qr) return;
+    const copy = await duplicateQr(qr.qr_id, user.id);
+    res.status(201).json({ qr: { ...copy!, public_url: publicUrl(copy!.public_token) } });
+  }));
+
+  // Restore a prior version's content as a new version (token unchanged).
+  app.post("/api/qr/:id/restore", asyncHandler(async (req, res) => {
+    const user = userOf(res);
+    if (!user) return sendError(res, 401, "Not signed in.");
+    const qr = await loadScoped(res, String(req.params.id));
+    if (!qr) return;
+    const versionId = typeof req.body?.versionId === "string" ? req.body.versionId : "";
+    if (!versionId) return sendError(res, 400, "Expected { versionId }.");
+    const updated = await restoreVersion(qr.qr_id, versionId, user.id);
+    if (!updated) return sendError(res, 404, "That version does not belong to this code.");
+    res.json({ qr: { ...updated, public_url: publicUrl(updated.public_token) } });
+  }));
+
+  // Transfer ownership to another member of the code's department (AD-02).
+  app.post("/api/qr/:id/transfer", asyncHandler(async (req, res) => {
+    const user = userOf(res);
+    if (!user) return sendError(res, 401, "Not signed in.");
+    const qr = await loadScoped(res, String(req.params.id));
+    if (!qr) return;
+    const newOwnerId = typeof req.body?.ownerId === "string" ? req.body.ownerId : "";
+    if (!newOwnerId) return sendError(res, 400, "Expected { ownerId }.");
+    if (user.role !== "super_admin" && qr.team) {
+      const inTeam = (await listTeamMembers(qr.team)).some(m => m.id === newOwnerId);
+      if (!inTeam) return sendError(res, 403, "The new owner must be in this department.");
+    }
+    const updated = await transferOwner(qr.qr_id, newOwnerId, user.id);
+    res.json({ qr: { ...updated!, public_url: publicUrl(updated!.public_token) } });
+  }));
+
+  // Emergency suspend / lift — department admin, manager or Super Admin (AD-05).
+  const suspendGuarded = (next: QrState) => asyncHandler(async (req: express.Request, res: express.Response) => {
+    const user = userOf(res);
+    if (!user) return sendError(res, 401, "Not signed in.");
+    if (user.role !== "super_admin" && !(await accessFor(user)).canManageTeam) {
+      return sendError(res, 403, "Only a department admin or Super Admin can do this.");
+    }
+    const qr = await loadScoped(res, String(req.params.id));
+    if (!qr) return;
+    const updated = await setState(qr.qr_id, next, user.id);
+    res.json({ qr: { ...updated!, public_url: publicUrl(updated!.public_token) } });
+  });
+  app.post("/api/qr/:id/suspend", suspendGuarded("suspended"));
+  app.post("/api/qr/:id/unsuspend", suspendGuarded("active"));
 
   // SVG artwork — the token/URL is identical whatever the visual style (UX-02).
   // PNG is rasterised from this on the client, so both formats resolve the same.

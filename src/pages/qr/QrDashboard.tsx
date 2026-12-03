@@ -21,6 +21,7 @@ function StateBadge({ state }: { state: Qr['state'] }) {
     expired: 'bg-rose-100 text-rose-700',
     archived: 'bg-muted text-muted-foreground',
     draft: 'bg-sky-100 text-sky-700',
+    suspended: 'bg-rose-100 text-rose-700',
   }
   return <span className={`text-[11px] px-2 py-0.5 rounded-full ${map[state] ?? ''}`}>{cap(state)}</span>
 }

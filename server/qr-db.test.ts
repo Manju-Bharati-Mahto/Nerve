@@ -31,8 +31,9 @@ describe("resolveStatus — expiry and state are hard gates (section 6)", () => 
     expect(resolveStatus({ state: "active", lifetime_mode: "temporary", expires_at: past })).toBe("expired");
   });
 
-  it("never redirects a paused or archived code, even if unexpired", () => {
+  it("never redirects a paused, suspended or archived code, even if unexpired", () => {
     expect(resolveStatus({ state: "paused", lifetime_mode: "permanent", expires_at: null })).toBe("paused");
+    expect(resolveStatus({ state: "suspended", lifetime_mode: "permanent", expires_at: null })).toBe("suspended");
     expect(resolveStatus({ state: "archived", lifetime_mode: "temporary", expires_at: future })).toBe("archived");
   });
 
