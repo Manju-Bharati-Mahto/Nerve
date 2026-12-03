@@ -187,7 +187,10 @@ function drawFunctionPatterns(g: Grid, version: number) {
 function writeFormat(g: Grid, maskId: number) {
   const n = g.size, f = formatBits(maskId);
   // f[0] is the most significant bit; the standard places bit 14 first.
-  const bit = (i: number) => f[14 - i] === 1;
+  // ISO/IEC 18004 places the format string MSB-first along each run, and f[0]
+  // is the MSB. Reading it LSB-first (f[14 - i]) produced symbols a real
+  // decoder rejects outright — every code was unscannable on a phone.
+  const bit = (i: number) => f[i] === 1;
   for (let i = 0; i <= 5; i++) place(g, 8, i, bit(i));
   place(g, 8, 7, bit(6));
   place(g, 8, 8, bit(7));
