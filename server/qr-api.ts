@@ -32,7 +32,7 @@ import {
   type QrCode, type QrDestinationInput, type QrDestinationType, type QrLifetimeMode, type QrResetPeriod,
   type QrState, type QrUsageMode,
 } from "./qr-db.js";
-import { renderContact, renderFile, renderForm, renderGate, renderLimit, renderProfile, vcard } from "./qr-render.js";
+import { langOf, renderContact, renderFile, renderForm, renderGate, renderLimit, renderProfile, vcard, type Lang } from "./qr-render.js";
 
 interface QrApiHelpers {
   asyncHandler: (fn: (req: express.Request, res: express.Response, next: express.NextFunction) => Promise<unknown>) =>
@@ -161,16 +161,16 @@ export function registerQrApi(app: express.Express, { asyncHandler, sendError }:
   }
 
   // The actual delivery once a code is cleared to open: redirect or hosted page.
-  async function deliver(res: express.Response, qr: QrCode, token: string) {
+  async function deliver(res: express.Response, qr: QrCode, token: string, lang: Lang = "en") {
     await logEvent(qr.qr_id, "qr_resolved", qr.destination_type);
     switch (qr.destination_type) {
       case "url":
         if (!isSafeHttpUrl(qr.destination_url)) return statusPage(res, 404, "Not published", "This QR code has no valid destination yet.");
         return res.status(302).set("Cache-Control", "no-store").set("Location", qr.destination_url).end();
-      case "profile": await logEvent(qr.qr_id, "page_view", "profile"); return page(res, renderProfile(qr, token));
-      case "contact": await logEvent(qr.qr_id, "page_view", "contact"); return page(res, renderContact(qr, token));
-      case "file":    await logEvent(qr.qr_id, "page_view", "file");    return page(res, renderFile(qr, token));
-      case "form":    await logEvent(qr.qr_id, "form_started", "form"); return page(res, renderForm(qr, token));
+      case "profile": await logEvent(qr.qr_id, "page_view", "profile"); return page(res, renderProfile(qr, token, lang));
+      case "contact": await logEvent(qr.qr_id, "page_view", "contact"); return page(res, renderContact(qr, token, lang));
+      case "file":    await logEvent(qr.qr_id, "page_view", "file");    return page(res, renderFile(qr, token, lang));
+      case "form":    await logEvent(qr.qr_id, "form_started", "form"); return page(res, renderForm(qr, token, undefined, lang));
     }
   }
 
@@ -184,20 +184,21 @@ export function registerQrApi(app: express.Express, { asyncHandler, sendError }:
   /* ─── PUBLIC resolver ─────────────────────────────────────────────────── */
   app.get("/q/:token", asyncHandler(async (req, res) => {
     const token = String(req.params.token || "");
+    const lang = langOf(req.query.lang);
     const qr = await getQrByToken(token);
     if (!qr) return statusPage(res, 404, "Code not recognised", "This QR code is not active on Parul Nerve.");
     if (await gateBlocked(res, qr)) return;
 
     // Unlimited codes open directly. A restricted code shows a confirmation gate
     // that leaks nothing (QR-12); the explicit POST /redeem consumes an allowance.
-    if (qr.usage_mode === "unlimited") return deliver(res, qr, token);
+    if (qr.usage_mode === "unlimited") return deliver(res, qr, token, lang);
 
     if (usageSummary(qr).remaining === 0) {
       await logEvent(qr.qr_id, "quota_denied", "exhausted");
-      return statusPage(res, 409, "Limit reached", "This QR code has reached its usage limit.");
+      return page(res, renderLimit(qr, token, remainingLabel(qr), lang));
     }
     const nonce = await issueNonce(qr.qr_id);
-    return page(res, renderGate(qr, token, nonce, remainingLabel(qr)));
+    return page(res, renderGate(qr, token, nonce, remainingLabel(qr), lang));
   }));
 
   // Explicit redemption — the only thing that consumes an allowance (QR-12/14).
@@ -205,10 +206,11 @@ export function registerQrApi(app: express.Express, { asyncHandler, sendError }:
     const token = String(req.params.token || "");
     const qr = await getQrByToken(token);
     if (!qr) return statusPage(res, 404, "Code not recognised", "This QR code is not active on Parul Nerve.");
+    const lang = langOf(req.query.lang);
     const nonce = typeof req.body?.nonce === "string" ? req.body.nonce : "";
     const result = await redeem(qr.qr_id, nonce);
-    if (result === "granted") { await logEvent(qr.qr_id, "redemption_granted", qr.usage_mode); return deliver(res, qr, token); }
-    if (result === "exhausted") { await logEvent(qr.qr_id, "quota_denied", "exhausted"); return res.status(409).set("Cache-Control", "no-store").type("html").send(renderLimit(qr, remainingLabel(qr))); }
+    if (result === "granted") { await logEvent(qr.qr_id, "redemption_granted", qr.usage_mode); return deliver(res, qr, token, lang); }
+    if (result === "exhausted") { await logEvent(qr.qr_id, "quota_denied", "exhausted"); return res.status(409).set("Cache-Control", "no-store").type("html").send(renderLimit(qr, token, remainingLabel(qr), lang)); }
     if (result === "blocked") return gateBlocked(res, qr);
     return statusPage(res, 400, "Try again", "This confirmation has expired. Please scan the code again.");
   }));
@@ -253,16 +255,17 @@ export function registerQrApi(app: express.Express, { asyncHandler, sendError }:
     const qr = await getQrByToken(token);
     if (!qr || qr.destination_type !== "form") return statusPage(res, 404, "Not found", "This form is not available.");
     if (await gateBlocked(res, qr)) return;
+    const lang = langOf(req.query.lang);
     const fields = qr.destination_config.form?.fields ?? [];
     const data: Record<string, string> = {};
     for (const f of fields) {
       const v = typeof req.body?.[f.key] === "string" ? req.body[f.key].trim() : "";
-      if (f.required && !v) return page(res, renderForm(qr, token, { error: `“${f.label}” is required.` }));
+      if (f.required && !v) return page(res, renderForm(qr, token, { error: `“${f.label}” is required.` }, lang));
       if (v) data[f.key] = v.slice(0, 2000);
     }
     await addSubmission(qr.qr_id, data);
     await logEvent(qr.qr_id, "form_submitted", "form");
-    return page(res, renderForm(qr, token, { done: true }));
+    return page(res, renderForm(qr, token, { done: true }, lang));
   }));
 
   /* ─── helpers for the private API ─────────────────────────────────────── */

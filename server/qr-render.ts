@@ -14,6 +14,56 @@ export function esc(s: unknown): string {
     ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]!));
 }
 
+/* ─── multilingual public UI (CT-09: EN / Gujarati / Hindi) ──────────────── */
+
+export type Lang = "en" | "gu" | "hi";
+const LANGS: Lang[] = ["en", "gu", "hi"];
+
+export function langOf(raw: unknown): Lang {
+  const v = String(raw ?? "").toLowerCase().slice(0, 2);
+  return (LANGS as string[]).includes(v) ? v as Lang : "en";
+}
+
+type Key =
+  | "save_contact" | "download" | "submit" | "thank_you" | "no_links" | "continue"
+  | "limited_uses" | "limit_reached" | "limit_body" | "required" | "no_fields"
+  | "hosted_on" | "privacy" | "file_unavailable" | "remaining";
+
+const STRINGS: Record<Lang, Record<Key, string>> = {
+  en: {
+    save_contact: "Save contact", download: "Download", submit: "Submit", thank_you: "Thank you",
+    no_links: "No links yet.", continue: "Continue", limited_uses: "This QR code has limited uses. Continue to open it",
+    limit_reached: "Limit reached", limit_body: "This QR code has reached its usage limit.", required: "required",
+    no_fields: "This form has no fields yet.", hosted_on: "Hosted on Parul Nerve",
+    privacy: "This page records anonymous, cookie-free activity to help its owner. No personal tracking.",
+    file_unavailable: "File unavailable.", remaining: "remaining",
+  },
+  gu: {
+    save_contact: "સંપર્ક સાચવો", download: "ડાઉનલોડ કરો", submit: "સબમિટ કરો", thank_you: "આભાર",
+    no_links: "હજી કોઈ લિંક નથી.", continue: "ચાલુ રાખો", limited_uses: "આ QR કોડનો મર્યાદિત ઉપયોગ છે. ખોલવા માટે ચાલુ રાખો",
+    limit_reached: "મર્યાદા પૂરી થઈ", limit_body: "આ QR કોડની ઉપયોગ મર્યાદા પૂરી થઈ ગઈ છે.", required: "જરૂરી",
+    no_fields: "આ ફોર્મમાં હજી કોઈ ફીલ્ડ નથી.", hosted_on: "Parul Nerve પર હોસ્ટ કરેલ",
+    privacy: "આ પેજ માલિકને મદદ માટે અનામી, કૂકી-મુક્ત પ્રવૃત્તિ નોંધે છે. કોઈ વ્યક્તિગત ટ્રેકિંગ નથી.",
+    file_unavailable: "ફાઇલ ઉપલબ્ધ નથી.", remaining: "બાકી",
+  },
+  hi: {
+    save_contact: "संपर्क सहेजें", download: "डाउनलोड करें", submit: "सबमिट करें", thank_you: "धन्यवाद",
+    no_links: "अभी कोई लिंक नहीं।", continue: "जारी रखें", limited_uses: "इस QR कोड का सीमित उपयोग है। खोलने के लिए जारी रखें",
+    limit_reached: "सीमा समाप्त", limit_body: "इस QR कोड की उपयोग सीमा समाप्त हो गई है।", required: "आवश्यक",
+    no_fields: "इस फ़ॉर्म में अभी कोई फ़ील्ड नहीं है।", hosted_on: "Parul Nerve पर होस्ट किया गया",
+    privacy: "यह पेज मालिक की मदद के लिए गुमनाम, कुकी-रहित गतिविधि दर्ज करता है। कोई व्यक्तिगत ट्रैकिंग नहीं।",
+    file_unavailable: "फ़ाइल उपलब्ध नहीं।", remaining: "शेष",
+  },
+};
+
+const t = (lang: Lang, key: Key): string => STRINGS[lang][key];
+
+function langSwitcher(token: string, lang: Lang): string {
+  const names: Record<Lang, string> = { en: "EN", gu: "ગુ", hi: "हि" };
+  return `<div class="langs">${LANGS.map(l =>
+    l === lang ? `<b>${names[l]}</b>` : `<a href="/q/${esc(token)}?lang=${l}">${names[l]}</a>`).join("")}</div>`;
+}
+
 /** Only render links we would be willing to redirect to. */
 function safeUrl(raw: unknown): string | null {
   if (typeof raw !== "string" || !raw.trim()) return null;
@@ -50,19 +100,25 @@ const BASE_CSS = `
   .meta{color:#8a8275;font-size:12px;text-align:center;margin-top:18px}
   .ok{text-align:center;padding:10px 0}
   .ok h1{color:#1f7a3d}
+  .langs{display:flex;gap:12px;justify-content:center;margin-top:14px;font-size:12px}
+  .langs a{color:#8a8275;text-decoration:none}
+  .langs b{color:#17130f}
+  .privacy{color:#9a9488;font-size:11px;text-align:center;margin-top:8px;line-height:1.5}
 `;
 
-function layout(title: string, body: string): string {
-  return `<!doctype html><html lang="en"><head><meta charset="utf-8">
+function layout(title: string, body: string, lang: Lang, token: string): string {
+  return `<!doctype html><html lang="${lang}"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="robots" content="noindex">
 <title>${esc(title)} — Parul Nerve</title><style>${BASE_CSS}</style></head>
 <body><div class="wrap"><div class="mark">Parul Nerve</div>${body}
-<p class="meta">Hosted on Parul Nerve · paruluniversity.ac.in</p></div></body></html>`;
+${langSwitcher(token, lang)}
+<p class="meta">${t(lang, "hosted_on")} · paruluniversity.ac.in</p>
+<p class="privacy">${t(lang, "privacy")}</p></div></body></html>`;
 }
 
 /* ─── Profile / link hub (CT-02/03) ──────────────────────────────────────── */
-export function renderProfile(qr: QrCode, token: string): string {
+export function renderProfile(qr: QrCode, token: string, lang: Lang = "en"): string {
   const c = qr.destination_config;
   const avatar = safeUrl(c.avatarUrl);
   const links = (c.links ?? []).map((l, i) => {
@@ -76,13 +132,13 @@ export function renderProfile(qr: QrCode, token: string): string {
     <h1>${esc(c.displayName || qr.title)}</h1>
     ${c.headline ? `<p class="headline">${esc(c.headline)}</p>` : ""}
     ${c.bio ? `<p class="bio">${esc(c.bio)}</p>` : ""}
-    <div class="links">${links || `<p class="meta">No links yet.</p>`}</div>
+    <div class="links">${links || `<p class="meta">${t(lang, "no_links")}</p>`}</div>
   </div>`;
-  return layout(c.displayName || qr.title, body);
+  return layout(c.displayName || qr.title, body, lang, token);
 }
 
 /* ─── Contact card + vCard (CT-04) ───────────────────────────────────────── */
-export function renderContact(qr: QrCode, token: string): string {
+export function renderContact(qr: QrCode, token: string, lang: Lang = "en"): string {
   const k = qr.destination_config.contact ?? {};
   const rows: string[] = [];
   if (k.title) rows.push(`<div class="row"><span class="k">Title</span><span class="v">${esc(k.title)}</span></div>`);
@@ -96,9 +152,9 @@ export function renderContact(qr: QrCode, token: string): string {
     <h1>${esc(k.name || qr.title)}</h1>
     ${k.title || k.org ? `<p class="headline">${esc([k.title, k.org].filter(Boolean).join(" · "))}</p>` : ""}
     <div style="margin-top:16px">${rows.join("")}</div>
-    <div class="links"><a class="btn" href="/q/${esc(token)}/vcard">Save contact</a></div>
+    <div class="links"><a class="btn" href="/q/${esc(token)}/vcard">${t(lang, "save_contact")}</a></div>
   </div>`;
-  return layout(k.name || qr.title, body);
+  return layout(k.name || qr.title, body, lang, token);
 }
 
 export function vcard(qr: QrCode): string {
@@ -118,7 +174,7 @@ export function vcard(qr: QrCode): string {
 }
 
 /* ─── File (CT-05) ───────────────────────────────────────────────────────── */
-export function renderFile(qr: QrCode, token: string): string {
+export function renderFile(qr: QrCode, token: string, lang: Lang = "en"): string {
   const f = qr.destination_config.file ?? {};
   const u = safeUrl(f.url);
   const meta = [f.format, f.sizeLabel].filter(Boolean).join(" · ");
@@ -126,18 +182,18 @@ export function renderFile(qr: QrCode, token: string): string {
     <h1>${esc(f.title || qr.title)}</h1>
     ${meta ? `<p class="headline">${esc(meta)}</p>` : ""}
     <div class="links">
-      ${u ? `<a class="btn" href="/q/${esc(token)}/download">Download</a>` : `<p class="meta">File unavailable.</p>`}
+      ${u ? `<a class="btn" href="/q/${esc(token)}/download">${t(lang, "download")}</a>` : `<p class="meta">${t(lang, "file_unavailable")}</p>`}
     </div>
   </div>`;
-  return layout(f.title || qr.title, body);
+  return layout(f.title || qr.title, body, lang, token);
 }
 
 /* ─── Form / lead capture (CT-06) ────────────────────────────────────────── */
-export function renderForm(qr: QrCode, token: string, state?: { done?: boolean; error?: string }): string {
+export function renderForm(qr: QrCode, token: string, state?: { done?: boolean; error?: string }, lang: Lang = "en"): string {
   const form = qr.destination_config.form ?? {};
   if (state?.done) {
-    return layout(qr.title, `<div class="card"><div class="ok"><h1>Thank you</h1>
-      <p class="bio">${esc(form.successMessage || "Your response has been recorded.")}</p></div></div>`);
+    return layout(qr.title, `<div class="card"><div class="ok"><h1>${t(lang, "thank_you")}</h1>
+      <p class="bio">${esc(form.successMessage || "Your response has been recorded.")}</p></div></div>`, lang, token);
   }
   const fields = (form.fields ?? []) as QrFormField[];
   const inputs = fields.map(f => {
@@ -152,12 +208,12 @@ export function renderForm(qr: QrCode, token: string, state?: { done?: boolean; 
     <h1>${esc(qr.title)}</h1>
     ${form.intro ? `<p class="bio">${esc(form.intro)}</p>` : ""}
     ${state?.error ? `<p class="req" style="text-align:center;margin-top:12px">${esc(state.error)}</p>` : ""}
-    <form method="post" action="/q/${esc(token)}/submit">
-      ${inputs || `<p class="meta">This form has no fields yet.</p>`}
-      <div class="links">${fields.length ? `<button class="btn" type="submit" style="border:0;cursor:pointer;width:100%">Submit</button>` : ""}</div>
+    <form method="post" action="/q/${esc(token)}/submit?lang=${lang}">
+      ${inputs || `<p class="meta">${t(lang, "no_fields")}</p>`}
+      <div class="links">${fields.length ? `<button class="btn" type="submit" style="border:0;cursor:pointer;width:100%">${t(lang, "submit")}</button>` : ""}</div>
     </form>
   </div>`;
-  return layout(qr.title, body);
+  return layout(qr.title, body, lang, token);
 }
 
 /* ─── Confirmation gate + limit-reached (QR-12 / QR-17) ──────────────────── */
@@ -166,22 +222,22 @@ export function renderForm(qr: QrCode, token: string, state?: { done?: boolean; 
  * A restricted code's GET renders this gate — it leaks no destination or
  * content (QR-12). Only the explicit POST (Continue) consumes an allowance.
  */
-export function renderGate(qr: QrCode, token: string, nonce: string, remainingLabel: string): string {
+export function renderGate(qr: QrCode, token: string, nonce: string, remainingLabel: string, lang: Lang = "en"): string {
   const body = `<div class="card">
     <h1>${esc(qr.title)}</h1>
-    <p class="bio">This QR code has limited uses. Continue to open it${remainingLabel ? ` — ${esc(remainingLabel)}` : ""}.</p>
-    <form method="post" action="/q/${esc(token)}/redeem">
+    <p class="bio">${t(lang, "limited_uses")}${remainingLabel ? ` — ${esc(remainingLabel)}` : ""}.</p>
+    <form method="post" action="/q/${esc(token)}/redeem?lang=${lang}">
       <input type="hidden" name="nonce" value="${esc(nonce)}">
-      <div class="links"><button class="btn" type="submit" style="border:0;cursor:pointer;width:100%">Continue</button></div>
+      <div class="links"><button class="btn" type="submit" style="border:0;cursor:pointer;width:100%">${t(lang, "continue")}</button></div>
     </form>
   </div>`;
-  return layout(qr.title, body);
+  return layout(qr.title, body, lang, token);
 }
 
-export function renderLimit(qr: QrCode, usedRemaining: string): string {
-  const body = `<div class="card"><div class="ok"><h1 style="color:#c0493c">Limit reached</h1>
-    <p class="bio">This QR code has reached its usage limit.${usedRemaining ? ` ${esc(usedRemaining)}` : ""}</p></div></div>`;
-  return layout(qr.title, body);
+export function renderLimit(qr: QrCode, token: string, usedRemaining: string, lang: Lang = "en"): string {
+  const body = `<div class="card"><div class="ok"><h1 style="color:#c0493c">${t(lang, "limit_reached")}</h1>
+    <p class="bio">${t(lang, "limit_body")}${usedRemaining ? ` ${esc(usedRemaining)}` : ""}</p></div></div>`;
+  return layout(qr.title, body, lang, token);
 }
 
 export type { QrDestinationConfig };
