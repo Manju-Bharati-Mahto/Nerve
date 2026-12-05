@@ -962,7 +962,9 @@ export async function setAppearance(qrId: string, appearance: QrAppearance, acto
   const cur = await pool.query(`SELECT 1 FROM qr_codes WHERE qr_id = $1`, [qrId]);
   if ((cur.rowCount ?? 0) === 0) return null;
   await pool.query(`UPDATE qr_codes SET appearance = $1, updated_at = now() WHERE qr_id = $2`, [JSON.stringify(appearance), qrId]);
-  await audit(pool, qrId, actorId, "qr_edited", "appearance", JSON.stringify(appearance));
+  // Audit the design, never the embedded logo image (≈90 KB of base64 per save).
+  const audited = { ...appearance, logo: appearance.logo ? "uploaded" : null };
+  await audit(pool, qrId, actorId, "qr_edited", "appearance", JSON.stringify(audited));
   return (await getQrById(qrId))!.qr;
 }
 

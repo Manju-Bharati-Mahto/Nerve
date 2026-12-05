@@ -75,7 +75,7 @@ export default function QrDetail() {
       )}
 
       <Tabs value={tab} onValueChange={setTab} className="w-full">
-        <TabsList className="w-full justify-start gap-1 overflow-x-auto h-auto p-1">
+        <TabsList className="w-full justify-start gap-1 flex-wrap h-auto p-1">
           <TabsTrigger value="overview" className="gap-1.5"><LayoutDashboard className="w-4 h-4" /> Overview</TabsTrigger>
           <TabsTrigger value="content" className="gap-1.5"><Pencil className="w-4 h-4" /> Content</TabsTrigger>
           <TabsTrigger value="appearance" className="gap-1.5"><Palette className="w-4 h-4" /> Appearance</TabsTrigger>
@@ -220,7 +220,7 @@ function Overview({ qr, onCustomize }: { qr: QrCode; onCustomize: () => void }) 
         <div className="hub-card p-5">
           <div className="text-[11px] font-medium uppercase tracking-wider text-muted-foreground mb-3">At a glance</div>
           <dl className="grid sm:grid-cols-2 gap-x-6 gap-y-3 text-sm">
-            <Fact label="Opens">{TYPE_META[qr.destination_type]?.label} · <span className="text-muted-foreground break-all">{dest}</span></Fact>
+            <Fact label="Opens" title={dest}>{TYPE_META[qr.destination_type]?.label} · <span className="text-muted-foreground">{dest}</span></Fact>
             <Fact label="Status">{cap(qr.state)}</Fact>
             <Fact label="Lifetime">{lifetime}</Fact>
             <Fact label="Usage">{usage}</Fact>
@@ -238,11 +238,11 @@ function Overview({ qr, onCustomize }: { qr: QrCode; onCustomize: () => void }) 
   )
 }
 
-function Fact({ label, children }: { label: string; children: React.ReactNode }) {
+function Fact({ label, title, children }: { label: string; title?: string; children: React.ReactNode }) {
   return (
     <div className="min-w-0">
       <dt className="text-[11px] text-muted-foreground">{label}</dt>
-      <dd className="text-foreground mt-0.5 truncate">{children}</dd>
+      <dd className="text-foreground mt-0.5 truncate" title={title}>{children}</dd>
     </div>
   )
 }
@@ -482,44 +482,106 @@ function Lifecycle({ qr, onChanged }: { qr: QrCode; onChanged: () => void }) {
 }
 
 /* ─── Versions & audit ────────────────────────────────────────────────────── */
+/* ─── History: destination versions + a readable audit trail ─────────────── */
+
+/** "url:https://…" / "form:(page)" → something a person reads. */
+function destText(v: string | null): string {
+  if (!v) return ''
+  const m = /^(url|profile|contact|file|form):(.*)$/.exec(v)
+  if (!m) return v
+  return m[2] === '(page)' ? `${cap(m[1])} page` : m[2]
+}
+
+/** Summarise a stored design without ever printing raw JSON or an embedded image. */
+function designSummary(v: string | null): string {
+  if (!v || !v.trim().startsWith('{')) return ''
+  try {
+    const d = JSON.parse(v) as Record<string, unknown>
+    const parts: string[] = []
+    if (d.moduleStyle && d.moduleStyle !== 'square') parts.push(`${d.moduleStyle} modules`)
+    if (d.eyeStyle && d.eyeStyle !== 'square') parts.push(`${d.eyeStyle} corners`)
+    parts.push(d.gradient ? `${(d.gradient as { type?: string }).type ?? 'linear'} gradient` : `colour ${String(d.dark ?? '').toUpperCase()}`)
+    if (d.eyeColor) parts.push('custom corner colour')
+    if (d.logo) parts.push(typeof d.logo === 'string' && d.logo.startsWith('data:') || d.logo === 'uploaded' ? 'logo' : 'logo (web link — not shown)')
+    if (d.frame && typeof d.frame === 'object') parts.push(`frame “${(d.frame as { text?: string }).text ?? ''}”`)
+    return parts.join(' · ')
+  } catch { return '' }
+}
+
+const AUDIT_LABEL: Record<string, string> = {
+  qr_created: 'Created', destination_changed: 'Destination changed', qr_edited: 'Design updated',
+  lifetime_changed: 'Lifetime changed', usage_policy_changed: 'Usage limit changed', quota_reset: 'Usage counter reset',
+  qr_paused: 'Paused', qr_resumed: 'Resumed', qr_archived: 'Archived', qr_published: 'Published',
+  qr_duplicated: 'Duplicated', rolled_back: 'Restored an earlier version', owner_transferred: 'Ownership transferred',
+  admin_suspended: 'Suspended', change_requested: 'Change sent for approval', approval_granted: 'Change approved',
+  approval_rejected: 'Change rejected',
+}
+
+function auditDetail(a: QrAuditEntry): string {
+  switch (a.action) {
+    case 'qr_created': return destText(a.after_val)
+    case 'destination_changed': return destText(a.after_val)
+    case 'qr_edited': return designSummary(a.after_val)
+    case 'lifetime_changed': case 'usage_policy_changed': return [a.before_val, a.after_val].filter(Boolean).join(' → ')
+    case 'quota_reset': return a.before_val ? `was ${a.before_val}` : ''
+    case 'approval_rejected': return a.after_val ?? ''
+    default: return ''
+  }
+}
+
+const fmtWhen = (iso: string) => new Date(iso).toLocaleString(undefined, { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' })
+
 function VersionsAndAudit({ versions, audit, qrId, onRestore }: {
   versions: QrVersion[]; audit: QrAuditEntry[]; qrId: string; onRestore: () => void
 }) {
   const [busy, setBusy] = useState<string | null>(null)
   const restore = (vid: string) => { setBusy(vid); qrApi.restore(qrId, vid).then(onRestore).finally(() => setBusy(null)) }
   const label = (v: QrVersion) => v.destination_type === 'url' ? v.destination_url
-    : `${v.destination_type}: ${v.destination_config.displayName || v.destination_config.contact?.name || v.destination_config.file?.title || '(page)'}`
+    : `${TYPE_META[v.destination_type]?.label ?? v.destination_type}: ${v.destination_config.displayName || v.destination_config.contact?.name || v.destination_config.file?.title || 'page'}`
   return (
-    <div className="grid md:grid-cols-2 gap-5">
-      <div className="hub-card">
-        <h2 className="text-sm font-semibold text-foreground mb-3 flex items-center gap-1.5"><History className="w-4 h-4" /> Destination history</h2>
-        <ul className="space-y-2">
+    <div className="grid lg:grid-cols-2 gap-5 items-start">
+      <div className="hub-card p-5 min-w-0">
+        <h2 className="text-sm font-semibold text-foreground mb-1 flex items-center gap-1.5"><History className="w-4 h-4" /> Destination history</h2>
+        <p className="text-[11px] text-muted-foreground mb-4">Restoring republishes that destination as a new version — the printed code never changes.</p>
+        <ul className="divide-y divide-border">
           {versions.map((v, i) => (
-            <li key={v.version_id} className="text-xs flex items-start justify-between gap-2">
-              <span>
-                <span className="text-muted-foreground">{new Date(v.created_at).toLocaleString()} </span>
-                {i === 0 && <span className="text-[10px] px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-700 mr-1">current</span>}
-                <span className="text-foreground break-all">{label(v)}</span>
-              </span>
+            <li key={v.version_id} className="py-3 first:pt-0 last:pb-0 flex items-center gap-3 min-w-0">
+              <div className="min-w-0 flex-1">
+                <div className="flex items-center gap-2 text-[11px] text-muted-foreground">
+                  {fmtWhen(v.created_at)}
+                  {i === 0 && <span className="px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-700 font-medium">Current</span>}
+                </div>
+                <div className="text-sm text-foreground truncate mt-0.5" title={label(v)}>{label(v)}</div>
+              </div>
               {i !== 0 && (
                 <button disabled={busy === v.version_id} onClick={() => restore(v.version_id)}
-                  className="shrink-0 inline-flex items-center gap-1 text-[11px] px-2 py-0.5 rounded border border-border hover:bg-accent text-muted-foreground"><RotateCcw className="w-3 h-3" /> Restore</button>
+                  className="shrink-0 inline-flex items-center gap-1 text-xs px-2.5 py-1.5 rounded-lg border border-border hover:bg-accent text-muted-foreground disabled:opacity-40">
+                  {busy === v.version_id ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <RotateCcw className="w-3.5 h-3.5" />} Restore
+                </button>
               )}
             </li>
           ))}
         </ul>
       </div>
-      <div className="hub-card">
-        <h2 className="text-sm font-semibold text-foreground mb-3">Audit log</h2>
-        <ul className="space-y-2">
-          {audit.map(a => (
-            <li key={a.id} className="text-xs">
-              <span className="text-muted-foreground">{new Date(a.created_at).toLocaleString()} · </span>
-              <span className="font-medium text-foreground">{a.action.replace(/_/g, ' ')}</span>
-              {a.after_val && <span className="text-muted-foreground"> → {a.after_val}</span>}
-            </li>
-          ))}
-        </ul>
+
+      <div className="hub-card p-5 min-w-0">
+        <h2 className="text-sm font-semibold text-foreground mb-1">Audit log</h2>
+        <p className="text-[11px] text-muted-foreground mb-4">Every change to this code, newest first.</p>
+        <ol className="relative border-l border-border ml-1.5 space-y-4">
+          {audit.map(a => {
+            const detail = auditDetail(a)
+            return (
+              <li key={a.id} className="pl-4 relative min-w-0">
+                <span className="absolute -left-[5px] top-1.5 w-2.5 h-2.5 rounded-full bg-indigo-500 ring-4 ring-background" />
+                <div className="flex flex-wrap items-baseline gap-x-2">
+                  <span className="text-sm font-medium text-foreground">{AUDIT_LABEL[a.action] ?? cap(a.action.replace(/_/g, ' '))}</span>
+                  <span className="text-[11px] text-muted-foreground">{fmtWhen(a.created_at)}</span>
+                </div>
+                {detail && <div className="text-xs text-muted-foreground mt-0.5 truncate" title={detail.slice(0, 500)}>{detail}</div>}
+              </li>
+            )
+          })}
+        </ol>
       </div>
     </div>
   )

@@ -97,7 +97,7 @@ export default function QrDashboard() {
       </div>
 
       <Tabs value={tab} onValueChange={setTab} className="w-full">
-        <TabsList className="w-full justify-start gap-1 overflow-x-auto h-auto p-1">
+        <TabsList className="w-full justify-start gap-1 flex-wrap h-auto p-1">
           <TabsTrigger value="codes" className="gap-1.5"><QrCode className="w-4 h-4" /> Codes
             <span className="text-[10px] px-1.5 rounded-full bg-muted text-muted-foreground">{counts.live}</span></TabsTrigger>
           <TabsTrigger value="analytics" className="gap-1.5"><BarChart3 className="w-4 h-4" /> Analytics</TabsTrigger>
@@ -146,15 +146,15 @@ export default function QrDashboard() {
               )}
             </div>
           ) : (
-            <div className="hub-card p-0 overflow-hidden">
-              <table className="w-full text-sm">
+            <div className="hub-card p-0 overflow-x-auto">
+              <table className="w-full text-sm min-w-[520px]">
                 <thead>
                   <tr className="text-left text-[11px] uppercase tracking-wider text-muted-foreground border-b border-border bg-muted/30">
                     <th className="px-4 py-2.5">Code</th>
                     <th className="px-4 py-2.5">Opens</th>
-                    <th className="px-4 py-2.5 hidden md:table-cell">Lifetime</th>
+                    <th className="px-4 py-2.5 hidden lg:table-cell">Lifetime</th>
                     <th className="px-4 py-2.5">Status</th>
-                    <th className="px-4 py-2.5 hidden lg:table-cell">Updated</th>
+                    <th className="px-4 py-2.5 hidden xl:table-cell">Updated</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -170,22 +170,22 @@ export default function QrDashboard() {
                           </span>
                         </Link>
                       </td>
-                      <td className="px-4 py-2.5 max-w-[320px]">
+                      <td className="px-4 py-2.5 max-w-[320px] min-w-0">
                         <span className="text-[10px] px-1.5 py-0.5 rounded bg-indigo-50 text-indigo-700 mr-1.5">{TYPE_LABEL[q.destination_type]}</span>
-                        <span className="inline-flex items-center gap-1 text-muted-foreground truncate align-middle max-w-[230px]">
+                        <span className="inline-flex items-center gap-1 text-muted-foreground truncate align-middle max-w-[160px] xl:max-w-[230px]">
                           {q.destination_type === 'url'
-                            ? <>{domainOf(q.destination_url)} <ExternalLink className="w-3 h-3 shrink-0" /></>
+                            ? <><span className="truncate" title={q.destination_url}>{domainOf(q.destination_url)}</span> <ExternalLink className="w-3 h-3 shrink-0" /></>
                             : (q.destination_config.displayName || q.destination_config.contact?.name || q.destination_config.file?.title || '—')}
                         </span>
                       </td>
-                      <td className="px-4 py-2.5 hidden md:table-cell">
+                      <td className="px-4 py-2.5 hidden lg:table-cell">
                         <span className="text-[11px] px-2 py-0.5 rounded-full bg-muted text-foreground whitespace-nowrap">
                           {q.lifetime_mode === 'permanent' ? 'Permanent'
                             : q.expires_at ? `Until ${new Date(q.expires_at).toLocaleDateString()}` : 'Starts on first open'}
                         </span>
                       </td>
                       <td className="px-4 py-2.5"><StateBadge state={q.state} /></td>
-                      <td className="px-4 py-2.5 text-muted-foreground hidden lg:table-cell whitespace-nowrap">{new Date(q.updated_at).toLocaleDateString()}</td>
+                      <td className="px-4 py-2.5 text-muted-foreground hidden xl:table-cell whitespace-nowrap">{new Date(q.updated_at).toLocaleDateString()}</td>
                     </tr>
                   ))}
                 </tbody>
