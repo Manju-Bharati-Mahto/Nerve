@@ -592,6 +592,14 @@ export async function rejectPendingChange(id: string, approverId: string | null,
 
 /* ─── writes ─────────────────────────────────────────────────────────────── */
 
+/** The audit insert, for use INSIDE a transaction as `client.query(AUDIT_SQL, auditRow(...))`
+ *  — a call on the held client, so the audit row commits atomically with the change and
+ *  no second pooled connection is taken (see db-pool-safety.test.ts). */
+const AUDIT_SQL = `INSERT INTO qr_audit (qr_id, actor_id, action, before_val, after_val, reason) VALUES ($1,$2,$3,$4,$5,$6)`;
+function auditRow(qrId: string, actorId: string | null, action: string, before: string | null, after: string | null, reason: string | null = null): unknown[] {
+  return [qrId, actorId, action, before, after, reason];
+}
+
 async function audit(
   client: { query: (q: string, v: unknown[]) => Promise<unknown> },
   qrId: string,
@@ -660,6 +668,7 @@ export async function findByExternalRef(team: string | null, ref: string): Promi
 }
 
 export async function createQr(input: CreateQrInput): Promise<QrCode> {
+  const qrId = randomUUID();
   const client = await pool.connect();
   try {
     await client.query("BEGIN");
@@ -672,7 +681,6 @@ export async function createQr(input: CreateQrInput): Promise<QrCode> {
       token = generateToken();
     }
 
-    const qrId = randomUUID();
     const versionId = randomUUID();
     const type = input.destination.type;
     const url = storedUrl(input.destination);
@@ -693,16 +701,17 @@ export async function createQr(input: CreateQrInput): Promise<QrCode> {
        VALUES ($1,$2,$3,$4,$5,$6)`,
       [versionId, qrId, type, url, JSON.stringify(config), input.createdBy],
     );
-    await audit(client, qrId, input.createdBy, "qr_created", null, `${type}:${url || "(page)"}`);
+    await client.query(AUDIT_SQL, auditRow(qrId, input.createdBy, "qr_created", null, `${type}:${url || "(page)"}`));
 
     await client.query("COMMIT");
-    return (await getQrById(qrId))!.qr;
   } catch (e) {
     await client.query("ROLLBACK");
     throw e;
   } finally {
     client.release();
   }
+  // Read back AFTER the connection is released — never take a second one while holding the first.
+  return (await getQrById(qrId))!.qr;
 }
 
 /**
@@ -738,16 +747,16 @@ export async function updateDestination(
          current_version_id = $4, updated_at = now() WHERE qr_id = $5`,
       [type, url, JSON.stringify(config), versionId, qrId],
     );
-    await audit(client, qrId, actorId, "destination_changed",
-      `${row.destination_type}:${row.destination_url || "(page)"}`, `${type}:${url || "(page)"}`);
+    await client.query(AUDIT_SQL, auditRow(qrId, actorId, "destination_changed",
+      `${row.destination_type}:${row.destination_url || "(page)"}`, `${type}:${url || "(page)"}`));
     await client.query("COMMIT");
-    return (await getQrById(qrId))!.qr;
   } catch (e) {
     await client.query("ROLLBACK");
     throw e;
   } finally {
     client.release();
   }
+  return (await getQrById(qrId))!.qr;
 }
 
 /* ─── form submissions (CT-06) ───────────────────────────────────────────── */
