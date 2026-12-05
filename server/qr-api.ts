@@ -18,7 +18,7 @@
 import express from "express";
 import multer from "multer";
 import { config } from "./config.js";
-import { qrSvg, contrastRatio } from "./qr.js";
+import { renderStyledSvg, sanitizeStyle, styleFromStored } from "./qr-style.js";
 import {
   manifestCsv, parseSheet, templateCsv, validateBulkRow, type BulkRowResult,
 } from "./qr-bulk.js";
@@ -649,58 +649,63 @@ export function registerQrApi(app: express.Express, { asyncHandler, sendError }:
 
   // SVG artwork — the token/URL is identical whatever the visual style (UX-02).
   // PNG is rasterised from this on the client, so both formats resolve the same.
+  // Artwork in the code's saved style. The token/URL is identical whatever the
+  // style (UX-02); PNG is rasterised from this on the client.
   app.get("/api/qr/:id/export.svg", asyncHandler(async (req, res) => {
     const user = userOf(res);
     if (!user) return sendError(res, 401, "Not signed in.");
     const qr = await loadScoped(res, String(req.params.id));
     if (!qr) return;
-    const a = qr.appearance ?? {};
-    const svg = qrSvg(publicUrl(qr.public_token), {
-      scale: typeof a.scale === "number" ? a.scale : 10, quiet: 4, title: qr.title,
-      dark: a.dark || "#000000", light: a.light || "#ffffff", logo: a.logo,
-    });
+    const svg = renderStyledSvg(publicUrl(qr.public_token), styleFromStored(qr.appearance), { title: qr.title });
     res.set("Content-Type", "image/svg+xml; charset=utf-8").set("Cache-Control", "no-store").send(svg);
   }));
 
-  // Branding: foreground/background colour + module size, with a contrast guard
-  // so an unscannable combination is refused (UX-01).
+  // Live preview for the Appearance studio — validates and renders, saves nothing.
+  app.post("/api/qr/:id/preview.svg", asyncHandler(async (req, res) => {
+    const user = userOf(res);
+    if (!user) return sendError(res, 401, "Not signed in.");
+    const qr = await loadScoped(res, String(req.params.id));
+    if (!qr) return;
+    const r = sanitizeStyle(req.body);
+    if (!r.ok) return sendError(res, 400, r.error);
+    res.set("Content-Type", "image/svg+xml; charset=utf-8").set("Cache-Control", "no-store")
+      .send(renderStyledSvg(publicUrl(qr.public_token), r.style, { title: qr.title }));
+  }));
+
+  // Save the style. Every scannability rule lives in sanitizeStyle (UX-01).
   app.put("/api/qr/:id/appearance", asyncHandler(async (req, res) => {
     const user = userOf(res);
     if (!user) return sendError(res, 401, "Not signed in.");
     const qr = await loadScoped(res, String(req.params.id));
     if (!qr) return;
-    const hex = (v: unknown, d: string) => (typeof v === "string" && /^#[0-9a-f]{6}$/i.test(v)) ? v : d;
-    const dark = hex(req.body?.dark, "#000000");
-    const light = hex(req.body?.light, "#ffffff");
-    const scale = Math.min(20, Math.max(4, Number(req.body?.scale) || 10));
-    if (contrastRatio(dark, light) < 3) return sendError(res, 400, "Those colours are too low-contrast to scan reliably — pick a darker foreground or lighter background.");
-    const logoRaw = req.body?.logo;
-    const logo = typeof logoRaw === "string" && /^(https:\/\/|data:image\/)/i.test(logoRaw.trim()) ? logoRaw.trim() : undefined;
-    const updated = await setAppearance(qr.qr_id, { dark, light, scale, logo }, user.id);
+    const r = sanitizeStyle(req.body);
+    if (!r.ok) return sendError(res, 400, r.error);
+    const updated = await setAppearance(qr.qr_id, r.style, user.id);
     res.json({ qr: { ...updated!, public_url: publicUrl(updated!.public_token) } });
   }));
 
-  // Print-ready page: the QR at a chosen physical size with its printed URL and
-  // a four-module quiet zone, styled for the browser's "Save as PDF" (PR-02/03).
+  // Print-ready page: the QR at a chosen physical width with its printed URL and
+  // quiet zone, styled for the browser's "Save as PDF" (PR-02/03). No inline
+  // script — the live vhost's CSP would block it.
   app.get("/api/qr/:id/print", asyncHandler(async (req, res) => {
     const user = userOf(res);
     if (!user) return sendError(res, 401, "Not signed in.");
     const qr = await loadScoped(res, String(req.params.id));
     if (!qr) return;
-    const a = qr.appearance ?? {};
     const mm = Math.min(120, Math.max(15, Number(req.query.mm) || 40));
-    const svg = qrSvg(publicUrl(qr.public_token), { scale: 12, quiet: 4, title: qr.title, dark: a.dark || "#000000", light: a.light || "#ffffff", logo: a.logo });
     const url = publicUrl(qr.public_token);
-    res.set("Content-Type", "text/html; charset=utf-8").send(
-      `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>${qr.title.replace(/[<&]/g, "")} — print</title>
+    const svg = renderStyledSvg(url, { ...styleFromStored(qr.appearance), scale: 12 }, { title: qr.title });
+    const title = escapeHtml(qr.title);
+    res.set("Content-Type", "text/html; charset=utf-8").set("Cache-Control", "no-store").send(
+      `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>${title} — print</title>
 <style>@page{margin:14mm} body{font-family:system-ui,sans-serif;text-align:center;color:#17130f}
-.qr{width:${mm}mm;height:${mm}mm;margin:0 auto}.qr svg{width:100%;height:100%}
+.qr{width:${mm}mm;margin:0 auto}.qr svg{width:100%;height:auto;display:block}
 h1{font-size:16px;margin:10px 0 4px}.u{font-size:11px;color:#555;word-break:break-all}
 .hint{margin-top:14px;font-size:10px;color:#888}@media print{.hint{display:none}}</style></head>
-<body><div class="qr">${svg}</div><h1>${qr.title.replace(/[<&]/g, "")}</h1>
-<p class="u">${url}</p><p class="u">paruluniversity.ac.in</p>
-<p class="hint">Use your browser's Print → Save as PDF. Keep the quiet-zone border; do not crop.</p>
-<script>try{matchMedia('print')}catch(e){}</script></body></html>`);
+<body><div class="qr">${svg}</div><h1>${title}</h1>
+<p class="u">${escapeHtml(url)}</p>
+<p class="hint">Use your browser's Print → Save as PDF. Keep the white border around the code; do not crop.</p>
+</body></html>`);
   }));
 
   // Form submissions, for the code's department (CT-06 / AT-09).

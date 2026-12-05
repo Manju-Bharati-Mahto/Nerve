@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
-import { Link } from 'react-router-dom'
+import { Link, useSearchParams } from 'react-router-dom'
+import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/tabs'
 import { QrCode, Plus, Search, ShieldCheck, ExternalLink, Loader2, Upload, Download, FileSpreadsheet, BarChart3, Users, ShieldAlert, Clock, Check, X } from 'lucide-react'
 import { qrApi, type QrCode as Qr, type QrLifetimeMode, type DestinationPayload, type BulkSummary, type BulkRow, type QrAnalytics, type QrTeamMember, type QrPendingChange } from '@/lib/qr-api'
 import { useQrAccess } from './QrAccess'
@@ -26,126 +27,184 @@ function StateBadge({ state }: { state: Qr['state'] }) {
   return <span className={`text-[11px] px-2 py-0.5 rounded-full ${map[state] ?? ''}`}>{cap(state)}</span>
 }
 
+const STATE_FILTERS = [
+  { v: 'live', label: 'All' }, { v: 'active', label: 'Active' }, { v: 'draft', label: 'Draft' },
+  { v: 'paused', label: 'Paused' }, { v: 'expired', label: 'Expired' }, { v: 'suspended', label: 'Suspended' },
+  { v: 'archived', label: 'Archived' },
+] as const
+const DASH_TABS = ['codes', 'analytics', 'approvals', 'settings'] as const
+
 export default function QrDashboard() {
   const { access } = useQrAccess()
+  const [params, setParams] = useSearchParams()
   const [qrs, setQrs] = useState<Qr[]>([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
   const [search, setSearch] = useState('')
-  const [creating, setCreating] = useState(false)
-  const [bulking, setBulking] = useState(false)
+  const [stateFilter, setStateFilter] = useState<string>('live')
+  const [panel, setPanel] = useState<'create' | 'bulk' | null>(null)
+
+  const canApprove = !!(access?.canManageTeam || access?.canManageAccess)
+  const canConfigure = !!(access?.canManageAccess || access?.canManageTeam)
+  const requested = params.get('tab') ?? 'codes'
+  const tab = (DASH_TABS as readonly string[]).includes(requested)
+    && !(requested === 'approvals' && !canApprove) && !(requested === 'settings' && !canConfigure) ? requested : 'codes'
+  const setTab = (t: string) => setParams(p => { p.set('tab', t); return p }, { replace: true })
 
   const load = () => {
-    setLoading(true)
     qrApi.list()
-      .then(r => setQrs(r.qrs))
+      .then(r => { setQrs(r.qrs); setError(null) })
       .catch(e => setError(e.message))
       .finally(() => setLoading(false))
   }
   useEffect(load, [])
 
+  const counts = useMemo(() => {
+    const c: Record<string, number> = { live: 0 }
+    for (const q of qrs) { c[q.state] = (c[q.state] ?? 0) + 1; if (q.state !== 'archived') c.live++ }
+    return c
+  }, [qrs])
+
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase()
-    if (!q) return qrs
-    return qrs.filter(x => x.title.toLowerCase().includes(q) || x.destination_url.toLowerCase().includes(q))
-  }, [qrs, search])
+    return qrs.filter(x =>
+      (stateFilter === 'live' ? x.state !== 'archived' : x.state === stateFilter)
+      && (!q || x.title.toLowerCase().includes(q) || x.destination_url.toLowerCase().includes(q)))
+  }, [qrs, search, stateFilter])
 
   return (
-    <div className="animate-fade-in space-y-6 max-w-5xl">
-      <div className="flex items-center gap-3">
-        <div className="w-10 h-10 rounded-xl bg-indigo-100 flex items-center justify-center">
-          <QrCode className="w-5 h-5 text-indigo-600" />
+    <div className="animate-fade-in space-y-5 max-w-6xl">
+      <div className="flex flex-wrap items-center justify-between gap-4">
+        <div className="flex items-center gap-3">
+          <div className="w-11 h-11 rounded-xl bg-indigo-50 flex items-center justify-center">
+            <QrCode className="w-5 h-5 text-indigo-600" />
+          </div>
+          <div>
+            <h1 className="text-2xl font-serif text-foreground">QR Codes</h1>
+            <p className="text-sm text-muted-foreground">One printed code per asset — change where it goes without reprinting.</p>
+          </div>
         </div>
-        <div>
-          <h1 className="text-2xl font-serif text-foreground">QR Codes</h1>
-          <p className="text-sm text-muted-foreground">
-            One printed code per asset — edit where it points without reprinting.
-          </p>
+        <div className="flex items-center gap-2">
+          <button onClick={() => { setTab('codes'); setPanel(p => p === 'bulk' ? null : 'bulk') }}
+            className="inline-flex items-center gap-1.5 text-sm px-3.5 py-2 rounded-lg border border-border text-foreground hover:bg-accent">
+            <Upload className="w-4 h-4" /> Bulk upload
+          </button>
+          <button onClick={() => { setTab('codes'); setPanel(p => p === 'create' ? null : 'create') }}
+            className="inline-flex items-center gap-1.5 text-sm px-3.5 py-2 rounded-lg bg-indigo-600 text-white hover:opacity-90">
+            <Plus className="w-4 h-4" /> Create QR
+          </button>
         </div>
       </div>
 
-      <NoticesPanel />
-      {access?.canManageAccess && <AccessPanel />}
-      {access?.canManageTeam && <TeamAccessPanel />}
-      {(access?.canManageTeam || access?.canManageAccess) && <ApprovalsPanel />}
+      <Tabs value={tab} onValueChange={setTab} className="w-full">
+        <TabsList className="w-full justify-start gap-1 overflow-x-auto h-auto p-1">
+          <TabsTrigger value="codes" className="gap-1.5"><QrCode className="w-4 h-4" /> Codes
+            <span className="text-[10px] px-1.5 rounded-full bg-muted text-muted-foreground">{counts.live}</span></TabsTrigger>
+          <TabsTrigger value="analytics" className="gap-1.5"><BarChart3 className="w-4 h-4" /> Analytics</TabsTrigger>
+          {canApprove && <TabsTrigger value="approvals" className="gap-1.5"><Clock className="w-4 h-4" /> Approvals</TabsTrigger>}
+          {canConfigure && <TabsTrigger value="settings" className="gap-1.5"><ShieldCheck className="w-4 h-4" /> Access &amp; settings</TabsTrigger>}
+        </TabsList>
 
-      <AnalyticsPanel />
+        <TabsContent value="codes" className="mt-5 space-y-4">
+          <NoticesPanel />
+          {panel === 'create' && <CreateForm team={access?.team ?? null} canChooseTeam={!!access?.canManageAccess}
+            onCreated={() => { setPanel(null); load() }} onCancel={() => setPanel(null)} />}
+          {panel === 'bulk' && <BulkImport onDone={load} />}
 
-      <div className="flex items-center gap-3">
-        <div className="relative flex-1">
-          <Search className="w-4 h-4 text-muted-foreground absolute left-3 top-1/2 -translate-y-1/2" />
-          <input
-            className="hub-input pl-9 w-full" placeholder="Search by name or destination…"
-            value={search} onChange={e => setSearch(e.target.value)}
-          />
-        </div>
-        <button onClick={() => { setBulking(v => !v); setCreating(false) }}
-          className="inline-flex items-center gap-1.5 text-sm px-3.5 py-2 rounded-lg border border-border text-foreground hover:bg-accent">
-          <Upload className="w-4 h-4" /> Bulk
-        </button>
-        <button onClick={() => { setCreating(v => !v); setBulking(false) }}
-          className="inline-flex items-center gap-1.5 text-sm px-3.5 py-2 rounded-lg bg-indigo-600 text-white hover:opacity-90">
-          <Plus className="w-4 h-4" /> Create QR
-        </button>
-      </div>
-
-      {creating && <CreateForm team={access?.team ?? null} canChooseTeam={!!access?.canManageAccess}
-        onCreated={() => { setCreating(false); load() }} onCancel={() => setCreating(false)} />}
-      {bulking && <BulkImport onDone={load} />}
-
-      {error && <div className="hub-card text-sm text-rose-600">{error}</div>}
-
-      {loading ? (
-        <div className="hub-card flex items-center gap-2 text-sm text-muted-foreground py-10 justify-center">
-          <Loader2 className="w-4 h-4 animate-spin" /> Loading…
-        </div>
-      ) : filtered.length === 0 ? (
-        <div className="hub-card text-center py-12 text-sm text-muted-foreground">
-          {qrs.length === 0 ? 'No QR codes yet. Create your first one.' : 'No codes match your search.'}
-        </div>
-      ) : (
-        <div className="hub-card p-0 overflow-hidden">
-          <table className="w-full text-sm">
-            <thead>
-              <tr className="text-left text-[11px] uppercase tracking-wider text-muted-foreground border-b border-border">
-                <th className="px-4 py-2.5">Name</th>
-                <th className="px-4 py-2.5">Destination</th>
-                <th className="px-4 py-2.5">Lifetime</th>
-                <th className="px-4 py-2.5">Status</th>
-                <th className="px-4 py-2.5">Updated</th>
-              </tr>
-            </thead>
-            <tbody>
-              {filtered.map(q => (
-                <tr key={q.qr_id} className="border-b border-border/60 hover:bg-accent/40">
-                  <td className="px-4 py-3">
-                    <Link to={`/qr/${q.qr_id}`} className="font-medium text-foreground hover:text-indigo-600">
-                      {q.title}
-                    </Link>
-                    {q.team && <div className="text-[11px] text-muted-foreground">{cap(q.team)}</div>}
-                  </td>
-                  <td className="px-4 py-3">
-                    <span className="text-[10px] px-1.5 py-0.5 rounded bg-indigo-50 text-indigo-700 mr-1.5">{TYPE_LABEL[q.destination_type]}</span>
-                    <span className="inline-flex items-center gap-1 text-muted-foreground">
-                      {q.destination_type === 'url'
-                        ? <>{domainOf(q.destination_url)} <ExternalLink className="w-3 h-3" /></>
-                        : (q.destination_config.displayName || q.destination_config.contact?.name || q.destination_config.file?.title || '—')}
-                    </span>
-                  </td>
-                  <td className="px-4 py-3">
-                    <span className="text-[11px] px-2 py-0.5 rounded-full bg-muted text-foreground">
-                      {q.lifetime_mode === 'permanent' ? 'Permanent'
-                        : `Until ${new Date(q.expires_at!).toLocaleDateString()}`}
-                    </span>
-                  </td>
-                  <td className="px-4 py-3"><StateBadge state={q.state} /></td>
-                  <td className="px-4 py-3 text-muted-foreground">{new Date(q.updated_at).toLocaleDateString()}</td>
-                </tr>
+          <div className="flex flex-wrap items-center gap-3">
+            <div className="relative flex-1 min-w-[220px]">
+              <Search className="w-4 h-4 text-muted-foreground absolute left-3 top-1/2 -translate-y-1/2" />
+              <input className="hub-input pl-9 w-full" placeholder="Search by name or destination…"
+                value={search} onChange={e => setSearch(e.target.value)} />
+            </div>
+            <div className="flex flex-wrap gap-1.5">
+              {STATE_FILTERS.filter(f => f.v === 'live' || counts[f.v]).map(f => (
+                <button key={f.v} onClick={() => setStateFilter(f.v)}
+                  className={`text-xs px-3 py-1.5 rounded-full border transition ${stateFilter === f.v
+                    ? 'bg-foreground text-background border-foreground' : 'bg-background text-muted-foreground border-border hover:border-foreground/30'}`}>
+                  {f.label} <span className="opacity-60">{counts[f.v] ?? 0}</span>
+                </button>
               ))}
-            </tbody>
-          </table>
-        </div>
-      )}
+            </div>
+          </div>
+
+          {error && <div className="hub-card text-sm text-rose-600">{error}</div>}
+
+          {loading ? (
+            <div className="hub-card flex items-center gap-2 text-sm text-muted-foreground py-10 justify-center">
+              <Loader2 className="w-4 h-4 animate-spin" /> Loading…
+            </div>
+          ) : filtered.length === 0 ? (
+            <div className="hub-card text-center py-14">
+              <QrCode className="w-8 h-8 mx-auto text-muted-foreground/60" />
+              <p className="text-sm text-foreground mt-3">{qrs.length === 0 ? 'No QR codes yet' : 'No codes match'}</p>
+              <p className="text-xs text-muted-foreground mt-1">{qrs.length === 0 ? 'Create one, or upload a spreadsheet to make many at once.' : 'Try another search or filter.'}</p>
+              {qrs.length === 0 && (
+                <button onClick={() => setPanel('create')} className="mt-4 inline-flex items-center gap-1.5 text-sm px-3.5 py-2 rounded-lg bg-indigo-600 text-white hover:opacity-90">
+                  <Plus className="w-4 h-4" /> Create QR
+                </button>
+              )}
+            </div>
+          ) : (
+            <div className="hub-card p-0 overflow-hidden">
+              <table className="w-full text-sm">
+                <thead>
+                  <tr className="text-left text-[11px] uppercase tracking-wider text-muted-foreground border-b border-border bg-muted/30">
+                    <th className="px-4 py-2.5">Code</th>
+                    <th className="px-4 py-2.5">Opens</th>
+                    <th className="px-4 py-2.5 hidden md:table-cell">Lifetime</th>
+                    <th className="px-4 py-2.5">Status</th>
+                    <th className="px-4 py-2.5 hidden lg:table-cell">Updated</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {filtered.map(q => (
+                    <tr key={q.qr_id} className="border-b border-border/60 last:border-0 hover:bg-accent/40">
+                      <td className="px-4 py-2.5">
+                        <Link to={`/qr/${q.qr_id}`} className="flex items-center gap-3 group">
+                          <img src={`${qrApi.svgUrl(q.qr_id)}?v=${encodeURIComponent(q.updated_at)}`} alt="" loading="lazy"
+                            className="w-10 h-10 rounded-md border border-border bg-white p-0.5 shrink-0" />
+                          <span className="min-w-0">
+                            <span className="block font-medium text-foreground group-hover:text-indigo-600 truncate">{q.title}</span>
+                            {q.team && <span className="block text-[11px] text-muted-foreground">{cap(q.team)}</span>}
+                          </span>
+                        </Link>
+                      </td>
+                      <td className="px-4 py-2.5 max-w-[320px]">
+                        <span className="text-[10px] px-1.5 py-0.5 rounded bg-indigo-50 text-indigo-700 mr-1.5">{TYPE_LABEL[q.destination_type]}</span>
+                        <span className="inline-flex items-center gap-1 text-muted-foreground truncate align-middle max-w-[230px]">
+                          {q.destination_type === 'url'
+                            ? <>{domainOf(q.destination_url)} <ExternalLink className="w-3 h-3 shrink-0" /></>
+                            : (q.destination_config.displayName || q.destination_config.contact?.name || q.destination_config.file?.title || '—')}
+                        </span>
+                      </td>
+                      <td className="px-4 py-2.5 hidden md:table-cell">
+                        <span className="text-[11px] px-2 py-0.5 rounded-full bg-muted text-foreground whitespace-nowrap">
+                          {q.lifetime_mode === 'permanent' ? 'Permanent'
+                            : q.expires_at ? `Until ${new Date(q.expires_at).toLocaleDateString()}` : 'Starts on first open'}
+                        </span>
+                      </td>
+                      <td className="px-4 py-2.5"><StateBadge state={q.state} /></td>
+                      <td className="px-4 py-2.5 text-muted-foreground hidden lg:table-cell whitespace-nowrap">{new Date(q.updated_at).toLocaleDateString()}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </TabsContent>
+
+        <TabsContent value="analytics" className="mt-5"><AnalyticsPanel /></TabsContent>
+
+        {canApprove && <TabsContent value="approvals" className="mt-5"><ApprovalsPanel showEmpty /></TabsContent>}
+
+        {canConfigure && (
+          <TabsContent value="settings" className="mt-5 space-y-5">
+            {access?.canManageAccess && <AccessPanel />}
+            {access?.canManageTeam && <TeamAccessPanel />}
+          </TabsContent>
+        )}
+      </Tabs>
     </div>
   )
 }
@@ -231,12 +290,20 @@ function AccessPanel() {
 }
 
 /* ─── Approvals (department approver / Super Admin) ────────────────────────── */
-function ApprovalsPanel() {
+function ApprovalsPanel({ showEmpty = false }: { showEmpty?: boolean }) {
   const [pending, setPending] = useState<QrPendingChange[]>([])
   const [busyId, setBusyId] = useState<string | null>(null)
   const load = () => qrApi.approvals().then(r => setPending(r.pending)).catch(() => {})
   useEffect(() => { load() }, [])
-  if (pending.length === 0) return null
+  if (pending.length === 0) {
+    return showEmpty ? (
+      <div className="hub-card text-center py-14">
+        <Check className="w-8 h-8 mx-auto text-emerald-500" />
+        <p className="text-sm text-foreground mt-3">Nothing waiting for approval</p>
+        <p className="text-xs text-muted-foreground mt-1">Destination changes from departments that require approval appear here.</p>
+      </div>
+    ) : null
+  }
 
   const act = (id: string, approve: boolean) => {
     setBusyId(id)
@@ -347,9 +414,10 @@ function NoticesPanel() {
 /* ─── Analytics overview (§7) ──────────────────────────────────────────────── */
 function AnalyticsPanel() {
   const [a, setA] = useState<QrAnalytics | null>(null)
-  const [open, setOpen] = useState(true)
-  useEffect(() => { qrApi.analytics(30).then(r => setA(r.analytics)).catch(() => {}) }, [])
-  if (!a) return null
+  const [err, setErr] = useState(false)
+  useEffect(() => { qrApi.analytics(30).then(r => setA(r.analytics)).catch(() => setErr(true)) }, [])
+  if (err) return <div className="hub-card text-sm text-muted-foreground">Analytics are unavailable right now.</div>
+  if (!a) return <div className="hub-card flex items-center gap-2 text-sm text-muted-foreground py-10 justify-center"><Loader2 className="w-4 h-4 animate-spin" /> Loading…</div>
 
   const n = (k: string) => a.byType[k] ?? 0
   const kpis = [
@@ -360,47 +428,67 @@ function AnalyticsPanel() {
     { label: 'Form responses', value: n('form_submitted') },
     { label: 'Downloads', value: n('file_download') + n('vcard_download') },
   ]
-  const max = Math.max(1, ...a.byDay.map(d => d.count))
+  // A full 30-day axis, zero-filled — otherwise one active day draws one full-width bar.
+  const byKey = new Map(a.byDay.map(d => [d.day, d.count]))
+  const days = Array.from({ length: 30 }, (_, i) => {
+    const d = new Date(); d.setHours(0, 0, 0, 0); d.setDate(d.getDate() - (29 - i))
+    const key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+    return { key, label: d.toLocaleDateString(undefined, { day: 'numeric', month: 'short' }), count: byKey.get(key) ?? 0 }
+  })
+  const max = Math.max(1, ...days.map(d => d.count))
+  const total = days.reduce((t, d) => t + d.count, 0)
 
   return (
-    <div className="hub-card space-y-3">
-      <button onClick={() => setOpen(o => !o)} className="w-full flex items-center gap-2 text-sm font-semibold text-foreground">
-        <BarChart3 className="w-4 h-4 text-indigo-600" /> Analytics <span className="text-[11px] font-normal text-muted-foreground">last 30 days</span>
-        <span className="ml-auto text-xs text-muted-foreground">{open ? 'Hide' : 'Show'}</span>
-      </button>
-      {open && (
-        <>
-          <div className="grid grid-cols-3 sm:grid-cols-6 gap-2">
-            {kpis.map(k => (
-              <div key={k.label} className="rounded-lg bg-muted/50 px-2.5 py-2">
-                <div className="text-lg font-serif text-foreground leading-none">{k.value}</div>
-                <div className="text-[10px] text-muted-foreground mt-1">{k.label}</div>
+    <div className="space-y-5">
+      <div className="grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-6 gap-3">
+        {kpis.map(k => (
+          <div key={k.label} className="hub-card px-4 py-3.5">
+            <div className="text-2xl font-serif text-foreground leading-none">{k.value}</div>
+            <div className="text-[11px] text-muted-foreground mt-1.5">{k.label}</div>
+          </div>
+        ))}
+      </div>
+
+      <div className="grid lg:grid-cols-[minmax(0,1fr)_300px] gap-5 items-start">
+        <div className="hub-card p-5">
+          <div className="flex items-baseline justify-between mb-4">
+            <h3 className="text-sm font-semibold text-foreground">Activity · last 30 days</h3>
+            <span className="text-[11px] text-muted-foreground">{total} events</span>
+          </div>
+          <div className="flex items-end gap-1 h-40" role="img" aria-label={`Daily activity, ${total} events in 30 days`}>
+            {days.map(d => (
+              <div key={d.key} className="flex-1 h-full flex items-end group relative">
+                <div className={`w-full rounded-t ${d.count ? 'bg-indigo-500/80 group-hover:bg-indigo-600' : 'bg-muted'}`}
+                  style={{ height: d.count ? `${Math.max(6, (d.count / max) * 100)}%` : '3px' }} />
+                <span className="pointer-events-none absolute -top-7 left-1/2 -translate-x-1/2 whitespace-nowrap rounded bg-foreground text-background text-[10px] px-1.5 py-0.5 opacity-0 group-hover:opacity-100">
+                  {d.label}: {d.count}
+                </span>
               </div>
             ))}
           </div>
-          {a.byDay.length > 0 && (
-            <div className="flex items-end gap-0.5 h-16">
-              {a.byDay.map(d => (
-                <div key={d.day} title={`${d.day}: ${d.count}`} className="flex-1 bg-indigo-400/70 rounded-t"
-                  style={{ height: `${Math.max(4, (d.count / max) * 100)}%` }} />
-              ))}
-            </div>
-          )}
-          {a.top.length > 0 && (
-            <div>
-              <div className="text-[11px] uppercase tracking-wider text-muted-foreground mb-1.5">Top codes</div>
-              <ul className="space-y-1">
-                {a.top.slice(0, 5).map(t => (
-                  <li key={t.qr_id} className="flex justify-between text-xs">
+          <div className="flex justify-between text-[10px] text-muted-foreground mt-2"><span>{days[0].label}</span><span>Today</span></div>
+        </div>
+
+        <div className="hub-card p-5">
+          <h3 className="text-sm font-semibold text-foreground mb-3">Top codes</h3>
+          {a.top.length === 0 ? <p className="text-xs text-muted-foreground">No scans yet.</p> : (
+            <ul className="space-y-2.5">
+              {a.top.slice(0, 8).map(t => (
+                <li key={t.qr_id}>
+                  <div className="flex justify-between text-xs gap-2">
                     <Link to={`/qr/${t.qr_id}`} className="text-foreground hover:text-indigo-600 truncate">{t.title}</Link>
-                    <span className="text-muted-foreground shrink-0 ml-2">{t.hits}</span>
-                  </li>
-                ))}
-              </ul>
-            </div>
+                    <span className="text-muted-foreground shrink-0">{t.hits}</span>
+                  </div>
+                  <div className="mt-1 h-1.5 rounded-full bg-muted overflow-hidden">
+                    <div className="h-full rounded-full bg-indigo-500/80" style={{ width: `${(t.hits / a.top[0].hits) * 100}%` }} />
+                  </div>
+                </li>
+              ))}
+            </ul>
           )}
-        </>
-      )}
+        </div>
+      </div>
+      <p className="text-[11px] text-muted-foreground">Counts are first-party events on Nerve: scans, page views, clicks and downloads. Activity inside external sites (Instagram, LinkedIn…) can't be seen.</p>
     </div>
   )
 }

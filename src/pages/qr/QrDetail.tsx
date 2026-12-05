@@ -1,30 +1,50 @@
 import { useCallback, useEffect, useState } from 'react'
-import { Link, useParams, useNavigate } from 'react-router-dom'
+import { Link, useParams, useNavigate, useSearchParams } from 'react-router-dom'
 import {
   ArrowLeft, Copy, Check, Download, Pause, Play, Archive, Loader2, History, Pencil, ExternalLink, Inbox, Ticket,
-  CopyPlus, ShieldAlert, ShieldCheck, UserCog, RotateCcw, Send, Printer,
+  CopyPlus, ShieldAlert, ShieldCheck, UserCog, RotateCcw, Send, Printer, LayoutDashboard, Palette, Settings2,
+  Globe, User, Contact, FileText, ClipboardList, AlertTriangle, ArrowRight,
 } from 'lucide-react'
+import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/tabs'
 import {
   qrApi, type QrCode, type QrVersion, type QrAuditEntry, type QrLifetimeMode,
   type DestinationPayload, type QrSubmission, type QrUsageMode, type QrResetPeriod, type QrUsageSummary,
 } from '@/lib/qr-api'
 import DestinationEditor from './DestinationEditor'
+import AppearanceStudio from './AppearanceStudio'
+import { downloadPngFromSvg, downloadSvgText } from './artwork'
 import { useQrAccess } from './QrAccess'
 
 const cap = (s: string) => s ? s[0].toUpperCase() + s.slice(1) : s
 
+const TYPE_META: Record<string, { label: string; icon: React.ElementType }> = {
+  url: { label: 'Website link', icon: Globe },
+  profile: { label: 'Profile', icon: User },
+  contact: { label: 'Contact card', icon: Contact },
+  file: { label: 'File', icon: FileText },
+  form: { label: 'Form', icon: ClipboardList },
+}
+const STATE_STYLE: Record<string, string> = {
+  active: 'bg-emerald-100 text-emerald-700', paused: 'bg-amber-100 text-amber-800', expired: 'bg-rose-100 text-rose-700',
+  archived: 'bg-muted text-muted-foreground', draft: 'bg-sky-100 text-sky-700', suspended: 'bg-rose-100 text-rose-700',
+}
+const TABS = ['overview', 'content', 'appearance', 'usage', 'lifecycle', 'history'] as const
+
 export default function QrDetail() {
   const { id = '' } = useParams()
+  const [params, setParams] = useSearchParams()
   const [qr, setQr] = useState<QrCode | null>(null)
   const [versions, setVersions] = useState<QrVersion[]>([])
   const [audit, setAudit] = useState<QrAuditEntry[]>([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
 
+  const tab = (TABS as readonly string[]).includes(params.get('tab') ?? '') ? params.get('tab')! : 'overview'
+  const setTab = (t: string) => setParams(p => { p.set('tab', t); return p }, { replace: true })
+
   const load = useCallback(() => {
-    setLoading(true)
     qrApi.get(id)
-      .then(r => { setQr(r.qr); setVersions(r.versions); setAudit(r.audit) })
+      .then(r => { setQr(r.qr); setVersions(r.versions); setAudit(r.audit); setError(null) })
       .catch(e => setError(e.message))
       .finally(() => setLoading(false))
   }, [id])
@@ -34,19 +54,12 @@ export default function QrDetail() {
   if (error || !qr) return <div className="hub-card text-sm text-rose-600">{error ?? 'Not found.'}</div>
 
   return (
-    <div className="animate-fade-in space-y-6 max-w-4xl">
+    <div className="animate-fade-in space-y-5 max-w-6xl">
       <Link to="/qr" className="inline-flex items-center gap-1.5 text-sm text-muted-foreground hover:text-foreground">
         <ArrowLeft className="w-4 h-4" /> All QR codes
       </Link>
 
-      <div className="flex items-start justify-between gap-4">
-        <div>
-          <h1 className="text-2xl font-serif text-foreground">{qr.title}</h1>
-          <p className="text-sm text-muted-foreground">
-            {qr.team ? `${cap(qr.team)} · ` : ''}{qr.lifetime_mode === 'permanent' ? 'Permanent' : `Temporary`} · {cap(qr.state)}
-          </p>
-        </div>
-      </div>
+      <Header qr={qr} />
 
       {qr.state === 'draft' && (
         <div className="hub-card border-sky-300 bg-sky-50 flex items-center justify-between gap-3">
@@ -61,22 +74,175 @@ export default function QrDetail() {
         </div>
       )}
 
-      <QrStats id={qr.qr_id} />
+      <Tabs value={tab} onValueChange={setTab} className="w-full">
+        <TabsList className="w-full justify-start gap-1 overflow-x-auto h-auto p-1">
+          <TabsTrigger value="overview" className="gap-1.5"><LayoutDashboard className="w-4 h-4" /> Overview</TabsTrigger>
+          <TabsTrigger value="content" className="gap-1.5"><Pencil className="w-4 h-4" /> Content</TabsTrigger>
+          <TabsTrigger value="appearance" className="gap-1.5"><Palette className="w-4 h-4" /> Appearance</TabsTrigger>
+          <TabsTrigger value="usage" className="gap-1.5"><Ticket className="w-4 h-4" /> Usage &amp; access</TabsTrigger>
+          <TabsTrigger value="lifecycle" className="gap-1.5"><Settings2 className="w-4 h-4" /> Lifecycle</TabsTrigger>
+          <TabsTrigger value="history" className="gap-1.5"><History className="w-4 h-4" /> History</TabsTrigger>
+        </TabsList>
 
-      <div className="grid md:grid-cols-[220px_1fr] gap-6">
-        <QrArtwork qr={qr} onChanged={load} />
-        <div className="space-y-6">
-          <PublicUrl url={qr.public_url} />
-          <Destination qr={qr} onSaved={load} />
-          <Lifecycle qr={qr} onChanged={load} />
-          <Usage qr={qr} onChanged={load} />
-          <Manage qr={qr} onChanged={load} />
+        <TabsContent value="overview" className="mt-5">
+          <Overview qr={qr} onCustomize={() => setTab('appearance')} />
+        </TabsContent>
+
+        <TabsContent value="content" className="mt-5 space-y-5">
+          <div className="hub-card p-5 max-w-3xl"><Destination qr={qr} onSaved={load} /></div>
+          {qr.destination_type === 'form' && <Submissions id={qr.qr_id} />}
+        </TabsContent>
+
+        <TabsContent value="appearance" className="mt-5">
+          <AppearanceStudio qr={qr} onSaved={load} />
+        </TabsContent>
+
+        <TabsContent value="usage" className="mt-5">
+          <div className="hub-card p-5 max-w-2xl"><Usage qr={qr} onChanged={load} /></div>
+        </TabsContent>
+
+        <TabsContent value="lifecycle" className="mt-5">
+          <div className="grid lg:grid-cols-2 gap-5 items-start">
+            <div className="hub-card p-5"><Lifecycle qr={qr} onChanged={load} /></div>
+            <div className="hub-card p-5"><Manage qr={qr} onChanged={load} /></div>
+          </div>
+        </TabsContent>
+
+        <TabsContent value="history" className="mt-5">
+          <VersionsAndAudit versions={versions} audit={audit} qrId={qr.qr_id} onRestore={load} />
+        </TabsContent>
+      </Tabs>
+    </div>
+  )
+}
+
+/* ─── Header: identity + the actions people reach for most ──────────────── */
+function Header({ qr }: { qr: QrCode }) {
+  const meta = TYPE_META[qr.destination_type] ?? TYPE_META.url
+  const Icon = meta.icon
+  const [copied, setCopied] = useState(false)
+  return (
+    <div className="flex flex-wrap items-start justify-between gap-4">
+      <div className="flex items-start gap-3 min-w-0">
+        <div className="w-11 h-11 rounded-xl bg-indigo-50 text-indigo-600 flex items-center justify-center shrink-0"><Icon className="w-5 h-5" /></div>
+        <div className="min-w-0">
+          <h1 className="text-2xl font-serif text-foreground truncate">{qr.title}</h1>
+          <div className="flex flex-wrap items-center gap-1.5 mt-1">
+            <span className={`text-[11px] px-2 py-0.5 rounded-full font-medium ${STATE_STYLE[qr.state] ?? ''}`}>{cap(qr.state)}</span>
+            <span className="text-[11px] px-2 py-0.5 rounded-full bg-muted text-foreground">{meta.label}</span>
+            <span className="text-[11px] px-2 py-0.5 rounded-full bg-muted text-foreground">{qr.lifetime_mode === 'permanent' ? 'Permanent' : 'Temporary'}</span>
+            {qr.team && <span className="text-[11px] px-2 py-0.5 rounded-full bg-muted text-muted-foreground">{cap(qr.team)}</span>}
+          </div>
         </div>
       </div>
+      <div className="flex items-center gap-2">
+        <button onClick={() => { navigator.clipboard.writeText(qr.public_url); setCopied(true); setTimeout(() => setCopied(false), 1500) }}
+          className="text-sm px-3 py-2 rounded-lg border border-border hover:bg-accent inline-flex items-center gap-1.5">
+          {copied ? <Check className="w-4 h-4 text-emerald-600" /> : <Copy className="w-4 h-4" />} {copied ? 'Copied' : 'Copy link'}
+        </button>
+        <a href={qr.public_url} target="_blank" rel="noreferrer"
+          className="text-sm px-3 py-2 rounded-lg bg-indigo-600 text-white hover:opacity-90 inline-flex items-center gap-1.5">
+          <ExternalLink className="w-4 h-4" /> Open
+        </a>
+      </div>
+    </div>
+  )
+}
 
-      {qr.destination_type === 'form' && <Submissions id={qr.qr_id} />}
+/* ─── Overview: artwork, the printed link, and the code at a glance ─────── */
+function Overview({ qr, onCustomize }: { qr: QrCode; onCustomize: () => void }) {
+  const svgUrl = `${qrApi.svgUrl(qr.qr_id)}?v=${encodeURIComponent(qr.updated_at)}`
+  const [busy, setBusy] = useState<string | null>(null)
+  const [err, setErr] = useState<string | null>(null)
+  const [copied, setCopied] = useState(false)
+  const localOnly = /\/\/(localhost|127\.0\.0\.1|0\.0\.0\.0)(:|\/)/.test(qr.public_url)
 
-      <VersionsAndAudit versions={versions} audit={audit} qrId={qr.qr_id} onRestore={load} />
+  const fetchSvg = async () => (await fetch(svgUrl, { credentials: 'same-origin' })).text()
+  const dl = (kind: 'svg' | 'png') => {
+    setErr(null); setBusy(kind)
+    fetchSvg()
+      .then(svg => kind === 'svg' ? downloadSvgText(svg, qr.title) : downloadPngFromSvg(svg, qr.title))
+      .catch(e => setErr(e.message)).finally(() => setBusy(null))
+  }
+
+  const usage = qr.usage_mode === 'unlimited' ? 'Unlimited'
+    : qr.usage_mode === 'single' ? `Single use · ${qr.used_total >= 1 ? 'used' : 'unused'}`
+    : qr.usage_mode === 'total' ? `${qr.used_total} of ${qr.usage_limit} uses`
+    : `${qr.usage_limit} per ${qr.reset_period}`
+  const lifetime = qr.lifetime_mode === 'permanent' ? 'Permanent — never expires'
+    : qr.start_rule === 'first_access' && !qr.first_access_at ? 'Starts on first open'
+    : qr.expires_at ? `Expires ${new Date(qr.expires_at).toLocaleString()}` : 'Temporary'
+  const dest = qr.destination_type === 'url' ? qr.destination_url
+    : qr.destination_config.displayName || qr.destination_config.contact?.name || qr.destination_config.file?.title
+      || (qr.destination_type === 'form' ? `${qr.destination_config.form?.fields?.length ?? 0} field form` : '—')
+
+  return (
+    <div className="grid lg:grid-cols-[360px_minmax(0,1fr)] gap-6 items-start">
+      <div className="hub-card p-5">
+        <div className="rounded-xl bg-[repeating-conic-gradient(#f1f5f9_0%_25%,#fff_0%_50%)] bg-[length:16px_16px] p-6 flex items-center justify-center">
+          <img src={svgUrl} alt={`QR code for ${qr.title}`} className="w-full max-w-[260px] h-auto drop-shadow-sm" />
+        </div>
+        <div className="grid grid-cols-3 gap-2 mt-4">
+          <button onClick={() => dl('svg')} disabled={!!busy} className="text-xs py-2 rounded-lg border border-border hover:bg-accent inline-flex items-center justify-center gap-1">
+            {busy === 'svg' ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Download className="w-3.5 h-3.5" />} SVG
+          </button>
+          <button onClick={() => dl('png')} disabled={!!busy} className="text-xs py-2 rounded-lg border border-border hover:bg-accent inline-flex items-center justify-center gap-1">
+            {busy === 'png' ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Download className="w-3.5 h-3.5" />} PNG
+          </button>
+          <a href={qrApi.printUrl(qr.qr_id)} target="_blank" rel="noreferrer" className="text-xs py-2 rounded-lg border border-border hover:bg-accent inline-flex items-center justify-center gap-1">
+            <Printer className="w-3.5 h-3.5" /> Print
+          </a>
+        </div>
+        {err && <p className="text-[11px] text-rose-600 mt-2">{err}</p>}
+        <button onClick={onCustomize} className="mt-3 w-full text-sm py-2.5 rounded-lg bg-indigo-50 text-indigo-700 hover:bg-indigo-100 inline-flex items-center justify-center gap-1.5 font-medium">
+          <Palette className="w-4 h-4" /> Customize design <ArrowRight className="w-4 h-4" />
+        </button>
+      </div>
+
+      <div className="space-y-5 min-w-0">
+        <div className="hub-card p-5">
+          <div className="text-[11px] font-medium uppercase tracking-wider text-muted-foreground mb-2">Printed link · never changes</div>
+          <div className="flex items-center gap-2">
+            <code className="flex-1 min-w-0 text-sm bg-muted rounded-lg px-3 py-2.5 truncate">{qr.public_url}</code>
+            <button onClick={() => { navigator.clipboard.writeText(qr.public_url); setCopied(true); setTimeout(() => setCopied(false), 1500) }}
+              className="p-2.5 rounded-lg border border-border hover:bg-accent" aria-label="Copy link">
+              {copied ? <Check className="w-4 h-4 text-emerald-600" /> : <Copy className="w-4 h-4 text-muted-foreground" />}
+            </button>
+          </div>
+          {localOnly && (
+            <div className="mt-3 flex gap-2 rounded-lg bg-amber-50 border border-amber-200 px-3 py-2 text-xs text-amber-800">
+              <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
+              <span>This is a <b>development</b> address — a phone will decode it but can't open it. Codes created on the live site encode its public https address instead.</span>
+            </div>
+          )}
+        </div>
+
+        <div className="hub-card p-5">
+          <div className="text-[11px] font-medium uppercase tracking-wider text-muted-foreground mb-3">At a glance</div>
+          <dl className="grid sm:grid-cols-2 gap-x-6 gap-y-3 text-sm">
+            <Fact label="Opens">{TYPE_META[qr.destination_type]?.label} · <span className="text-muted-foreground break-all">{dest}</span></Fact>
+            <Fact label="Status">{cap(qr.state)}</Fact>
+            <Fact label="Lifetime">{lifetime}</Fact>
+            <Fact label="Usage">{usage}</Fact>
+            <Fact label="Department">{qr.team ? cap(qr.team) : '—'}</Fact>
+            <Fact label="Last updated">{new Date(qr.updated_at).toLocaleString()}</Fact>
+          </dl>
+        </div>
+
+        <div>
+          <div className="text-[11px] font-medium uppercase tracking-wider text-muted-foreground mb-2">Activity</div>
+          <QrStats id={qr.qr_id} />
+        </div>
+      </div>
+    </div>
+  )
+}
+
+function Fact({ label, children }: { label: string; children: React.ReactNode }) {
+  return (
+    <div className="min-w-0">
+      <dt className="text-[11px] text-muted-foreground">{label}</dt>
+      <dd className="text-foreground mt-0.5 truncate">{children}</dd>
     </div>
   )
 }
@@ -96,87 +262,13 @@ function QrStats({ id }: { id: string }) {
     { label: 'Downloads', value: n('file_download') + n('vcard_download') },
   ]
   return (
-    <div className="grid grid-cols-3 sm:grid-cols-6 gap-2">
+    <div className="grid grid-cols-3 xl:grid-cols-6 gap-2">
       {tiles.map(t => (
-        <div key={t.label} className="rounded-lg bg-muted/50 px-2.5 py-2">
-          <div className="text-lg font-serif text-foreground leading-none">{t.value}</div>
-          <div className="text-[10px] text-muted-foreground mt-1">{t.label}</div>
+        <div key={t.label} className="hub-card px-3 py-3">
+          <div className="text-xl font-serif text-foreground leading-none">{t.value}</div>
+          <div className="text-[11px] text-muted-foreground mt-1.5">{t.label}</div>
         </div>
       ))}
-    </div>
-  )
-}
-
-/* ─── QR image + export + appearance (UX-01) ──────────────────────────────── */
-function QrArtwork({ qr, onChanged }: { qr: QrCode; onChanged: () => void }) {
-  const id = qr.qr_id, title = qr.title
-  const svgUrl = `${qrApi.svgUrl(id)}?v=${encodeURIComponent(qr.updated_at)}`
-  const [dark, setDark] = useState(qr.appearance?.dark || '#000000')
-  const [light, setLight] = useState(qr.appearance?.light || '#ffffff')
-  const [logo, setLogo] = useState(qr.appearance?.logo || '')
-  const [busy, setBusy] = useState(false)
-  const [err, setErr] = useState<string | null>(null)
-
-  const download = (href: string, name: string) => { const a = document.createElement('a'); a.href = href; a.download = name; a.click() }
-  const downloadPng = async () => {
-    const svgText = await (await fetch(svgUrl, { credentials: 'same-origin' })).text()
-    const objUrl = URL.createObjectURL(new Blob([svgText], { type: 'image/svg+xml' }))
-    const img = new Image()
-    img.onload = () => {
-      const size = 1024
-      const canvas = document.createElement('canvas'); canvas.width = size; canvas.height = size
-      const ctx = canvas.getContext('2d')!
-      ctx.fillStyle = light; ctx.fillRect(0, 0, size, size); ctx.drawImage(img, 0, 0, size, size)
-      URL.revokeObjectURL(objUrl)
-      download(canvas.toDataURL('image/png'), `${title.replace(/[^\w.-]+/g, '_')}.png`)
-    }
-    img.src = objUrl
-  }
-  const applyColours = () => {
-    setErr(null); setBusy(true)
-    qrApi.setAppearance(id, { dark, light, scale: qr.appearance?.scale ?? 10, logo: logo.trim() || undefined })
-      .then(onChanged).catch(e => setErr(e.message)).finally(() => setBusy(false))
-  }
-
-  return (
-    <div className="hub-card flex flex-col items-center gap-3">
-      <img src={svgUrl} alt={`QR code for ${title}`} className="w-40 h-40" />
-      <div className="flex gap-2">
-        <button onClick={() => download(svgUrl, `${title.replace(/[^\w.-]+/g, '_')}.svg`)}
-          className="inline-flex items-center gap-1 text-xs px-2.5 py-1.5 rounded-lg border border-border hover:bg-accent"><Download className="w-3.5 h-3.5" /> SVG</button>
-        <button onClick={downloadPng}
-          className="inline-flex items-center gap-1 text-xs px-2.5 py-1.5 rounded-lg border border-border hover:bg-accent"><Download className="w-3.5 h-3.5" /> PNG</button>
-        <a href={qrApi.printUrl(id)} target="_blank" rel="noreferrer"
-          className="inline-flex items-center gap-1 text-xs px-2.5 py-1.5 rounded-lg border border-border hover:bg-accent"><Printer className="w-3.5 h-3.5" /> Print</a>
-      </div>
-      <div className="w-full border-t border-border pt-3 space-y-2">
-        <div className="flex items-center justify-center gap-3 text-xs">
-          <label className="flex items-center gap-1.5">Dark <input type="color" value={dark} onChange={e => setDark(e.target.value)} className="w-7 h-7 rounded border border-border" /></label>
-          <label className="flex items-center gap-1.5">Light <input type="color" value={light} onChange={e => setLight(e.target.value)} className="w-7 h-7 rounded border border-border" /></label>
-          <button onClick={applyColours} disabled={busy} className="text-xs px-2.5 py-1.5 rounded-lg border border-border hover:bg-accent">Apply</button>
-        </div>
-        <input className="hub-input text-xs" placeholder="Centre logo — https:// image URL (optional)"
-          value={logo} onChange={e => setLogo(e.target.value)} aria-label="Centre logo image URL" />
-        <p className="text-[10px] text-muted-foreground text-center">A logo switches the code to high error-correction (H) so it still scans.</p>
-        {err && <p className="text-[11px] text-rose-600 text-center">{err}</p>}
-      </div>
-      <p className="text-[11px] text-muted-foreground text-center">SVG, PNG and print all resolve to the same URL.</p>
-    </div>
-  )
-}
-
-function PublicUrl({ url }: { url: string }) {
-  const [copied, setCopied] = useState(false)
-  return (
-    <div>
-      <label className="hub-label">Printed URL (never changes)</label>
-      <div className="flex items-center gap-2 mt-1">
-        <code className="flex-1 text-xs bg-muted rounded-lg px-3 py-2 truncate">{url}</code>
-        <button onClick={() => { navigator.clipboard.writeText(url); setCopied(true); setTimeout(() => setCopied(false), 1500) }}
-          className="p-2 rounded-lg border border-border hover:bg-accent">
-          {copied ? <Check className="w-4 h-4 text-emerald-600" /> : <Copy className="w-4 h-4 text-muted-foreground" />}
-        </button>
-      </div>
     </div>
   )
 }

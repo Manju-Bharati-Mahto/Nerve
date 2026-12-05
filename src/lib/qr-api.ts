@@ -33,6 +33,22 @@ export interface DestinationPayload {
   config?: QrDestinationConfig;
 }
 
+/** QR artwork style — mirrors server/qr-style.ts (the server validates every field). */
+export type QrModuleStyle = "square" | "rounded" | "dots";
+export type QrEyeStyle = "square" | "rounded" | "circle";
+export interface QrStyle {
+  dark: string; light: string;
+  gradient: { type: "linear" | "radial"; from: string; to: string; angle: number } | null;
+  moduleStyle: QrModuleStyle; eyeStyle: QrEyeStyle; eyeColor: string | null;
+  logo: string | null; logoSize: number;
+  frame: { text: string; color: string } | null;
+  scale: number;
+}
+export const DEFAULT_QR_STYLE: QrStyle = {
+  dark: "#000000", light: "#ffffff", gradient: null, moduleStyle: "square", eyeStyle: "square",
+  eyeColor: null, logo: null, logoSize: 0.2, frame: null, scale: 10,
+};
+
 export interface QrSubmission { id: string; qr_id: string; data: Record<string, string>; created_at: string }
 
 export interface QrAnalytics {
@@ -49,7 +65,7 @@ export interface QrCode {
   destination_type: QrDestinationType;
   destination_url: string;
   destination_config: QrDestinationConfig;
-  appearance: { dark?: string; light?: string; scale?: number; logo?: string };
+  appearance: Partial<QrStyle>;
   start_rule: string | null;
   first_access_at: string | null;
   lifetime_mode: QrLifetimeMode;
@@ -183,8 +199,19 @@ export const qrApi = {
   },
   qrAnalytics: (id: string) => req<{ byType: Record<string, number> }>(`/qr/${id}/analytics`),
 
-  setAppearance: (id: string, a: { dark: string; light: string; scale: number; logo?: string }) =>
-    req<{ qr: QrCode }>(`/qr/${id}/appearance`, { method: "PUT", body: JSON.stringify(a) }),
+  setAppearance: (id: string, style: QrStyle) =>
+    req<{ qr: QrCode }>(`/qr/${id}/appearance`, { method: "PUT", body: JSON.stringify(style) }),
+
+  /** Render a style without saving. Resolves to SVG text, or rejects with the server's reason. */
+  previewSvg: async (id: string, style: QrStyle, signal?: AbortSignal): Promise<string> => {
+    const res = await fetch(`${API_BASE_URL}/qr/${id}/preview.svg`, {
+      method: "POST", credentials: "same-origin", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(style), signal,
+    });
+    const text = await res.text();
+    if (!res.ok) { let msg = `Preview failed (${res.status})`; try { msg = JSON.parse(text).message ?? msg } catch { /* not JSON */ } throw new Error(msg); }
+    return text;
+  },
 
   svgUrl: (id: string) => `${API_BASE_URL}/qr/${id}/export.svg`,
   printUrl: (id: string, mm = 40) => `${API_BASE_URL}/qr/${id}/print?mm=${mm}`,

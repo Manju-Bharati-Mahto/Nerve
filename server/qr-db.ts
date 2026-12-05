@@ -44,7 +44,8 @@ export type QrUsageMode = "unlimited" | "single" | "total" | "recurring";
 export type QrResetPeriod = "none" | "day" | "week" | "month";
 
 /** QR artwork branding (UX-01). */
-export interface QrAppearance { dark?: string; light?: string; scale?: number; logo?: string }
+/** Stored artwork style — see QrStyle in qr-style.ts (validated there). */
+export type QrAppearance = Partial<import("./qr-style.js").QrStyle>;
 export type QrDurationUnit = "minute" | "hour" | "day" | "week" | "month";
 
 /** Minutes for a duration unit (months ≈ 30d; a precise month needs calendar math, QR-20). */

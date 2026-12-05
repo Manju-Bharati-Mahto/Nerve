@@ -46,6 +46,11 @@ const ALIGN: Record<number, number[]> = {
   6: [6, 34], 7: [6, 22, 38], 8: [6, 24, 42], 9: [6, 26, 46], 10: [6, 28, 50],
 };
 
+/** Alignment-pattern centres for a version (row/col coordinates). */
+export function alignmentCentres(version: number): number[] {
+  return ALIGN[version] ?? [];
+}
+
 const MAX_VERSION = 10;
 const dataCapacity = (v: number) => {
   const [, b1, d1, b2, d2] = EC_M[v];
