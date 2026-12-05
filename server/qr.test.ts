@@ -72,9 +72,12 @@ function formatValue(m: boolean[][]): number {
     m[8][7] ? 1 : 0, m[8][8] ? 1 : 0, m[7][8] ? 1 : 0,
     ...[5, 4, 3, 2, 1, 0].map((i) => (m[i][8] ? 1 : 0)),
   ];
-  // bits[i] IS bit i, so it is weighted 1<<i — folding it MSB-first would
-  // read the whole field backwards.
-  return bits.reduce((acc, b, i) => acc | (b << i), 0);
+  // ISO/IEC 18004 places the format string MSB-first: the module at (8,0) is
+  // bit 14. An earlier version of this reader weighted it 1<<i (LSB-first) —
+  // the same reversal the encoder had, so the two agreed while every symbol
+  // was unreadable by a real decoder. The independent jsQR test below is what
+  // now guards against encoder and reader sharing a mistake.
+  return bits.reduce((acc, b, i) => acc | (b << (14 - i)), 0);
 }
 /** Read the format information and return the mask id it names. */
 function readMask(m: boolean[][]): number {

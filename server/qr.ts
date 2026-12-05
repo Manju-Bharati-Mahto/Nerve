@@ -28,11 +28,28 @@ const EC_M: Record<number, [number, number, number, number, number]> = {
   10: [26, 4, 43, 1, 44],
 };
 
+// Level H (≈30% recovery) — for codes with a centre logo (ISO/IEC 18004 Table 9).
+const EC_H: Record<number, [number, number, number, number, number]> = {
+  1: [17, 1, 9, 0, 0],    2: [28, 1, 16, 0, 0],   3: [22, 2, 13, 0, 0],
+  4: [16, 4, 9, 0, 0],    5: [22, 2, 11, 2, 12],  6: [28, 4, 15, 0, 0],
+  7: [26, 4, 13, 1, 14],  8: [26, 4, 14, 2, 15],  9: [24, 4, 12, 4, 13],
+  10: [28, 6, 15, 2, 16],
+};
+
+type EcLevel = "M" | "H";
+const EC_TABLE: Record<EcLevel, Record<number, [number, number, number, number, number]>> = { M: EC_M, H: EC_H };
+const capacityOf = (v: number, level: EcLevel) => { const [, b1, d1, b2, d2] = EC_TABLE[level][v]; return b1 * d1 + b2 * d2; };
+
 /** Row/column centres of the alignment patterns, by version. */
 const ALIGN: Record<number, number[]> = {
   1: [], 2: [6, 18], 3: [6, 22], 4: [6, 26], 5: [6, 30],
   6: [6, 34], 7: [6, 22, 38], 8: [6, 24, 42], 9: [6, 26, 46], 10: [6, 28, 50],
 };
+
+/** Alignment-pattern centres for a version (row/col coordinates). */
+export function alignmentCentres(version: number): number[] {
+  return ALIGN[version] ?? [];
+}
 
 const MAX_VERSION = 10;
 const dataCapacity = (v: number) => {
@@ -92,9 +109,9 @@ class Bits {
 }
 
 /* ── Format information: BCH(15,5), masked with 0x5412 ───────────────────── */
-function formatBits(maskId: number): number[] {
-  // Level M is 0b00 in the format's EC field.
-  let value = (0b00 << 3) | maskId;
+function formatBits(maskId: number, ecBits = 0b00): number[] {
+  // EC level field: M = 0b00, H = 0b10.
+  let value = (ecBits << 3) | maskId;
   let rem = value;
   for (let i = 0; i < 10; i++) rem = (rem << 1) ^ ((rem >>> 9) * 0x537);
   value = ((value << 10) | rem) ^ 0x5412;
@@ -184,10 +201,13 @@ function drawFunctionPatterns(g: Grid, version: number) {
   }
 }
 
-function writeFormat(g: Grid, maskId: number) {
-  const n = g.size, f = formatBits(maskId);
-  // f[0] is the most significant bit; the standard places bit 14 first.
-  const bit = (i: number) => f[14 - i] === 1;
+function writeFormat(g: Grid, maskId: number, ecBits = 0b00) {
+  const n = g.size, f = formatBits(maskId, ecBits);
+  // f[0] is the most significant bit, and ISO/IEC 18004 places the format
+  // string MSB-first along each run. Reading it LSB-first (f[14 - i]) produced
+  // symbols an independent decoder (jsQR) rejected outright — every code was
+  // unscannable. Verified against the `qrcode` reference encoder module-for-module.
+  const bit = (i: number) => f[i] === 1;
   for (let i = 0; i <= 5; i++) place(g, 8, i, bit(i));
   place(g, 8, 7, bit(6));
   place(g, 8, 8, bit(7));
@@ -258,19 +278,20 @@ function penalty(m: boolean[][]): number {
  * Encode `text` as a QR symbol and return the module matrix.
  * `true` is a dark module. Deterministic: same input, same matrix, always.
  */
-export function qrMatrix(text: string): boolean[][] {
+export function qrMatrix(text: string, level: EcLevel = "M"): boolean[][] {
   const data = Array.from(new TextEncoder().encode(text));
+  const ecBits = level === "H" ? 0b10 : 0b00;
 
   let version = 0;
   for (let v = 1; v <= MAX_VERSION; v++) {
     const countBits = v <= 9 ? 8 : 16;
-    if (4 + countBits + data.length * 8 <= dataCapacity(v) * 8) { version = v; break; }
+    if (4 + countBits + data.length * 8 <= capacityOf(v, level) * 8) { version = v; break; }
   }
   if (!version)
-    throw new Error(`QR payload too long: ${data.length} bytes exceeds version ${MAX_VERSION} at level M.`);
+    throw new Error(`QR payload too long: ${data.length} bytes exceeds version ${MAX_VERSION} at level ${level}.`);
 
-  const [ecPer, b1, d1, b2, d2] = EC_M[version];
-  const totalData = dataCapacity(version);
+  const [ecPer, b1, d1, b2, d2] = EC_TABLE[level][version];
+  const totalData = capacityOf(version, level);
 
   const bits = new Bits();
   bits.push(0b0100, 4);                                    // byte mode
@@ -326,7 +347,7 @@ export function qrMatrix(text: string): boolean[][] {
       Array.from({ length: g.size }, (_, c) =>
         g.reserved[r][c] ? !!g.m[r][c] : !!g.m[r][c] !== MASKS[mask](r, c)));
     const probe: Grid = { m: cand, reserved: g.reserved, size: g.size };
-    writeFormat(probe, mask);
+    writeFormat(probe, mask, ecBits);
     const score = penalty(cand);
     if (score < bestScore) { bestScore = score; best = cand; }
   }
@@ -337,9 +358,16 @@ export function qrMatrix(text: string): boolean[][] {
  * Render `text` as a standalone SVG. `scale` is module size in px and `quiet`
  * the mandatory light border, in modules (the standard requires 4).
  */
-export function qrSvg(text: string, opts: { scale?: number; quiet?: number; title?: string } = {}): string {
-  const { scale = 4, quiet = 4, title } = opts;
-  const m = qrMatrix(text);
+export function qrSvg(
+  text: string,
+  opts: { scale?: number; quiet?: number; title?: string; dark?: string; light?: string; level?: EcLevel; logo?: string } = {},
+): string {
+  // Defaults stay "#000"/"#fff" so existing callers (Media Ops asset labels) get
+  // byte-identical SVG to before colours became configurable.
+  const { scale = 4, quiet = 4, title, dark = "#000", light = "#fff", logo } = opts;
+  // A centre logo covers modules, so raise error correction to H (≈30%) for it.
+  const level: EcLevel = logo ? "H" : (opts.level ?? "M");
+  const m = qrMatrix(text, level);
   const n = m.length;
   const dim = (n + quiet * 2) * scale;
 
@@ -349,6 +377,34 @@ export function qrSvg(text: string, opts: { scale?: number; quiet?: number; titl
     for (let c = 0; c < n; c++)
       if (m[r][c]) d += `M${(c + quiet) * scale} ${(r + quiet) * scale}h${scale}v${scale}h-${scale}z`;
 
+  let overlay = "";
+  const safeLogo = logo && /^(https:\/\/|data:image\/)/i.test(logo) ? logo : null;
+  if (safeLogo) {
+    const sz = Math.round(dim * 0.2);               // ≤ H-level tolerance
+    const pos = Math.round((dim - sz) / 2);
+    const pad = Math.round(sz * 0.12);
+    overlay = `<rect x="${pos - pad}" y="${pos - pad}" width="${sz + pad * 2}" height="${sz + pad * 2}" rx="${scale}" fill="${light}"/>`
+      + `<image x="${pos}" y="${pos}" width="${sz}" height="${sz}" preserveAspectRatio="xMidYMid meet" href="${safeLogo.replace(/"/g, "&quot;")}"/>`;
+  }
+
   return `<svg xmlns="http://www.w3.org/2000/svg" width="${dim}" height="${dim}" viewBox="0 0 ${dim} ${dim}" shape-rendering="crispEdges" role="img"${title ? ` aria-label="${title.replace(/"/g, "&quot;")}"` : ""}>`
-    + `<rect width="${dim}" height="${dim}" fill="#fff"/><path d="${d}" fill="#000"/></svg>`;
+    + `<rect width="${dim}" height="${dim}" fill="${light}"/><path d="${d}" fill="${dark}"/>${overlay}</svg>`;
+}
+
+/**
+ * Luminance-contrast ratio between two #rrggbb colours (WCAG). A QR needs dark
+ * modules well darker than the background to scan — we require ≥ 3:1.
+ */
+export function contrastRatio(a: string, b: string): number {
+  const lum = (hex: string): number => {
+    const m = /^#?([0-9a-f]{6})$/i.exec(hex.trim());
+    const n = m ? parseInt(m[1], 16) : 0;
+    const ch = [(n >> 16) & 255, (n >> 8) & 255, n & 255].map(v => {
+      const s = v / 255;
+      return s <= 0.03928 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4;
+    });
+    return 0.2126 * ch[0] + 0.7152 * ch[1] + 0.0722 * ch[2];
+  };
+  const l1 = lum(a), l2 = lum(b);
+  return (Math.max(l1, l2) + 0.05) / (Math.min(l1, l2) + 0.05);
 }

@@ -27,6 +27,9 @@ import SuperAdminDashboard from "@/pages/SuperAdminDashboard";
 import SuperAdminOverview from "@/pages/SuperAdminOverview";
 import SuperAdminUsers from "@/pages/SuperAdminUsers";
 import SuperAdminSettings from "@/pages/SuperAdminSettings";
+import QrDashboard from "@/pages/qr/QrDashboard";
+import QrDetail from "@/pages/qr/QrDetail";
+import { QrAccessProvider, QrAccessGuard } from "@/pages/qr/QrAccess";
 
 // Admin shared
 import AdminExportPage from "@/pages/AdminExport";
@@ -129,6 +132,7 @@ const App = () => (
         <TooltipProvider>
           <Toaster />
           <Sonner />
+          <QrAccessProvider>
           <BrowserRouter>
             <Routes>
             {/* Public */}
@@ -172,6 +176,10 @@ const App = () => (
                   <SuperAdminSettings />
                 </RoleGuard>
               } />
+
+              {/* ── Dynamic QR system — Super Admin + departments switched on ── */}
+              <Route path="/qr" element={<QrAccessGuard><QrDashboard /></QrAccessGuard>} />
+              <Route path="/qr/:id" element={<QrAccessGuard><QrDetail /></QrAccessGuard>} />
 
               {/* ── Branding team routes ── */}
               <Route path="/branding/dashboard" element={
@@ -749,6 +757,7 @@ const App = () => (
             <Route path="*" element={<NotFound />} />
             </Routes>
           </BrowserRouter>
+          </QrAccessProvider>
         </TooltipProvider>
       </AppDataProvider>
     </AuthProvider>

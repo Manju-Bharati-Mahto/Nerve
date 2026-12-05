@@ -29,6 +29,14 @@ export default defineConfig(() => ({
         target: "http://127.0.0.1:3001",
         changeOrigin: true,
       },
+      // Dynamic QR resolver: a scanned code hits /q/{token} on the API, not the
+      // SPA. Mirrors the nginx /q/ block in production (see nginx/nerve.conf).
+      // Anchored regex: a bare "/q" key is a PREFIX match and would also swallow
+      // the SPA's own /qr route (a refresh on /qr then hit Express → 404).
+      "^/q/": {
+        target: "http://127.0.0.1:3001",
+        changeOrigin: true,
+      },
       // Connected AI applications (MCP): the same three addresses nginx routes
       // in production (see nginx/nerve.conf). The gateway is `npm run dev:mcp`.
       "/.well-known/oauth-authorization-server": {

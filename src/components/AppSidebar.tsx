@@ -10,6 +10,7 @@ import {
   Award, CalendarOff, Settings2, AlertTriangle,
   Film, Inbox, Share2, CheckCircle2, ListChecks, Bell, ClipboardList, UserCog, History,
   ShieldCheck, HardDrive, MapPin, CalendarClock, ListTodo, ChevronsUpDown,
+  QrCode,
 } from 'lucide-react'
 import ProfileModal from './ProfileModal'
 import BrandLogo from './BrandLogo'
@@ -17,6 +18,7 @@ import { L, cx } from '@/pages/branding/ds2'
 import { useOutreachData, computeOutreachAlerts } from '@/lib/outreach-data'
 import { listNotifications } from '@/lib/outreach-video-data'
 import { canUseTab, useOutreachAccess, type OutreachAccess } from '@/lib/outreach-access'
+import { useQrAccess } from '@/pages/qr/QrAccess'
 import { OUTREACH_TABS } from '@/lib/outreach-tabs'
 import { CAPABILITY_META, OV_CAPABILITY_ORDER } from '@/lib/capabilities'
 
@@ -343,6 +345,7 @@ export default function AppSidebar() {
   const { profile, role, team, signOut } = useAuth()
   // Outreach-only: asks the server nothing for anyone outside the outreach team.
   const { access: outreachAccess, loading: outreachLoading } = useOutreachAccess()
+  const { access: qrAccess } = useQrAccess()
   const location = useLocation()
   const isActive = (path: string) => location.pathname === path
   const [profileOpen, setProfileOpen] = useState(false)
@@ -376,7 +379,13 @@ export default function AppSidebar() {
     : granted.length
       ? { ...baseConfig, sections: [...baseConfig.sections, { heading: 'Granted access', items: granted }] }
       : baseConfig
-  const BadgeIcon = config.icon
+
+  /* QR Codes joins the menu for a Super Admin and for anyone whose department a
+     Super Admin has switched the module on for. */
+  const finalConfig: RoleConfig = qrAccess?.canAccess
+    ? { ...config, sections: [...config.sections, { heading: 'Tools', items: [{ path: '/qr', label: 'QR Codes', icon: QrCode }] }] }
+    : config
+  const BadgeIcon = finalConfig.icon
 
   return (
     <aside className="w-56 bg-[#F3F4F6] border-r border-[#C5CAD1] flex flex-col h-full shrink-0 p-3">
@@ -401,7 +410,7 @@ export default function AppSidebar() {
 
       {/* Nav — scrolls inside the fixed sidebar, like the branding shell. */}
       <nav className="flex-1 overflow-y-auto scrollbar-none -mx-1 px-1 pb-2 mt-2">
-        {config.sections.map((section, si) => (
+        {finalConfig.sections.map((section, si) => (
           <div key={si}>
             {section.heading && (
               <p className={L.navGroup}>{section.heading}</p>

@@ -165,6 +165,8 @@ import {
 import * as designDb from "./design-db.js";
 import { bootstrapMediaOpsDatabase } from "./mediaops-db.js";
 import { registerMediaOpsApi, runMediaOpsAutomations, creatorStandingOf, moRoleOf, isMcpEligible } from "./mediaops-api.js";
+import { registerQrApi } from "./qr-api.js";
+import { bootstrapQrDatabase } from "./qr-db.js";
 import { CASTING_PHOTO_MIME, CASTING_PHOTO_MAX_BYTES } from "./casting-photos.js";
 import { registerOutreachVideoApi, isAcceptedVideoUpload, videoFileName } from "./outreach-video/routes.js";
 import { registerOutreachAccessApi } from "./outreach-access-routes.js";
@@ -852,6 +854,8 @@ const castingPhotoUpload = multer({
 registerMediaOpsApi(app, { asyncHandler, sendError, getSingleParam, otpSendLimiter, otpVerifyLimiter,
                            kioskPinLimiter, assetImportUpload, castingPhotoUpload });
 registerOutreachVideoApi(app, { asyncHandler, sendError, getSingleParam, videoUpload, videoStagingDir: VIDEO_STAGING_DIR });
+// Dynamic QR system: public /q/:token resolver + /api/qr/* management.
+registerQrApi(app, { asyncHandler, sendError });
 // Account Tabs & State-wise Analytics: who may open which outreach tab, and which states.
 registerOutreachAccessApi(app, { asyncHandler, sendError, getSingleParam });
 
@@ -3551,6 +3555,7 @@ bootstrapDatabase()
   .then(() => designDb.bootstrapDesignDatabase())
   .then(() => bootstrapMediaOpsDatabase())
   .then(() => bootstrapMcpDatabase())
+  .then(() => bootstrapQrDatabase())
   .then(async () => {
     // Catch up on any reports whose 21:00 IST submit cutoff or 17:00 IST
     // auto-pause cutoff already passed while the server was down, then keep an

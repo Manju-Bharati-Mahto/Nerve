@@ -98,6 +98,12 @@ if [ "$MCP_ENABLED" = 1 ]; then
     || echo "⚠⚠ add-mcp-routes.sh FAILED — AI clients cannot reach the MCP gateway until its nginx routes are in place. Read its output above."
 fi
 
+# The dynamic-QR resolver route (/q/). Without it every scanned QR code lands on
+# the SPA's "page not found". Idempotent (no-op once present), self-validating,
+# non-fatal for the same reason as above — but loud.
+sudo bash "$APP_ROOT/deploy/scripts/add-qr-routes.sh" \
+  || echo "⚠⚠ add-qr-routes.sh FAILED — scanned QR codes will show 'page not found' until /q/ is routed. Read its output above, then re-run: sudo bash $APP_ROOT/deploy/scripts/add-qr-routes.sh"
+
 sudo nginx -t
 sudo systemctl reload nginx
 
