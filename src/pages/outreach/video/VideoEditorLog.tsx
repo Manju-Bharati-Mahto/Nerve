@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
+import { usePersistedState } from '@/hooks/usePersistedState'
 import { Link } from 'react-router-dom'
 import { ClipboardList, Users, Rows3 } from 'lucide-react'
 import {
@@ -18,9 +19,9 @@ import DriveProblemNotice from './DriveProblemNotice'
 export default function VideoEditorLog() {
   const [log, setLog] = useState<EditorVideoLog | null>(null)
   const [options, setOptions] = useState<FilterOptions | null>(null)
-  const [month, setMonth] = useState<string>('')
-  const [client, setClient] = useState<string>('')
-  const [grouped, setGrouped] = useState(false)
+  const [month, setMonth] = usePersistedState<string>('video.editorLog.month', '')
+  const [client, setClient] = usePersistedState<string>('video.editorLog.client', '')
+  const [grouped, setGrouped] = usePersistedState('video.editorLog.grouped', false)
   const [error, setError] = useState<LoadFailure | null>(null)
   const [loading, setLoading] = useState(true)
 

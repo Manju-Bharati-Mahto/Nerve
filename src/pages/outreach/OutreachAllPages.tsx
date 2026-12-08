@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react'
+import { usePersistedState } from '@/hooks/usePersistedState'
 import { Link, useSearchParams } from 'react-router-dom'
 import {
   FileText, Search, Filter as FilterIcon, Download, Plus,
@@ -50,19 +51,26 @@ export default function OutreachAllPages() {
 
   // Platform sub-tab: Instagram (default) or Facebook. Each shows the full
   // inventory ledger for pages on that platform only.
-  const [platform, setPlatform] = useState<Platform>(
-    searchParams.get('platform') === 'facebook' ? 'facebook' : 'instagram',
-  )
-  const [search, setSearch] = useState('')
-  const [tier, setTier] = useState<FollowerTier | ''>('')
-  const [contentTypeFilter, setContentTypeFilter] = useState<Set<PageContentType>>(new Set())
-  const [geography, setGeography] = useState<string>('')
-  const [invStatus, setInvStatus] = useState<'all' | 'over-used' | 'under-used' | 'on-track' | 'idle'>(
-    // If we arrived from the idle-pages alert, default the filter to idle so the
+  // A ?platform= in the link (from another page) wins over the last choice.
+  const [platform, setPlatform] = usePersistedState<Platform>('outreach.pages.platform', 'instagram', {
+    override: searchParams.get('platform') === 'facebook' ? 'facebook'
+      : searchParams.get('platform') === 'instagram' ? 'instagram' : null,
+  })
+  const [search, setSearch] = usePersistedState('outreach.pages.search', '')
+  const [tier, setTier] = usePersistedState<FollowerTier | ''>('outreach.pages.tier', '')
+  // Kept as a list in storage; a Set everywhere it is used.
+  const [contentTypeList, setContentTypeList] = usePersistedState<PageContentType[]>('outreach.pages.contentTypes', [])
+  const contentTypeFilter = useMemo(() => new Set(contentTypeList), [contentTypeList])
+  const setContentTypeFilter = (next: Set<PageContentType> | ((prev: Set<PageContentType>) => Set<PageContentType>)) =>
+    setContentTypeList(prev => [...(typeof next === 'function' ? next(new Set(prev)) : next)])
+  const [geography, setGeography] = usePersistedState<string>('outreach.pages.geography', '')
+  const [invStatus, setInvStatus] = usePersistedState<'all' | 'over-used' | 'under-used' | 'on-track' | 'idle'>(
+    'outreach.pages.status', 'all',
+    // Arriving from the idle-pages alert sets the filter to idle so the
     // user sees the relevant set right away.
-    searchParams.get('filter') === 'idle' ? 'idle' : 'all',
+    { override: searchParams.get('filter') === 'idle' ? 'idle' : null },
   )
-  const [sort, setSort] = useState<{ key: SortKey; dir: SortDir }>({ key: 'consumed', dir: 'desc' })
+  const [sort, setSort] = usePersistedState<{ key: SortKey; dir: SortDir }>('outreach.pages.sort', { key: 'consumed', dir: 'desc' })
   const [creating, setCreating] = useState(false)
   const [importing, setImporting] = useState(false)
   // Which page is currently the target of the "Add live posts" dialog (null = closed).

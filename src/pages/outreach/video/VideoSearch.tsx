@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
+import { usePersistedState } from '@/hooks/usePersistedState'
 import { Link } from 'react-router-dom'
 import { Search, Film, Calendar, X } from 'lucide-react'
 import {
@@ -20,8 +21,8 @@ export default function VideoSearch() {
   const { role } = useAuth()
   const isEditor = role === 'outreach_editor'
 
-  const [params, setParams] = useState<SearchParams>({})
-  const [text, setText] = useState('')
+  const [params, setParams] = usePersistedState<SearchParams>('video.search.params', {})
+  const [text, setText] = usePersistedState('video.search.text', '')
   const [options, setOptions] = useState<FilterOptions | null>(null)
   const [videos, setVideos] = useState<VideoRecord[]>([])
   const [events, setEvents] = useState<EventRecord[]>([])

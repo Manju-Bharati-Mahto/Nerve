@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react'
+import { usePersistedState } from '@/hooks/usePersistedState'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { BackLink } from './BackLink'
 import {
@@ -6,6 +7,7 @@ import {
   Link as LinkIcon, Trash2, Users, Download, Pencil, X, Sparkles, RefreshCw, Loader2,
 } from 'lucide-react'
 import AddLivePostsDialog from './AddLivePostsDialog'
+import CampaignUserProgress from './CampaignUserProgress'
 import { useCanEditPosts, useCanEditTab, useIsOutreachAdmin, useOutreachAccess } from '@/lib/outreach-access'
 import { buildCampaignReport, exportCampaignReportPdf, exportCampaignReportDocx } from '@/lib/outreach-export'
 import {
@@ -49,7 +51,7 @@ export default function OutreachCampaignDetail() {
   const [deleting, setDeleting] = useState(false)
   // Account filter: All / Instagram / Facebook. Scopes every number and table
   // on this screen to posts (and pages) of the chosen platform.
-  const [platformFilter, setPlatformFilter] = useState<'all' | Platform>('all')
+  const [platformFilter, setPlatformFilter] = usePersistedState<'all' | Platform>('outreach.campaign.platform', 'all')
   const [syncing, setSyncing] = useState(false)
   const [syncMsg, setSyncMsg] = useState<string | null>(null)
   const [syncErr, setSyncErr] = useState<string | null>(null)
@@ -99,15 +101,19 @@ export default function OutreachCampaignDetail() {
   )
 
   const m = useMemo(() => campaign ? campaignMetrics(campaign, scopedPosts) : null, [campaign, scopedPosts])
-  // FR-06 — a state-restricted viewer's completion is measured against the
-  // pages in their own states (both numerator and denominator), so other
-  // states' pages can't hold them below 100%. Admins/all-states keep the
-  // org-wide budget bar unchanged.
+  // A state-restricted viewer sees THEIR part of the campaign: its pages in
+  // their states and that share of its post / story / reel targets — not the
+  // whole campaign's totals. Admins / all-states keep the campaign-wide figures.
   const { access } = useOutreachAccess()
   const scopeStates = access && !access.admin && access.scope.kind === 'states' ? access.scope.states : null
   const scoped = useMemo(
     () => campaign && scopeStates ? campaignProgressForScope(campaign, pages, posts, scopeStates) : null,
     [campaign, pages, posts, scopeStates],
+  )
+  // The same part, narrowed to the chosen account (Instagram / Facebook) for the KPI tiles.
+  const scopedKpi = useMemo(
+    () => campaign && scopeStates ? campaignProgressForScope(campaign, pages, scopedPosts, scopeStates) : null,
+    [campaign, pages, scopedPosts, scopeStates],
   )
 
   const perPage = useMemo(() => {
@@ -293,7 +299,7 @@ export default function OutreachCampaignDetail() {
         <div className="mt-4">
           <div className="flex items-center justify-between mb-1">
             <span className="text-[10px] uppercase tracking-widest text-muted-foreground">
-              Post completion{scoped ? ' · my states' : ''}
+              Post completion{scoped ? ` · my part (${scoped.pageCount} of ${scoped.totalPages} pages)` : ''}
             </span>
             <span className="text-xs font-mono tabular-nums text-foreground">
               {scoped
@@ -313,12 +319,27 @@ export default function OutreachCampaignDetail() {
 
       {/* KPIs */}
       <div className="grid grid-cols-2 lg:grid-cols-5 gap-3">
-        <Kpi label="Posts"  value={`${m.postsDelivered}/${campaign.budgetPosts}`}  icon={FileText} bg="bg-orange-50" color="text-orange-600" />
-        <Kpi label="Stories" value={`${m.storiesDelivered}/${campaign.budgetStories}`} icon={FileText} bg="bg-blue-50" color="text-blue-600" />
-        <Kpi label="Reels"  value={`${m.reelsDelivered}/${campaign.budgetReels}`}  icon={FileText} bg="bg-rose-50" color="text-rose-600" />
-        <Kpi label="Total reach" value={fmt(m.totalReach)} icon={Eye} bg="bg-emerald-50" color="text-emerald-600" />
-        <Kpi label="Total engagement" value={fmt(m.totalEngagement)} icon={Heart} bg="bg-amber-50" color="text-amber-600" />
+        {scopedKpi ? (
+          <>
+            <Kpi label="My posts" value={`${scopedKpi.posts.delivered}/${scopedKpi.posts.target}`} icon={FileText} bg="bg-orange-50" color="text-orange-600" />
+            <Kpi label="My stories" value={`${scopedKpi.stories.delivered}/${scopedKpi.stories.target}`} icon={FileText} bg="bg-blue-50" color="text-blue-600" />
+            <Kpi label="My reels" value={`${scopedKpi.reels.delivered}/${scopedKpi.reels.target}`} icon={FileText} bg="bg-rose-50" color="text-rose-600" />
+            <Kpi label="My reach" value={fmt(scopedKpi.reach)} icon={Eye} bg="bg-emerald-50" color="text-emerald-600" />
+            <Kpi label="My engagement" value={fmt(scopedKpi.engagement)} icon={Heart} bg="bg-amber-50" color="text-amber-600" />
+          </>
+        ) : (
+          <>
+            <Kpi label="Posts"  value={`${m.postsDelivered}/${campaign.budgetPosts}`}  icon={FileText} bg="bg-orange-50" color="text-orange-600" />
+            <Kpi label="Stories" value={`${m.storiesDelivered}/${campaign.budgetStories}`} icon={FileText} bg="bg-blue-50" color="text-blue-600" />
+            <Kpi label="Reels"  value={`${m.reelsDelivered}/${campaign.budgetReels}`}  icon={FileText} bg="bg-rose-50" color="text-rose-600" />
+            <Kpi label="Total reach" value={fmt(m.totalReach)} icon={Eye} bg="bg-emerald-50" color="text-emerald-600" />
+            <Kpi label="Total engagement" value={fmt(m.totalEngagement)} icon={Heart} bg="bg-amber-50" color="text-amber-600" />
+          </>
+        )}
       </div>
+
+      {/* Management: each assigned person's part of this campaign. */}
+      {isAdmin && <CampaignUserProgress campaign={campaign} pages={pages} posts={posts} />}
 
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-5">
         {/* Per-page delivery table */}

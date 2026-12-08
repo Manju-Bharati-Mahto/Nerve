@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react'
+import { usePersistedState } from '@/hooks/usePersistedState'
 import { Link } from 'react-router-dom'
 import { Calendar as CalendarIcon, ChevronLeft, ChevronRight } from 'lucide-react'
 import {
@@ -19,7 +20,7 @@ const STATUS_STYLE: Record<CampaignDateStatus, { chip: string; dot: string; labe
 
 export default function OutreachCalendar() {
   const { campaigns } = useOutreachData()
-  const [view, setView] = useState<'month' | 'week'>('month')
+  const [view, setView] = usePersistedState<'month' | 'week'>('outreach.calendar.view', 'month')
   const [cursor, setCursor] = useState(() => new Date())
 
   const month = cursor.getMonth()

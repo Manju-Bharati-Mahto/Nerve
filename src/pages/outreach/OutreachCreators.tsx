@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react'
+import { usePersistedState } from '@/hooks/usePersistedState'
 import { Link, useNavigate } from 'react-router-dom'
 import {
   Users, Search, ArrowUpDown, ArrowUp, ArrowDown, ChevronRight, Filter as FilterIcon,
@@ -29,12 +30,12 @@ export default function OutreachCreators() {
   const allStatesLabel = useAllStatesLabel()
   const navigate = useNavigate()
 
-  const [tab, setTab] = useState<PageType>('state')
-  const [search, setSearch] = useState('')
-  const [geography, setGeography] = useState<string>('')
-  const [state, setState] = useState<string>('')
-  const [tier, setTier] = useState<FollowerTier | ''>('')
-  const [sort, setSort] = useState<{ key: SortKey; dir: SortDir }>({ key: 'handle', dir: 'asc' })
+  const [tab, setTab] = usePersistedState<PageType>('outreach.creators.tab', 'state')
+  const [search, setSearch] = usePersistedState('outreach.creators.search', '')
+  const [geography, setGeography] = usePersistedState<string>('outreach.creators.geography', '')
+  const [state, setState] = usePersistedState<string>('outreach.creators.state', '')
+  const [tier, setTier] = usePersistedState<FollowerTier | ''>('outreach.creators.tier', '')
+  const [sort, setSort] = usePersistedState<{ key: SortKey; dir: SortDir }>('outreach.creators.sort', { key: 'handle', dir: 'asc' })
   const [adding, setAdding] = useState(false)
 
   // One entry per geography however it was typed — the same rule as All Pages.

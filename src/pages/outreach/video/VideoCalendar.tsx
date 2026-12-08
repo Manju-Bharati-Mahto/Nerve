@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
+import { usePersistedState } from '@/hooks/usePersistedState'
 import { Link } from 'react-router-dom'
 import {
   Calendar as CalendarIcon, ChevronLeft, ChevronRight, Plus, X, AlertCircle, List, Grid3x3, Film,
@@ -56,7 +57,7 @@ export default function VideoCalendar() {
   const [pages, setPages] = useState<Array<{ id: string; handle: string; platform: string }>>([])
   const [publishers, setPublishers] = useState<Array<{ id: string; name: string }>>([])
   const [counts, setCounts] = useState<EventCounts | null>(null)
-  const [view, setView] = useState<'month' | 'list'>('month')
+  const [view, setView] = usePersistedState<'month' | 'list'>('video.calendar.view', 'month')
   const [cursor, setCursor] = useState(() => new Date())
   const [creating, setCreating] = useState<string | null>(null)   // the clicked day
   const [error, setError] = useState<LoadFailure | null>(null)

@@ -40,52 +40,73 @@ function campaign(over: Partial<Campaign> & { id: string }): Campaign {
   }
 }
 
-// ── FR-06: campaign completion scoped to the viewer's states ────────────────
+// ── Each assigned user's part of a campaign ────────────────────────────────
 
-describe('campaignProgressForScope (FR-06)', () => {
+describe('campaignProgressForScope — a user\'s part of the campaign', () => {
   const pages = [
-    page({ id: 'guj1', state: 'Gujarat', inventoryPosts: 2 }),
-    page({ id: 'guj2', state: 'Gujarat', inventoryPosts: 2 }),
-    page({ id: 'mah1', state: 'Maharashtra', inventoryPosts: 2 }),
+    page({ id: 'guj1', state: 'Gujarat', inventoryPosts: 24 }),
+    page({ id: 'guj2', state: 'Gujarat', inventoryPosts: 24 }),
+    page({ id: 'mah1', state: 'Maharashtra', inventoryPosts: 24 }),
   ]
-  const camp = campaign({ id: 'c', assignedPageIds: ['guj1', 'guj2', 'mah1'] })
-  // Gujarat fully posted (2 each), Maharashtra untouched.
+  // 6 posts + 3 reels across 3 pages: each page's part is 2 posts + 1 reel.
+  const camp = campaign({ id: 'c', assignedPageIds: ['guj1', 'guj2', 'mah1'], budgetPosts: 6, budgetReels: 3 })
   const posts = [
     post({ campaignId: 'c', pageId: 'guj1', type: 'static' }),
     post({ campaignId: 'c', pageId: 'guj1', type: 'static' }),
     post({ campaignId: 'c', pageId: 'guj2', type: 'carousel' }),
     post({ campaignId: 'c', pageId: 'guj2', type: 'carousel' }),
+    post({ campaignId: 'c', pageId: 'guj1', type: 'reel' }),
+    post({ campaignId: 'c', pageId: 'guj2', type: 'reel' }),
   ]
 
-  it('shows 100% to a Gujarat-only viewer once their pages are posted (AC-08)', () => {
+  it('targets the user\'s share of the campaign budget, not the pages\' lifetime inventory', () => {
     const p = campaignProgressForScope(camp, pages, posts, ['Gujarat'])
-    expect(p.target).toBe(4)
-    expect(p.delivered).toBe(4)
+    expect(p.posts).toEqual({ delivered: 4, target: 4 })
+    expect(p.reels).toEqual({ delivered: 2, target: 2 })
+    expect(p.target).toBe(6)            // not 48 (2 pages × 24 inventory)
     expect(p.pct).toBe(1)
+    expect(p.pageCount).toBe(2)
+    expect(p.totalPages).toBe(3)
   })
 
-  it('keeps the org-wide figure when scope is null (admin / all states)', () => {
+  it('does not count another state\'s posts toward a user\'s part', () => {
+    const p = campaignProgressForScope(camp, pages, posts, ['Maharashtra'])
+    expect(p.target).toBe(3)
+    expect(p.delivered).toBe(0)
+    expect(p.pct).toBe(0)
+  })
+
+  it('keeps the whole campaign when scope is null (admin / all states)', () => {
     const p = campaignProgressForScope(camp, pages, posts, null)
-    expect(p.target).toBe(6)
-    expect(p.delivered).toBe(4)
+    expect(p.target).toBe(9)
+    expect(p.delivered).toBe(6)
     expect(Math.round(p.pct * 100)).toBe(67)
   })
 
-  it('caps delivery at each page inventory and ignores stories', () => {
-    const over = [
-      post({ campaignId: 'c', pageId: 'guj1', type: 'static' }),
-      post({ campaignId: 'c', pageId: 'guj1', type: 'static' }),
-      post({ campaignId: 'c', pageId: 'guj1', type: 'static' }), // over inventory of 2
-      post({ campaignId: 'c', pageId: 'guj1', type: 'story' }),  // not a post slot
-    ]
-    const p = campaignProgressForScope(camp, pages, over, ['Gujarat'])
+  it('caps each type at its target, so extra reels cannot stand in for missing posts', () => {
+    const reelsOnly = Array.from({ length: 10 }, () => post({ campaignId: 'c', pageId: 'guj1', type: 'reel' }))
+    const p = campaignProgressForScope(camp, pages, reelsOnly, ['Gujarat'])
+    expect(p.reels).toEqual({ delivered: 10, target: 2 })
     expect(p.delivered).toBe(2)
-    expect(p.target).toBe(4)
+    expect(Math.round(p.pct * 100)).toBe(33)
+  })
+
+  it('gives anyone with pages at least one of a budgeted type', () => {
+    const c = campaign({ id: 'small', assignedPageIds: ['guj1', 'guj2', 'mah1'], budgetPosts: 1 })
+    expect(campaignProgressForScope(c, pages, [], ['Maharashtra']).posts.target).toBe(1)
+  })
+
+  it('falls back to one post per page when the campaign has no budgets', () => {
+    const c = campaign({ id: 'nob', assignedPageIds: ['guj1', 'guj2', 'mah1'] })
+    const p = campaignProgressForScope(c, pages, [post({ campaignId: 'nob', pageId: 'guj1', type: 'reel' })], ['Gujarat'])
+    expect(p.basis).toBe('pages')
+    expect(p.target).toBe(2)
+    expect(p.delivered).toBe(1)
   })
 
   it('matches scope states by alias (Tamilnadu = Tamil Nadu)', () => {
-    const tn = [page({ id: 't1', state: 'Tamil Nadu', inventoryPosts: 1 })]
-    const c = campaign({ id: 'c2', assignedPageIds: ['t1'] })
+    const tn = [page({ id: 't1', state: 'Tamil Nadu' })]
+    const c = campaign({ id: 'c2', assignedPageIds: ['t1'], budgetPosts: 1 })
     const ps = [post({ campaignId: 'c2', pageId: 't1', type: 'static' })]
     expect(campaignProgressForScope(c, tn, ps, ['Tamilnadu']).pct).toBe(1)
   })

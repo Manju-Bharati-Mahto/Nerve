@@ -731,43 +731,109 @@ export function campaignMetrics(campaign: Campaign, posts: Post[]): CampaignMetr
   return { postsDelivered, storiesDelivered, reelsDelivered, totalBudget, pctConsumed, totalEngagement, totalReach }
 }
 
-export interface CampaignProgress {
-  /** Post slots filled on in-scope pages (capped per page). */
+export interface ProgressLine {
   delivered: number
-  /** Post inventory of in-scope pages — the denominator. */
+  target: number
+}
+
+export interface CampaignProgress {
+  /** Deliverables counted toward the target (each type capped at its target). */
+  delivered: number
+  /** This viewer's part of the campaign's targets — the denominator. */
   target: number
   /** delivered / target, 0..1. */
   pct: number
   remaining: number
-  /** How many of the campaign's in-scope pages were counted. */
+  /** How many of the campaign's assigned pages are in scope. */
   pageCount: number
+  /** How many pages the campaign is assigned to in all. */
+  totalPages: number
+  posts: ProgressLine
+  stories: ProgressLine
+  reels: ProgressLine
+  /** Reach and engagement of the in-scope live posts. */
+  reach: number
+  engagement: number
+  /**
+   * 'budget' — targets are the campaign's post/story/reel budgets, apportioned
+   * to the in-scope pages. 'pages' — the campaign has no budgets, so the target
+   * is one post per in-scope page.
+   */
+  basis: 'budget' | 'pages'
+}
+
+/** A share of a campaign budget: never 0 for someone who has pages and a budget to work to. */
+function shareOf(budget: number, share: number, hasPages: boolean): number {
+  if (budget <= 0 || !hasPages) return 0
+  return share >= 1 ? budget : Math.max(1, Math.round(budget * share))
 }
 
 /**
- * FR-06 — campaign completion scoped to the pages a viewer may act on.
+ * A viewer's part of one campaign, and how much of it is done.
  *
- * `scopeStates` of null means org-wide (admin / all-states): every page the
- * campaign is assigned to counts. A list of state names restricts both the
- * numerator and the denominator to assigned pages in those states, so a
- * state-restricted user reaches 100% once every page in their state has
- * consumed its post inventory — other states' pages can no longer drag the
- * figure down (AC-08/AC-09). Posts only, mirroring All Pages' consumed = posts.
+ * `scopeStates` null means the whole campaign (admin / all states): the
+ * targets are the campaign's own post, story and reel budgets, and every live
+ * post of the campaign counts.
+ *
+ * A list of states means one person's part: the campaign's pages in those
+ * states, and the budgets apportioned by how many of the campaign's pages
+ * those are. (9 of a campaign's 27 pages, 179 reels budgeted → their part is
+ * 60 reels.) Only live posts on those pages count, so somebody else's states
+ * can neither inflate nor hold back their figure. Each type is capped at its
+ * target, so 10 extra reels cannot stand in for missing posts.
+ *
+ * This used to measure a state user against the post INVENTORY of their pages
+ * (a page's lifetime capacity, 24 a year) — so a campaign asking for one post
+ * per page read "3 / 648 · 0%" however much of it was done.
  */
 export function campaignProgressForScope(
   campaign: Campaign, pages: OutreachPage[], posts: Post[], scopeStates: string[] | null,
 ): CampaignProgress {
   const assigned = new Set(campaign.assignedPageIds)
+  const totalPages = assigned.size
   const scopedPages = pages.filter(p =>
     assigned.has(p.id) && (!scopeStates || scopeStates.some(s => sameState(p.state, s))))
-  const target = scopedPages.reduce((sum, p) => sum + p.inventoryPosts, 0)
-  const delivered = scopedPages.reduce((sum, p) => {
-    const done = posts.filter(x =>
-      x.campaignId === campaign.id && x.addedAsLive && x.pageId === p.id
-      && (x.type === 'static' || x.type === 'carousel')).length
-    return sum + Math.min(done, p.inventoryPosts)
-  }, 0)
+  const inScope = new Set(scopedPages.map(p => p.id))
+  const live = posts.filter(x => x.campaignId === campaign.id && x.addedAsLive
+    && (!scopeStates || (x.pageId != null && inScope.has(x.pageId))))
+
+  const count = (pred: (x: Post) => boolean) => live.filter(pred).length
+  const postsDone = count(x => x.type === 'static' || x.type === 'carousel')
+  const storiesDone = count(x => x.type === 'story')
+  const reelsDone = count(x => x.type === 'reel')
+  const reach = live.reduce((s, x) => s + effectiveViews(x), 0)
+  const engagement = live.reduce((s, x) => s + x.likes + x.comments, 0)
+
+  const budget = campaign.budgetPosts + campaign.budgetStories + campaign.budgetReels
+  const hasPages = scopeStates ? scopedPages.length > 0 : true
+  const share = !scopeStates ? 1 : totalPages ? scopedPages.length / totalPages : 0
+
+  let postsT: number, storiesT: number, reelsT: number
+  let basis: CampaignProgress['basis'] = 'budget'
+  if (budget > 0) {
+    postsT = shareOf(campaign.budgetPosts, share, hasPages)
+    storiesT = shareOf(campaign.budgetStories, share, hasPages)
+    reelsT = shareOf(campaign.budgetReels, share, hasPages)
+  } else {
+    // No budgets set: one post (of any kind) per page is the campaign.
+    basis = 'pages'
+    postsT = scopeStates ? scopedPages.length : totalPages
+    storiesT = 0
+    reelsT = 0
+  }
+
+  const line = (delivered: number, target: number): ProgressLine => ({ delivered, target })
+  const target = postsT + storiesT + reelsT
+  const delivered = basis === 'pages'
+    ? Math.min(target, new Set(live.map(x => x.pageId ?? x.creatorId)).size)
+    : Math.min(postsDone, postsT) + Math.min(storiesDone, storiesT) + Math.min(reelsDone, reelsT)
   const pct = target ? Math.min(1, delivered / target) : 0
-  return { delivered, target, pct, remaining: Math.max(0, target - delivered), pageCount: scopedPages.length }
+  return {
+    delivered, target, pct, remaining: Math.max(0, target - delivered),
+    pageCount: scopeStates ? scopedPages.length : totalPages, totalPages,
+    posts: line(postsDone, postsT), stories: line(storiesDone, storiesT), reels: line(reelsDone, reelsT),
+    reach, engagement, basis,
+  }
 }
 
 export function suggestedMonthlyUsage(page: OutreachPage, posts: Post[]): number {

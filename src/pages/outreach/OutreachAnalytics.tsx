@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react'
+import { usePersistedState } from '@/hooks/usePersistedState'
 import { Link } from 'react-router-dom'
 import {
   BarChart3, Download, Layers, TrendingUp, Award, FileText, Send, Plus,
@@ -36,7 +37,7 @@ const TIERS = {
 }
 
 export default function OutreachAnalytics() {
-  const [tab, setTab] = useState<Tab>('inventory')
+  const [tab, setTab] = usePersistedState<Tab>('outreach.analytics.tab', 'inventory')
 
   return (
     <div className="animate-fade-in space-y-5">
@@ -94,11 +95,11 @@ function PagesPerformance() {
   const { pages, posts, campaigns } = useOutreachData()
   // Adding a page is the outreach manager's (the server's rule too).
   const isAdmin = useIsOutreachAdmin()
-  const [statusFilter, setStatusFilter] = useState<'all' | 'over-used' | 'on-track' | 'under-used' | 'idle'>('all')
-  const [campaignFilter, setCampaignFilter] = useState<string>('')
-  const [stateFilter, setStateFilter] = useState('')
-  const [from, setFrom] = useState('')
-  const [to, setTo] = useState('')
+  const [statusFilter, setStatusFilter] = usePersistedState<'all' | 'over-used' | 'on-track' | 'under-used' | 'idle'>('outreach.analytics.pages.status', 'all')
+  const [campaignFilter, setCampaignFilter] = usePersistedState<string>('outreach.analytics.pages.campaign', '')
+  const [stateFilter, setStateFilter] = usePersistedState('outreach.analytics.pages.state', '')
+  const [from, setFrom] = usePersistedState('outreach.analytics.pages.from', '')
+  const [to, setTo] = usePersistedState('outreach.analytics.pages.to', '')
   const [creating, setCreating] = useState(false)
 
   const states = useMemo(() => outreachStates(pages, []), [pages])
@@ -290,10 +291,10 @@ function CampaignsCompare() {
 
 function BestPosts() {
   const { posts, pages, campaigns } = useOutreachData()
-  const [tier, setTier] = useState<'all' | 'high' | 'moderate' | 'low'>('high')
-  const [campaignFilter, setCampaignFilter] = useState<string>('')
-  const [pageFilter, setPageFilter] = useState<string>('')
-  const [dir, setDir] = useState<'desc' | 'asc'>('desc')
+  const [tier, setTier] = usePersistedState<'all' | 'high' | 'moderate' | 'low'>('outreach.analytics.best.tier', 'high')
+  const [campaignFilter, setCampaignFilter] = usePersistedState<string>('outreach.analytics.best.campaign', '')
+  const [pageFilter, setPageFilter] = usePersistedState<string>('outreach.analytics.best.page', '')
+  const [dir, setDir] = usePersistedState<'desc' | 'asc'>('outreach.analytics.best.dir', 'desc')
 
   // Only operator-added live posts rank here — the Apify-synced backlog (a
   // page's lifetime feed) would otherwise flood the board with posts the team
@@ -443,8 +444,8 @@ function InventoryHeatmap() {
   const { pages, posts } = useOutreachData()
   // A top-up changes a page's inventory: Edit on All Pages, as the server decides.
   const canEditPages = useCanEditTab('pages')
-  const [geoFilter, setGeoFilter] = useState<string>('')
-  const [typeFilter, setTypeFilter] = useState<PageType | ''>('')
+  const [geoFilter, setGeoFilter] = usePersistedState<string>('outreach.analytics.heatmap.geo', '')
+  const [typeFilter, setTypeFilter] = usePersistedState<PageType | ''>('outreach.analytics.heatmap.type', '')
   const [topUp, setTopUp] = useState<OutreachPage | null>(null)
 
   // One section per geography however it was typed — the same rule as All Pages.
