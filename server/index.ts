@@ -167,6 +167,25 @@ import { bootstrapMediaOpsDatabase } from "./mediaops-db.js";
 import { registerMediaOpsApi, runMediaOpsAutomations, creatorStandingOf, moRoleOf, isMcpEligible } from "./mediaops-api.js";
 import { registerQrApi } from "./qr-api.js";
 import { bootstrapQrDatabase } from "./qr-db.js";
+import { registerContentDeskApi } from "./content-desk/routes.js";
+import { bootstrapContentDesk } from "./content-desk/db.js";
+import { runDailyDigest, runDeadlineSweep } from "./content-desk/notify.js";
+import { captureDocuments } from "./content-desk/store.js";
+import { runContactSweep } from "./content-desk/contact.js";
+import { runRagSync } from "./content-desk/rag.js";
+function runContentDeskJobs() {
+  runDeadlineSweep().catch(e => console.error("Content Desk reminder sweep failed:", e));
+  runDailyDigest().catch(e => console.error("Content Desk digest failed:", e));
+  // Copies of handed-in work (and Past work's linked docs) still waiting on Google.
+  captureDocuments(40)
+    .then(r => { if (r.stored || r.failed) console.log(`Content Desk copies: ${r.stored} kept, ${r.failed} could not be opened.`); })
+    .catch(e => console.error("Content Desk copies failed:", e))
+    // Published blogs go into Ask AI once their copy is in.
+    .then(() => runRagSync())
+    .catch(e => console.error("Content Desk → Ask AI failed:", e));
+  // "Who is coming" emails to the people who sent events in.
+  runContactSweep().catch(e => console.error("Content Desk contact emails failed:", e));
+}
 import { CASTING_PHOTO_MIME, CASTING_PHOTO_MAX_BYTES } from "./casting-photos.js";
 import { registerOutreachVideoApi, isAcceptedVideoUpload, videoFileName } from "./outreach-video/routes.js";
 import { registerOutreachAccessApi } from "./outreach-access-routes.js";
@@ -856,6 +875,8 @@ registerMediaOpsApi(app, { asyncHandler, sendError, getSingleParam, otpSendLimit
 registerOutreachVideoApi(app, { asyncHandler, sendError, getSingleParam, videoUpload, videoStagingDir: VIDEO_STAGING_DIR });
 // Dynamic QR system: public /q/:token resolver + /api/qr/* management.
 registerQrApi(app, { asyncHandler, sendError });
+// Content Desk: leads → assignments → 48 h reports → review → photos → tracker.
+registerContentDeskApi(app, { asyncHandler, sendError });
 // Account Tabs & State-wise Analytics: who may open which outreach tab, and which states.
 registerOutreachAccessApi(app, { asyncHandler, sendError, getSingleParam });
 
@@ -3556,6 +3577,7 @@ bootstrapDatabase()
   .then(() => bootstrapMediaOpsDatabase())
   .then(() => bootstrapMcpDatabase())
   .then(() => bootstrapQrDatabase())
+  .then(() => bootstrapContentDesk())
   .then(async () => {
     // Catch up on any reports whose 21:00 IST submit cutoff or 17:00 IST
     // auto-pause cutoff already passed while the server was down, then keep an
@@ -3616,10 +3638,15 @@ bootstrapDatabase()
          at most once an hour — nothing reads an expired row, so there is no
          hurry — and is a no-op on the ticks in between. */
       pruneMcpStorageIfDue().catch(e => console.error('MCP housekeeping failed:', e));
+      /* Content Desk: report deadline reminders, overdue escalation and the
+         managers' 9:00 IST digest. Every notice carries a dedupe key, so this
+         tick (or a restart) never sends one twice. */
+      runContentDeskJobs();
     }, 5 * 60 * 1000).unref();
     // Boot run so notifications / auto-approve don't wait for the first 5-min tick.
     setTimeout(() => { runMediaOpsAutomations().catch(e => console.error('Media Ops automations (boot) failed:', e)); }, 8000).unref();
     setTimeout(() => { runCreatorNetworkAutomations().catch(e => console.error('Creator Network automations (boot) failed:', e)); }, 9000).unref();
+    setTimeout(runContentDeskJobs, 10000).unref();
 
     app.listen(config.apiPort, () => {
       console.log(`Nerve API listening on ${config.apiPort}`);

@@ -18,6 +18,8 @@ interface MailOptions {
   to: string;
   subject: string;
   html: string;
+  /** Where a reply goes, when it should reach a person (SMTP only; TradAI sends as no-reply). */
+  replyTo?: string;
 }
 
 export async function sendMail(opts: MailOptions): Promise<void> {
@@ -28,6 +30,7 @@ export async function sendMail(opts: MailOptions): Promise<void> {
       to: opts.to,
       subject: opts.subject,
       html: opts.html,
+      ...(opts.replyTo ? { replyTo: opts.replyTo } : {}),
     });
     return;
   }

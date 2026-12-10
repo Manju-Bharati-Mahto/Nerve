@@ -19,6 +19,19 @@ if (superAdminPassword === LEGACY_SUPER_ADMIN_PASSWORD) {
 export const config = {
   apiPort: Number(process.env.API_PORT || 3001),
   appBaseUrl: process.env.APP_BASE_URL || "http://127.0.0.1",
+  /* The address people outside Nerve are sent to — the Content Desk's public
+     lead link. PUBLIC_APP_URL when set; otherwise APP_BASE_URL when it is a
+     real https address; otherwise the live site, so a link copied from a dev
+     or IP-address install still works for the person it is sent to. */
+  publicAppUrl: (process.env.PUBLIC_APP_URL?.trim()
+    || (/^https:\/\/(?!localhost|127\.|0\.0\.0\.0|\[::1\])/i.test(process.env.APP_BASE_URL ?? "") ? process.env.APP_BASE_URL! : "")
+    || "https://nerve.paruluniversity.ac.in").replace(/\/+$/, ""),
+  /* The RAG behind Ask AI, as the API reaches it: published blogs are added to
+     its knowledge base. Empty (so nothing is sent) unless RAG_API_URL is set or
+     this is the real site — a developer's machine must not feed the live one. */
+  ragApiUrl: (process.env.RAG_API_URL?.trim()
+    || (/^https:\/\/(?!localhost|127\.|0\.0\.0\.0|\[::1\])/i.test(process.env.APP_BASE_URL ?? "")
+      ? `${process.env.APP_BASE_URL!.replace(/\/+$/, "")}/api/rag` : "")).replace(/\/+$/, ""),
   /* Connected AI applications (MCP) — Media Ops only. Both are optional and
      neither is read through requireEnv(): with nothing set they follow
      APP_BASE_URL, which is right for a single-host install behind nginx.
