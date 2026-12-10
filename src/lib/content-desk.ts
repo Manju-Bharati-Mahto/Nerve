@@ -1,0 +1,341 @@
+/**
+ * Content Desk — the browser's API client, types and small helpers.
+ * Server: server/content-desk/*. Design: docs/CONTENT_DESK_ARCHITECTURE.md.
+ */
+
+const API = (import.meta.env.VITE_API_BASE_URL || '/api').replace(/\/$/, '')
+
+async function call<T>(path: string, init?: RequestInit): Promise<T> {
+  const isForm = init?.body instanceof FormData
+  const res = await fetch(`${API}${path}`, {
+    credentials: 'include',
+    ...init,
+    headers: isForm ? init?.headers : { 'Content-Type': 'application/json', ...(init?.headers ?? {}) },
+  })
+  const body = await res.json().catch(() => ({})) as Record<string, unknown>
+  if (!res.ok) throw new Error(typeof body.message === 'string' ? body.message : `Request failed (${res.status}).`)
+  return body as T
+}
+const post = <T,>(path: string, body?: unknown) => call<T>(path, { method: 'POST', body: JSON.stringify(body ?? {}) })
+const put = <T,>(path: string, body?: unknown) => call<T>(path, { method: 'PUT', body: JSON.stringify(body ?? {}) })
+const patch = <T,>(path: string, body?: unknown) => call<T>(path, { method: 'PATCH', body: JSON.stringify(body ?? {}) })
+
+// ── Types (mirror server/content-desk) ─────────────────────────────────────
+
+export const DOMAINS = [
+  'Session / lecture', 'Placement', 'MoU', 'Internship', 'Field visit', 'Research', 'Achievement', 'Innovation', 'Event', 'Other',
+] as const
+export type Domain = typeof DOMAINS[number]
+export type LeadSource = 'watcher_group' | 'connection' | 'public_link' | 'self' | 'other'
+export type LeadStatus = 'new' | 'planned' | 'covered' | 'dropped'
+export type AssignmentRole = 'reporter' | 'interviewer' | 'photos'
+export type ReportStatus = 'draft' | 'submitted' | 'in_review' | 'changes_requested' | 'approved' | 'sent'
+export type Priority = 1 | 2 | 3
+
+export const SOURCE_LABEL: Record<LeadSource, string> = {
+  watcher_group: 'Content research group', connection: 'A connection', public_link: 'Lead link', self: 'Spotted it myself', other: 'Other',
+}
+export const ROLE_LABEL: Record<AssignmentRole, string> = { reporter: 'Reporter', interviewer: 'Interviewer', photos: 'Photos' }
+export const PRIORITY_LABEL: Record<Priority, string> = { 1: 'Top', 2: 'Normal', 3: 'Low' }
+export const STATUS_LABEL: Record<ReportStatus, string> = {
+  draft: 'To write', submitted: 'Submitted', in_review: 'In review', changes_requested: 'Sent back', approved: 'Approved', sent: 'In tracker',
+}
+export const STATUS_TONE: Record<ReportStatus, string> = {
+  draft: 'bg-muted text-muted-foreground',
+  submitted: 'bg-blue-100 text-blue-700',
+  in_review: 'bg-violet-100 text-violet-700',
+  changes_requested: 'bg-amber-100 text-amber-800',
+  approved: 'bg-emerald-100 text-emerald-700',
+  sent: 'bg-teal-100 text-teal-800',
+}
+
+export interface DeskUser { id: string; name: string; role: string; team: string | null; manager: boolean }
+export interface DeskMe {
+  user: DeskUser; domains: string[]; report_hours: number
+  google: { connected: boolean; photos: boolean; tracker: boolean }
+}
+export interface DeskPerson { id: string; name: string; email: string; role: string }
+
+export interface Assignment {
+  id: string; user_id: string; user_name: string; role: AssignmentRole
+  slot_start: string | null; slot_end: string | null; note: string
+  report_id: string; report_status: ReportStatus; due_at: string; submitted_at: string | null
+}
+
+export interface Lead {
+  id: string; title: string; details: string; domain: string; venue: string
+  starts_at: string; ends_at: string | null
+  source: LeadSource; source_note: string; contact_name: string; contact_phone: string
+  priority: Priority; series_id: string | null; series_name: string | null
+  status: LeadStatus; drop_reason: string
+  created_by: string | null; created_by_name: string | null; created_at: string
+  assignments: Assignment[]
+}
+export type LeadInput = Pick<Lead, 'title' | 'details' | 'domain' | 'venue' | 'starts_at' | 'ends_at' | 'source' | 'source_note' | 'contact_name' | 'contact_phone' | 'priority' | 'series_id'>
+
+export interface Person { name: string; designation?: string; contact?: string; linkedin?: string; quote?: string }
+export interface ReviewChecklist { facts: boolean; website_ok: boolean; linkedin: boolean; sensitive_removed: boolean }
+export const CHECKLIST: Array<[keyof ReviewChecklist, string]> = [
+  ['facts', 'Facts, names and designations checked'],
+  ['website_ok', 'Suitable for the university website'],
+  ['linkedin', 'LinkedIn attached (or not needed)'],
+  ['sensitive_removed', "Nothing that shouldn't be there"],
+]
+
+export interface Report {
+  id: string; assignment_id: string; lead_id: string; author_id: string; author_name: string
+  headline: string; body: string; submitted_body: string | null; people: Person[]; links: string[]
+  status: ReportStatus; due_at: string; first_submitted_at: string | null; submitted_at: string | null
+  sent_back_count: number; reviewer_id: string | null; reviewer_name: string | null; review_note: string
+  checklist: Partial<ReviewChecklist>; approved_at: string | null
+  photo_folder_id: string | null; photo_folder_url: string | null; no_photos: boolean; photo_count: number
+  tracker_range: string | null; sent_at: string | null; entry_id: string | null; version: number; updated_at: string
+  lead_title: string; domain: string; venue: string; starts_at: string; ends_at: string | null
+  priority: Priority; series_id: string | null; series_name: string | null
+  series_hold: boolean | null; series_released: boolean | null
+  role: AssignmentRole; slot_start: string | null; slot_end: string | null
+}
+export interface Photo { id: string; report_id: string; name: string; mime: string; size: number | null; credit: string; uploaded_by_name: string | null; created_at: string }
+export interface ActivityItem { id: number; action: string; detail: Record<string, unknown>; at: string; actor_name: string | null; report_id: string | null }
+export interface Series { id: string; name: string; domain: string; starts_on: string | null; ends_on: string | null; hold_reports: boolean; released: boolean; submitted: number; total: number; complete: boolean }
+export interface Clash { with: { lead_id: string; title: string; domain: string; starts_at: string; ends_at: string | null }; overlap: boolean; otherDomain: boolean }
+export interface DeskNotification { id: number; kind: string; title: string; body: string; link: string; read_at: string | null; created_at: string }
+export interface PersonStats {
+  name: string; user_id: string; assigned: number; submitted: number; on_time: number; late: number
+  overdue_open: number; sent_back: number; on_time_rate: number | null; avg_hours_to_submit: number | null
+}
+export interface DeskSummary {
+  counts: { new_leads: number; sessions_today: number; due_24h: number; overdue: number; to_review: number; approved: number; sent_7d: number }
+  today: Lead[]; upcoming: Lead[]; overdue: Report[]
+  clashes: Array<{ user_name: string; day: string; items: string[]; overlap: boolean }>
+}
+export interface GoogleStatus {
+  client: 'env' | 'app' | 'none'; client_id: string | null; redirect_uri: string; connected: boolean
+  account_email: string | null; expected_email: string | null
+  folder: { id: string; name: string | null; url: string } | null
+  sheet: { id: string; title: string | null; tab: string | null; url: string } | null
+  connected_at: string | null; connected_by_name: string | null
+}
+
+// ── Calls ──────────────────────────────────────────────────────────────────
+
+const D = '/content-desk'
+export const desk = {
+  me: () => call<DeskMe>(`${D}/me`),
+  people: () => call<{ people: DeskPerson[] }>(`${D}/people`).then(r => r.people),
+  summary: () => call<DeskSummary>(`${D}/summary`),
+  stats: (days = 30) => call<{ days: number; people: PersonStats[] }>(`${D}/stats?days=${days}`),
+
+  leads: (q: { from?: string; to?: string; status?: string } = {}) =>
+    call<{ leads: Lead[] }>(`${D}/leads?${new URLSearchParams(Object.entries(q).filter(([, v]) => v) as [string, string][])}`).then(r => r.leads),
+  lead: (id: string) => call<{ lead: Lead; activity: ActivityItem[] }>(`${D}/leads/${encodeURIComponent(id)}`),
+  createLead: (l: LeadInput) => post<{ lead: Lead }>(`${D}/leads`, l).then(r => r.lead),
+  updateLead: (id: string, p: Partial<LeadInput & { status: LeadStatus; drop_reason: string }>) =>
+    patch<{ lead: Lead }>(`${D}/leads/${encodeURIComponent(id)}`, p).then(r => r.lead),
+  deleteLead: (id: string) => call(`${D}/leads/${encodeURIComponent(id)}`, { method: 'DELETE' }),
+  clashes: (leadId: string, userId: string, slotStart?: string | null, slotEnd?: string | null) =>
+    call<{ clashes: Clash[] }>(`${D}/clashes?${new URLSearchParams({ lead_id: leadId, user_id: userId, ...(slotStart ? { slot_start: slotStart } : {}), ...(slotEnd ? { slot_end: slotEnd } : {}) })}`).then(r => r.clashes),
+  assign: (leadId: string, a: { user_id: string; role: AssignmentRole; slot_start: string | null; slot_end: string | null; note: string }) =>
+    post<{ lead: Lead; due_at: string }>(`${D}/leads/${encodeURIComponent(leadId)}/assignments`, a),
+  unassign: (id: string) => call<{ lead: Lead }>(`${D}/assignments/${encodeURIComponent(id)}`, { method: 'DELETE' }).then(r => r.lead),
+
+  series: () => call<{ series: Series[] }>(`${D}/series`).then(r => r.series),
+  createSeries: (s: { name: string; domain: string; starts_on: string | null; ends_on: string | null; hold_reports: boolean }) =>
+    post<{ series: Series }>(`${D}/series`, s).then(r => r.series),
+  updateSeries: (id: string, p: Partial<Pick<Series, 'name' | 'hold_reports' | 'released'>>) => patch(`${D}/series/${encodeURIComponent(id)}`, p),
+
+  myReports: () => call<{ queue: Report[]; reports: Report[] }>(`${D}/reports?scope=mine`),
+  reviewQueue: () => call<{ ready: Report[]; waiting: Report[]; outstanding: Report[]; series: Array<{ id: string; name?: string; submitted: number; total: number }> }>(`${D}/reports?scope=review`),
+  approvedReports: () => call<{ reports: Report[] }>(`${D}/reports?scope=photos`).then(r => r.reports),
+  sentReports: () => call<{ reports: Report[] }>(`${D}/reports?scope=sent`).then(r => r.reports),
+  report: (id: string) => call<{ report: Report; photos: Photo[]; activity: ActivityItem[]; hold: { held: boolean; submitted: number; total: number } }>(`${D}/reports/${encodeURIComponent(id)}`),
+  saveReport: (id: string, t: { headline: string; body: string; people: Person[]; links: string[]; version: number }) =>
+    put<{ report: Report }>(`${D}/reports/${encodeURIComponent(id)}`, t).then(r => r.report),
+  submit: (id: string) => post<{ report: Report; hold: { held: boolean; submitted: number; total: number } }>(`${D}/reports/${encodeURIComponent(id)}/submit`),
+  startReview: (id: string) => post<{ report: Report }>(`${D}/reports/${encodeURIComponent(id)}/review`).then(r => r.report),
+  approve: (id: string, checklist: Partial<ReviewChecklist>) => post<{ report: Report }>(`${D}/reports/${encodeURIComponent(id)}/approve`, { checklist }).then(r => r.report),
+  sendBack: (id: string, note: string) => post<{ report: Report }>(`${D}/reports/${encodeURIComponent(id)}/send-back`, { note }).then(r => r.report),
+  noPhotos: (id: string, value: boolean) => post<{ report: Report }>(`${D}/reports/${encodeURIComponent(id)}/no-photos`, { value }).then(r => r.report),
+  uploadPhotos: (id: string, files: File[], credit: string) => {
+    const form = new FormData()
+    files.forEach(f => form.append('photos', f))
+    form.append('credit', credit)
+    return call<{ photos: Photo[]; report: Report }>(`${D}/reports/${encodeURIComponent(id)}/photos`, { method: 'POST', body: form })
+  },
+  deletePhoto: (id: string) => call<{ photos: Photo[] }>(`${D}/photos/${encodeURIComponent(id)}`, { method: 'DELETE' }).then(r => r.photos),
+  photoUrl: (id: string) => `${API}${D}/photos/${encodeURIComponent(id)}/raw`,
+  trackerRow: (id: string) => call<{ row: string[] }>(`${D}/reports/${encodeURIComponent(id)}/tracker-row`).then(r => r.row),
+  send: (id: string, manual = false) => post<{ report: Report }>(`${D}/reports/${encodeURIComponent(id)}/send`, { manual }).then(r => r.report),
+
+  notifications: () => call<{ items: DeskNotification[]; unread: number }>(`${D}/notifications`),
+  readNotifications: (ids: number[] | 'all') => post<{ items: DeskNotification[]; unread: number }>(`${D}/notifications/read`, { ids }),
+
+  settings: () => call<{ report_hours: number; lead_link: string; google: GoogleStatus }>(`${D}/settings`),
+  saveSettings: (report_hours: number) => put<{ report_hours: number }>(`${D}/settings`, { report_hours }),
+  rotateLeadLink: () => post<{ lead_link: string }>(`${D}/settings/lead-link/rotate`).then(r => r.lead_link),
+  google: {
+    saveClient: (client_id: string, client_secret: string) => put<{ google: GoogleStatus }>(`${D}/google/client`, { client_id, client_secret }).then(r => r.google),
+    expected: (email: string) => put<{ google: GoogleStatus }>(`${D}/google/expected`, { email }).then(r => r.google),
+    connectUrl: () => call<{ url: string }>(`${D}/google/connect`).then(r => r.url),
+    folder: (link: string) => put<{ google: GoogleStatus }>(`${D}/google/folder`, { link }).then(r => r.google),
+    sheet: (link: string, tab: string) => put<{ google: GoogleStatus }>(`${D}/google/sheet`, { link, tab }).then(r => r.google),
+    disconnect: () => post<{ google: GoogleStatus }>(`${D}/google/disconnect`).then(r => r.google),
+  },
+}
+
+export const publicLeads = {
+  check: (token: string) => call<{ ok: true; domains: string[] }>(`/v1/public/content-leads/${encodeURIComponent(token)}`),
+  submit: (token: string, b: Record<string, unknown>) => post<{ ok: true }>(`/v1/public/content-leads/${encodeURIComponent(token)}`, b),
+}
+
+// ── Display helpers ────────────────────────────────────────────────────────
+
+const IST = 'Asia/Kolkata'
+export function fmtWhen(d: string | Date | null | undefined): string {
+  if (!d) return '—'
+  return new Intl.DateTimeFormat('en-IN', { timeZone: IST, weekday: 'short', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit', hour12: true }).format(new Date(d))
+}
+export function fmtTime(d: string | Date | null | undefined): string {
+  if (!d) return ''
+  return new Intl.DateTimeFormat('en-IN', { timeZone: IST, hour: 'numeric', minute: '2-digit', hour12: true }).format(new Date(d))
+}
+export function fmtDay(d: string | Date): string {
+  return new Intl.DateTimeFormat('en-IN', { timeZone: IST, weekday: 'long', day: 'numeric', month: 'long' }).format(new Date(d))
+}
+export function istDay(d: string | Date): string {
+  return new Intl.DateTimeFormat('en-CA', { timeZone: IST, year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date(d))
+}
+
+export type DeadlineState = 'done' | 'ok' | 'soon' | 'urgent' | 'overdue'
+const HOUR = 3_600_000
+export function deadlineState(dueAt: string, now: Date, submitted: boolean): DeadlineState {
+  if (submitted) return 'done'
+  const left = new Date(dueAt).getTime() - now.getTime()
+  if (left < 0) return 'overdue'
+  if (left < 6 * HOUR) return 'urgent'
+  if (left < 24 * HOUR) return 'soon'
+  return 'ok'
+}
+/** "due in 5 h", "due in 2 d", "3 h overdue". */
+export function deadlineText(dueAt: string, now: Date): string {
+  const ms = new Date(dueAt).getTime() - now.getTime()
+  const abs = Math.abs(ms)
+  const span = abs < HOUR ? `${Math.max(1, Math.round(abs / 60_000))} min` : abs < 48 * HOUR ? `${Math.round(abs / HOUR)} h` : `${Math.round(abs / (24 * HOUR))} d`
+  return ms >= 0 ? `due in ${span}` : `${span} overdue`
+}
+export const DEADLINE_TONE: Record<DeadlineState, string> = {
+  done: 'bg-emerald-100 text-emerald-700',
+  ok: 'bg-muted text-muted-foreground',
+  soon: 'bg-amber-100 text-amber-800',
+  urgent: 'bg-orange-100 text-orange-700',
+  overdue: 'bg-rose-100 text-rose-700',
+}
+
+/** A datetime-local input value (IST wall clock) ↔ ISO. The team plans in IST. */
+export function toLocalInput(iso: string | null | undefined): string {
+  if (!iso) return ''
+  const p = new Intl.DateTimeFormat('en-CA', { timeZone: IST, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hour12: false })
+    .formatToParts(new Date(iso)).reduce<Record<string, string>>((a, x) => { a[x.type] = x.value; return a }, {})
+  return `${p.year}-${p.month}-${p.day}T${p.hour === '24' ? '00' : p.hour}:${p.minute}`
+}
+export function fromLocalInput(v: string): string | null {
+  if (!v) return null
+  const d = new Date(`${v}:00+05:30`)
+  return Number.isNaN(d.getTime()) ? null : d.toISOString()
+}
+
+// ── Paste from WhatsApp ────────────────────────────────────────────────────
+
+const MONTHS: Record<string, number> = {
+  jan: 0, january: 0, feb: 1, february: 1, mar: 2, march: 2, apr: 3, april: 3, may: 4, jun: 5, june: 5,
+  jul: 6, july: 6, aug: 7, august: 7, sep: 8, sept: 8, september: 8, oct: 9, october: 9, nov: 10, november: 10, dec: 11, december: 11,
+}
+
+const DOMAIN_WORDS: Array<[Domain, RegExp]> = [
+  ['Placement', /\b(placement|placed|package|lpa|ctc|recruit|job offer|campus drive)\b/i],
+  ['MoU', /\b(mou|memorandum|tie[- ]?up)\b/i],
+  ['Internship', /\b(intern(ship)?s?)\b/i],
+  ['Field visit', /\b(field visit|industrial visit|site visit|study tour|excursion)\b/i],
+  ['Research', /\b(research|paper|journal|patent|publication|ncirr|conference|symposium)\b/i],
+  ['Innovation', /\b(innovation|start[- ]?up|hackathon|incubat|prototype)\b/i],
+  ['Achievement', /\b(award|won|winner|achievement|medal|rank|felicitat|honou?r)\b/i],
+  ['Session / lecture', /\b(session|lecture|talk|seminar|webinar|workshop|guest|expert|orientation|moot)\b/i],
+  ['Event', /\b(fest|festival|event|celebration|competition|ceremony|day)\b/i],
+]
+
+export interface ParsedLead {
+  title: string; details: string; domain: Domain; venue: string
+  starts_at: string | null; ends_at: string | null
+}
+
+/** Minutes past midnight from "10", "10:30", "10.30 am", "4 pm". */
+function clock(h: string, m: string | undefined, ap: string | undefined, fallbackAp?: string): number | null {
+  let hh = Number(h); const mm = Number(m ?? 0)
+  if (!Number.isFinite(hh) || hh > 23 || mm > 59) return null
+  const ampm = (ap ?? fallbackAp ?? '').toLowerCase()
+  if (ampm.startsWith('p') && hh < 12) hh += 12
+  if (ampm.startsWith('a') && hh === 12) hh = 0
+  // "2 to 4" with no am/pm in a working day means the afternoon.
+  if (!ampm && hh >= 1 && hh <= 7) hh += 12
+  return hh * 60 + mm
+}
+
+/**
+ * Pulls a lead out of a forwarded WhatsApp message: the first line is the
+ * title; a date ("12th Dec", "12/12/2026", "tomorrow"), a time or a range
+ * ("10 am – 12 pm"), a venue ("📍 …", "Venue: …"), and a domain guessed from
+ * its words. Everything stays editable — this only saves the typing.
+ */
+export function parseWhatsAppLead(text: string, now: Date = new Date()): ParsedLead {
+  const clean = text.replace(/\r/g, '').replace(/[*_~`]/g, '')
+  const lines = clean.split('\n').map(l => l.trim()).filter(Boolean)
+  const strip = (l: string) => l.replace(/^[^\p{L}\p{N}]+/u, '').trim()
+  const isMeta = (l: string) => /^(date|time|venue|day|when|where|timing|📅|⏰|🕙|📍)/iu.test(l) || /\b\d{1,2}[:.]\d{2}\b/.test(l)
+  const titleLine = lines.find(l => !isMeta(l) && strip(l).length >= 4) ?? lines[0] ?? ''
+  const title = strip(titleLine).replace(/^(title|event|topic)\s*[:\-–]\s*/i, '').slice(0, 200)
+
+  // Date
+  const ist = new Date(now.getTime() + 5.5 * HOUR)
+  let y = ist.getUTCFullYear(), mo = ist.getUTCMonth(), d = ist.getUTCDate()
+  let haveDate = false
+  const lower = clean.toLowerCase()
+  let m: RegExpMatchArray | null
+  if ((m = lower.match(/\b(\d{1,2})(?:st|nd|rd|th)?[\s\-.,]*(?:of\s+)?(jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sept?(?:ember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\b[\s,.-]*(\d{4}|'\d{2})?/))) {
+    // A year after the month is four digits or '26 — a bare "10" there is the start time.
+    d = Number(m[1]); mo = MONTHS[m[2]]; if (m[3]) y = m[3].startsWith("'") ? 2000 + Number(m[3].slice(1)) : Number(m[3]); haveDate = true
+  } else if ((m = lower.match(/\b(jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sept?(?:ember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\s+(\d{1,2})(?:st|nd|rd|th)?\b[\s,]*(\d{4})?/))) {
+    mo = MONTHS[m[1]]; d = Number(m[2]); if (m[3]) y = Number(m[3]); haveDate = true
+  } else if ((m = lower.match(/\b(\d{1,2})[/.-](\d{1,2})[/.-](\d{2,4})\b/))) {
+    d = Number(m[1]); mo = Number(m[2]) - 1; y = m[3].length === 2 ? 2000 + Number(m[3]) : Number(m[3]); haveDate = true
+  } else if (/\btomorrow\b/.test(lower)) {
+    const t = new Date(Date.UTC(y, mo, d + 1)); y = t.getUTCFullYear(); mo = t.getUTCMonth(); d = t.getUTCDate(); haveDate = true
+  } else if (/\btoday\b/.test(lower)) {
+    haveDate = true
+  }
+  // A date with no year that has already passed this year means next year.
+  if (haveDate && !/\d{4}/.test(lower) && Date.UTC(y, mo, d) < Date.UTC(ist.getUTCFullYear(), ist.getUTCMonth(), ist.getUTCDate()) - 86_400_000) y += 1
+
+  // Time or range
+  let startMin: number | null = null, endMin: number | null = null
+  const T = String.raw`(\d{1,2})(?:[:.](\d{2}))?\s*(a\.?m\.?|p\.?m\.?)?`
+  if ((m = lower.match(new RegExp(`${T}\\s*(?:-|–|—|to|till|until)\\s*${T}`)))) {
+    endMin = clock(m[4], m[5], m[6])
+    startMin = clock(m[1], m[2], m[3], m[6] ?? undefined)
+    if (startMin != null && endMin != null && startMin > endMin && !m[3]) startMin -= 12 * 60
+  } else if ((m = lower.match(/\b(\d{1,2})(?:[:.](\d{2}))?\s*(a\.?m\.?|p\.?m\.?)/)) || (m = lower.match(/\b(\d{1,2})[:.](\d{2})\b/))) {
+    startMin = clock(m[1], m[2], m[3])
+  }
+
+  const toIso = (min: number) => new Date(Date.UTC(y, mo, d, 0, min) - 5.5 * HOUR).toISOString()
+  const starts_at = haveDate || startMin != null ? toIso(startMin ?? 10 * 60) : null
+  const ends_at = starts_at && endMin != null ? toIso(endMin) : null
+
+  // Venue
+  let venue = ''
+  const vLine = lines.find(l => /^(📍|venue|where|place|location)/iu.test(l))
+  if (vLine) venue = vLine.replace(/^(📍\s*)?(venue|where|place|location)?\s*[:\-–]?\s*/iu, '').trim()
+  else if ((m = clean.match(/\b(?:at|in)\s+((?:the\s+)?[A-Z][\w&.,' -]{3,80}?(?:hall|auditorium|room|lab|block|building|campus|centre|center|ground|amphitheatre))/))) venue = m[1].trim()
+
+  const domain = DOMAIN_WORDS.find(([, re]) => re.test(clean))?.[0] ?? 'Other'
+  return { title, details: text.trim().slice(0, 5000), domain, venue: venue.slice(0, 200), starts_at, ends_at }
+}

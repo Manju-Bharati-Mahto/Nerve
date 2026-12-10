@@ -10,7 +10,7 @@ import {
   Award, CalendarOff, Settings2, AlertTriangle,
   Film, Inbox, Share2, CheckCircle2, ListChecks, Bell, ClipboardList, UserCog, History,
   ShieldCheck, HardDrive, MapPin, CalendarClock, ListTodo, ChevronsUpDown,
-  QrCode,
+  QrCode, Camera, ClipboardCheck,
 } from 'lucide-react'
 import ProfileModal from './ProfileModal'
 import BrandLogo from './BrandLogo'
@@ -209,6 +209,14 @@ const SIDEBAR: Record<string, RoleConfig> = {
       { path: '/browse',            label: 'Browse',     icon: Search },
       { path: '/add',               label: 'Add entry',  icon: PlusCircle },
     ]},
+    { heading: 'Content Desk', items: [
+      { path: '/content/desk',          label: 'Desk',             icon: CalendarClock },
+      { path: '/content/desk/leads',    label: 'Leads',            icon: Inbox },
+      { path: '/content/desk/review',   label: 'Review',           icon: ClipboardCheck },
+      { path: '/content/desk/tracker',  label: 'Photos & tracker', icon: Camera },
+      { path: '/content/desk/my-work',  label: 'My work',          icon: ListTodo },
+      { path: '/content/desk/settings', label: 'Desk settings',    icon: Settings2 },
+    ]},
     { heading: 'Team', items: [
       { path: '/content/team', label: 'Team members', icon: Users },
       { path: '/admin/export', label: 'Export data',  icon: Download },
@@ -234,6 +242,14 @@ const SIDEBAR: Record<string, RoleConfig> = {
       { path: '/add',               label: 'Add entry', icon: PlusCircle },
       { path: '/content/team',      label: 'My team',   icon: Users },
     ]},
+    { heading: 'Content Desk', items: [
+      { path: '/content/desk',          label: 'Desk',             icon: CalendarClock },
+      { path: '/content/desk/leads',    label: 'Leads',            icon: Inbox },
+      { path: '/content/desk/review',   label: 'Review',           icon: ClipboardCheck },
+      { path: '/content/desk/tracker',  label: 'Photos & tracker', icon: Camera },
+      { path: '/content/desk/my-work',  label: 'My work',          icon: ListTodo },
+      { path: '/content/desk/settings', label: 'Desk settings',    icon: Settings2 },
+    ]},
     { heading: 'AI', items: [
       { path: '/ai/query',      label: 'Ask AI',     icon: MessageSquare },
       { path: '/ai/newsletter', label: 'Newsletter', icon: Newspaper },
@@ -253,6 +269,10 @@ const SIDEBAR: Record<string, RoleConfig> = {
       { path: '/add',          label: 'Add entry',    icon: PlusCircle },
       { path: '/browse',       label: 'Browse',       icon: Search },
       { path: '/admin/export', label: 'Export data',  icon: Download },
+    ]},
+    { heading: 'Content Desk', items: [
+      { path: '/content/desk/my-work', label: 'My work', icon: ListTodo },
+      { path: '/content/desk/leads',   label: 'Leads',   icon: Inbox },
     ]},
     { heading: 'AI', items: [
       { path: '/ai/query',      label: 'Ask AI',     icon: MessageSquare },

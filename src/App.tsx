@@ -64,6 +64,13 @@ import DesignBrowse from "@/pages/design/DesignBrowse";
 import ContentAdminDashboard from "@/pages/content/ContentAdminDashboard";
 import ContentSubAdminDashboard from "@/pages/content/ContentSubAdminDashboard";
 import ContentUserDashboard from "@/pages/content/ContentUserDashboard";
+import DeskHome from "@/pages/content/desk/DeskHome";
+import DeskLeads from "@/pages/content/desk/DeskLeads";
+import DeskMyWork from "@/pages/content/desk/DeskMyWork";
+import DeskReview from "@/pages/content/desk/DeskReview";
+import DeskTracker from "@/pages/content/desk/DeskTracker";
+import DeskSettings from "@/pages/content/desk/DeskSettings";
+import PublicLeadForm from "@/pages/content/desk/PublicLeadForm";
 
 // Outreach team
 import OutreachDashboard from "@/pages/outreach/OutreachDashboard";
@@ -143,6 +150,7 @@ const App = () => (
             <Route path="/privacy" element={<Privacy />} />
             <Route path="/terms" element={<Terms />} />
             <Route path="/contact" element={<Contact />} />
+            <Route path="/lead/:token" element={<PublicLeadForm />} />
             <Route path="/" element={<Landing />} />
 
             {/* ── Media Ops — full-screen self-contained app (own shell, no chrome) ── */}
@@ -385,6 +393,38 @@ const App = () => (
               <Route path="/content/team" element={
                 <RoleGuard allowed={['super_admin', 'admin', 'sub_admin']} team="content">
                   <TeamPanel />
+                </RoleGuard>
+              } />
+
+              {/* ── Content Desk: leads → coverage → review → photos → tracker ── */}
+              <Route path="/content/desk" element={
+                <RoleGuard allowed={['super_admin', 'admin', 'sub_admin']} team="content">
+                  <DeskHome />
+                </RoleGuard>
+              } />
+              <Route path="/content/desk/leads" element={
+                <RoleGuard allowed={['super_admin', 'admin', 'sub_admin', 'user']} team="content">
+                  <DeskLeads />
+                </RoleGuard>
+              } />
+              <Route path="/content/desk/my-work" element={
+                <RoleGuard allowed={['super_admin', 'admin', 'sub_admin', 'user']} team="content">
+                  <DeskMyWork />
+                </RoleGuard>
+              } />
+              <Route path="/content/desk/review" element={
+                <RoleGuard allowed={['super_admin', 'admin', 'sub_admin']} team="content">
+                  <DeskReview />
+                </RoleGuard>
+              } />
+              <Route path="/content/desk/tracker" element={
+                <RoleGuard allowed={['super_admin', 'admin', 'sub_admin']} team="content">
+                  <DeskTracker />
+                </RoleGuard>
+              } />
+              <Route path="/content/desk/settings" element={
+                <RoleGuard allowed={['super_admin', 'admin', 'sub_admin']} team="content">
+                  <DeskSettings />
                 </RoleGuard>
               } />
 
