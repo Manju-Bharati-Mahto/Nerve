@@ -130,7 +130,7 @@ export default function DeskSettings() {
 
       <section className="hub-card space-y-3">
         <h2 className="text-sm font-semibold text-foreground">Lead link for connections</h2>
-        <p className="text-xs text-muted-foreground">Share this with club heads, faculty and anyone who tells you about events. They fill a short form — no login — and the lead lands in Leads, with you notified. No more forwarding on WhatsApp.</p>
+        <p className="text-xs text-muted-foreground">Share this with club heads, faculty and anyone who tells you about events. They fill in a short form (what, when, where, how to reach them), no login, and the lead lands in Leads with you notified. Once you assign people, they are emailed who is attending. To email or message it, use “Send the lead form” on Leads.</p>
         <div className="flex gap-2 flex-wrap">
           <input className="hub-input flex-1 min-w-[240px] font-mono text-xs" readOnly value={leadLink} onFocus={e => e.currentTarget.select()} />
           <button type="button" className={btn.secondary} onClick={() => { void navigator.clipboard.writeText(leadLink); flash('Link copied.') }}><Copy className="w-4 h-4" /> Copy</button>

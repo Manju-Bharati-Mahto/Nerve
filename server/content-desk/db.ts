@@ -196,6 +196,29 @@ export async function bootstrapContentDesk(): Promise<void> {
       resolved_by TEXT REFERENCES users(id) ON DELETE SET NULL
     )`);
   await pool.query(`CREATE INDEX IF NOT EXISTS cd_board_comments_lead_idx ON cd_board_comments(lead_id, created_at)`);
+  // The person who told us: their email, and what they have been told about who is coming.
+  await pool.query(`
+    ALTER TABLE cd_leads
+      ADD COLUMN IF NOT EXISTS contact_email    TEXT NOT NULL DEFAULT '',
+      ADD COLUMN IF NOT EXISTS contact_told_key TEXT NOT NULL DEFAULT '',
+      ADD COLUMN IF NOT EXISTS contact_told_at  TIMESTAMPTZ,
+      ADD COLUMN IF NOT EXISTS contact_due_at   TIMESTAMPTZ,
+      ADD COLUMN IF NOT EXISTS contact_tries    INTEGER NOT NULL DEFAULT 0,
+      ADD COLUMN IF NOT EXISTS contact_error    TEXT`);
+  // Published blogs on their way into Ask AI's knowledge base (rag.ts).
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS cd_rag_documents (
+      blog_id      TEXT PRIMARY KEY REFERENCES cd_blogs(id) ON DELETE CASCADE,
+      filename     TEXT NOT NULL,
+      status       TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending','imported','failed')),
+      note         TEXT,
+      attempts     INTEGER NOT NULL DEFAULT 0,
+      next_try_at  TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      content_hash TEXT,
+      imported_at  TIMESTAMPTZ,
+      created_at   TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      updated_at   TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    )`);
   await ensureGoogleTable();
   await bootstrapStore();
 }
@@ -285,7 +308,7 @@ export async function updateSeries(id: string, patch: Partial<Pick<Series, "name
 export interface LeadInput {
   title: string; details: string; domain: string; venue: string;
   starts_at: string; ends_at: string | null;
-  source: LeadSource; source_note: string; contact_name: string; contact_phone: string;
+  source: LeadSource; source_note: string; contact_name: string; contact_phone: string; contact_email: string;
   priority: Priority; series_id: string | null;
 }
 
@@ -299,6 +322,8 @@ export interface Lead extends LeadInput {
   id: string; status: LeadStatus; drop_reason: string;
   created_by: string | null; created_by_name: string | null; created_at: string; updated_at: string;
   series_name: string | null;
+  /** The contact's "who is coming" email: what they were last told, when, and when the next goes out. */
+  contact_told_key: string; contact_told_at: string | null; contact_due_at: string | null; contact_error: string | null;
   assignments: AssignmentView[];
 }
 
@@ -337,10 +362,10 @@ export async function createLead(input: LeadInput, actorId: string | null): Prom
   const id = newId("lead");
   await pool.query(
     `INSERT INTO cd_leads (id, title, details, domain, venue, starts_at, ends_at, source, source_note,
-       contact_name, contact_phone, priority, series_id, created_by)
-     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14)`,
+       contact_name, contact_phone, priority, series_id, created_by, contact_email)
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15)`,
     [id, input.title, input.details, input.domain, input.venue, input.starts_at, input.ends_at, input.source,
-      input.source_note, input.contact_name, input.contact_phone, input.priority, input.series_id, actorId]);
+      input.source_note, input.contact_name, input.contact_phone, input.priority, input.series_id, actorId, input.contact_email]);
   await logActivity({ lead_id: id, actor_id: actorId, action: "lead_created", detail: { source: input.source } });
   return (await getLead(id))!;
 }
@@ -351,7 +376,7 @@ export async function createLead(input: LeadInput, actorId: string | null): Prom
  */
 export async function updateLead(id: string, patch: Partial<LeadInput & { status: LeadStatus; drop_reason: string }>, actorId: string): Promise<Lead | null> {
   const allowed = ["title", "details", "domain", "venue", "starts_at", "ends_at", "source", "source_note",
-    "contact_name", "contact_phone", "priority", "series_id", "status", "drop_reason"];
+    "contact_name", "contact_phone", "contact_email", "priority", "series_id", "status", "drop_reason"];
   const keys = Object.keys(patch).filter(k => allowed.includes(k));
   const client = await pool.connect();
   try {

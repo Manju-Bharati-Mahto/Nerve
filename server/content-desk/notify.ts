@@ -13,7 +13,7 @@ import { istDay, reminderDue, type DeskPermission } from "./rules.js";
 const base = () => config.appBaseUrl.replace(/\/+$/, "");
 export const deskLink = (path: string) => `${base()}${path}`;
 
-const esc = (s: string) => s.replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]!));
+export const esc = (s: string) => s.replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]!));
 
 export function fmtIst(d: string | Date): string {
   return new Intl.DateTimeFormat("en-IN", {

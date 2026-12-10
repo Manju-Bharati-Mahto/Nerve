@@ -4,6 +4,7 @@ import { AlertTriangle, CalendarClock, Inbox, ClipboardCheck, Image as ImageIcon
 import { desk, fmtDay, fmtTime, fmtWhen, BOARD_STAGES, BOARD_STAGE_LABEL, BOARD_STAGE_TONE, type DeskSummary, type PersonStats } from '@/lib/content-desk'
 import { usePersistedState } from '@/hooks/usePersistedState'
 import { DeadlineChip, DeskFrame, Empty, ErrorLine, PriorityBadge, useDeskMe, useNow } from './DeskShell'
+import { ShareLeadForm } from './ShareLeadForm'
 
 export default function DeskHome() {
   const { me } = useDeskMe()
@@ -12,6 +13,7 @@ export default function DeskHome() {
   const [stats, setStats] = useState<PersonStats[] | null>(null)
   const [days, setDays] = usePersistedState<number>('content.desk.home.days', 30)
   const [error, setError] = useState<string | null>(null)
+  const [sharing, setSharing] = useState(false)
 
   useEffect(() => {
     const load = () => desk.summary().then(setS).catch(e => setError(e instanceof Error ? e.message : 'Could not load the desk.'))
@@ -29,7 +31,7 @@ export default function DeskHome() {
   const c = s?.counts
   const tiles: Array<{ label: string; value: number | undefined; to: string; icon: React.ElementType; tone: string }> = [
     { label: 'Sessions today', value: c?.sessions_today, to: '/content/desk/leads', icon: CalendarClock, tone: 'text-blue-600 bg-blue-50' },
-    { label: 'Leads with nobody on them', value: c?.new_leads, to: '/content/desk/leads', icon: Inbox, tone: 'text-amber-600 bg-amber-50' },
+    { label: 'Leads with nobody on them', value: c?.new_leads, to: '#to-assign', icon: Inbox, tone: 'text-amber-600 bg-amber-50' },
     { label: 'Reports due in 24 h', value: c?.due_24h, to: '/content/desk/review', icon: Timer, tone: 'text-orange-600 bg-orange-50' },
     { label: 'Overdue', value: c?.overdue, to: '/content/desk/review', icon: AlertTriangle, tone: 'text-rose-600 bg-rose-50' },
     { label: 'Waiting for review', value: c?.to_review, to: '/content/desk/review', icon: ClipboardCheck, tone: 'text-violet-600 bg-violet-50' },
@@ -42,13 +44,33 @@ export default function DeskHome() {
       <ErrorLine error={error} />
       <div className="grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-7 gap-3">
         {tiles.map(t => (
-          <Link key={t.label} to={t.to} className="hub-card !p-3 hover:shadow-md transition-shadow">
+          <Link key={t.label} to={t.to} onClick={t.to.startsWith('#') ? e => { e.preventDefault(); document.querySelector(t.to)?.scrollIntoView({ behavior: 'smooth' }) } : undefined} className="hub-card !p-3 hover:shadow-md transition-shadow">
             <div className={`w-8 h-8 rounded-lg flex items-center justify-center ${t.tone} dark:bg-transparent`}><t.icon className="w-4 h-4" /></div>
             <div className="text-2xl font-serif text-foreground mt-2 tabular-nums">{t.value ?? '–'}</div>
             <div className="text-[11px] text-muted-foreground leading-tight">{t.label}</div>
           </Link>
         ))}
       </div>
+
+      <section id="to-assign" className="hub-card space-y-2 scroll-mt-24">
+        <div className="flex items-center justify-between gap-2 flex-wrap">
+          <h2 className="text-sm font-semibold text-foreground inline-flex items-center gap-1.5"><Inbox className="w-4 h-4 text-amber-600" /> Leads to assign</h2>
+          {me?.user.can.assign && <button type="button" className="text-xs text-blue-600 hover:underline" onClick={() => setSharing(true)}>Send the lead form</button>}
+        </div>
+        {s && s.to_assign.length === 0 && <p className="text-sm text-muted-foreground">Every lead has someone on it. New ones from the lead form show up here.</p>}
+        {s?.to_assign.map(l => (
+          <Link key={l.id} to={`/content/desk/leads?lead=${l.id}`} className="flex items-start gap-3 rounded-lg px-2 py-1.5 hover:bg-accent/50">
+            <span className="text-xs text-muted-foreground w-40 shrink-0 pt-0.5">{fmtWhen(l.starts_at)}</span>
+            <span className="min-w-0 flex-1">
+              <span className="block text-sm text-foreground truncate">{l.title}</span>
+              <span className="block text-[11px] text-muted-foreground truncate">{[l.venue, l.contact_name, l.source_note].filter(Boolean).join(' · ')}</span>
+            </span>
+            {l.source === 'public_link' && <span className="hub-badge bg-blue-100 text-blue-700 shrink-0">Lead form</span>}
+            <PriorityBadge priority={l.priority} />
+          </Link>
+        ))}
+      </section>
+      {sharing && <ShareLeadForm onClose={() => setSharing(false)} />}
 
       {/* Every stage of the work, from lead to live blog. Each opens the live board on that stage. */}
       <section className="hub-card space-y-3">

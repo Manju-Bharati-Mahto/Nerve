@@ -28,6 +28,8 @@ import {
   contentGoogleStatus, disconnectContentGoogle, saveContentGoogleClient, setContentExpectedAccount,
   useContentPhotoFolder, useTrackerSheet, verifyContentGoogleState, readSheetGrid,
 } from "./google.js";
+import { acknowledgeLead, contactLater, emailLeadLink, tellContactNow } from "./contact.js";
+import { ragQueue, ragState } from "./rag.js";
 import { deskLink, emailOf, fmtIst, notify, notifyManagers } from "./notify.js";
 import {
   ASSIGNMENT_ROLES, DOMAINS, LEAD_SOURCES, asPriority, checklistMissing, entryTypeFor, findClashes, istDay,
@@ -118,6 +120,8 @@ const photoUpload = multer({
 /* ─── Input shapes ─────────────────────────────────────────────────────── */
 
 const iso = z.string().refine(s => !Number.isNaN(Date.parse(s)), "Not a valid date and time.");
+/** An email address, or nothing. */
+const optionalEmail = z.string().trim().toLowerCase().max(200).refine(v => !v || z.string().email().safeParse(v).success, "That email address doesn't look right.");
 const leadSchema = z.object({
   title: z.string().trim().min(3, "Give the lead a title.").max(200),
   details: z.string().max(5000).default(""),
@@ -129,6 +133,7 @@ const leadSchema = z.object({
   source_note: z.string().max(300).default(""),
   contact_name: z.string().max(120).default(""),
   contact_phone: z.string().max(40).default(""),
+  contact_email: optionalEmail.default(""),
   priority: z.union([z.literal(1), z.literal(2), z.literal(3)]).default(2),
   series_id: z.string().max(80).nullable().optional(),
 });
@@ -281,7 +286,9 @@ export function registerContentDeskApi(app: express.Express, { asyncHandler, sen
       }).parse(req.body);
       if (!u.can.assign) { delete b.priority; delete b.status; }
       const patch = { ...b, ...(b.priority !== undefined ? { priority: asPriority(b.priority) } : {}) };
-      res.json({ lead: await updateLead(lead.id, patch as never, u.id) });
+      await updateLead(lead.id, patch as never, u.id);
+      await contactLater(lead.id); // a new time or place is news to the person who sent it in
+      res.json({ lead: await getLead(lead.id) });
     } catch (err) { fail(res, err); }
   }));
 
@@ -289,6 +296,38 @@ export function registerContentDeskApi(app: express.Express, { asyncHandler, sen
     if (!await need(res, "assign")) return;
     await deleteLead(String(req.params.id));
     res.json({ deleted: true });
+  }));
+
+  /* ─── The lead form: sending it, and telling the contact who is coming ─── */
+
+  app.get(`${P}/lead-link`, asyncHandler(async (_req, res) => {
+    if (!await need(res, "assign")) return;
+    res.json({ lead_link: leadUrl(await leadLinkToken()) });
+  }));
+
+  const inviteLimiter = rateLimit({
+    windowMs: 60 * 60_000, max: 20, standardHeaders: true, legacyHeaders: false,
+    keyGenerator: (_req, res) => (res.locals.currentUser as { id?: string } | undefined)?.id ?? "nobody",
+    message: { message: "That's a lot of invitations in an hour — please try again later." },
+  });
+  app.post(`${P}/lead-link/email`, inviteLimiter, asyncHandler(async (req, res) => {
+    const u = await need(res, "assign"); if (!u) return;
+    try {
+      const b = z.object({
+        emails: z.array(z.string().trim().toLowerCase().email("One of those email addresses doesn't look right.")).min(1, "Add an email address.").max(20, "Up to 20 addresses at a time."),
+        note: z.string().max(1500).default(""),
+      }).parse(req.body);
+      const from = await emailOf(u.id);
+      const out = await emailLeadLink([...new Set(b.emails)], b.note, leadUrl(await leadLinkToken()), { name: u.name || "The Content Team", email: from ?? "" });
+      await logActivity({ actor_id: u.id, action: "lead_link_sent", detail: { to: out.sent, failed: out.failed } });
+      if (!out.sent.length) return sendError(res, 502, "The mail server didn't accept the email. Copy the link and send it as a message instead.");
+      res.json(out);
+    } catch (err) { fail(res, err); }
+  }));
+
+  app.post(`${P}/leads/:id/tell-contact`, asyncHandler(async (req, res) => {
+    const u = await need(res, "assign"); if (!u) return;
+    try { res.json({ lead: await tellContactNow(String(req.params.id), u.id) }); } catch (err) { fail(res, err); }
   }));
 
   /* ─── Assignments & clashes ──────────────────────────────────────────── */
@@ -327,6 +366,7 @@ export function registerContentDeskApi(app: express.Express, { asyncHandler, sen
         body: `${fmtIst(lead.starts_at)}${lead.venue ? ` · ${lead.venue}` : ""}${slot}.\nRole: ${b.role}.${b.note ? `\nNote: ${b.note}` : ""}\nYour report is due ${fmtIst(out.due_at)}.`,
         path: `/content/desk/my-work?report=${out.report_id}`,
       });
+      await contactLater(lead.id);
       res.status(201).json({ ...out, lead: await getLead(lead.id) });
     } catch (err) { fail(res, err); }
   }));
@@ -337,6 +377,7 @@ export function registerContentDeskApi(app: express.Express, { asyncHandler, sen
     if (!a) return sendError(res, 404, "Assignment not found.");
     if (a.report_status !== "draft") return sendError(res, 409, "Their report is already in — it can't be unassigned now.");
     await unassign(a.id, u.id);
+    await contactLater(a.lead_id);
     res.json({ lead: await getLead(a.lead_id) });
   }));
 
@@ -769,7 +810,7 @@ export function registerContentDeskApi(app: express.Express, { asyncHandler, sen
       ? "This blog isn't ready for publishing yet." : "That blog is with someone else.");
     // The copies kept at each hand-off. A publisher sees the final versions only.
     const docs = (await listDocs({ blog_id: b.id })).filter(d => docVisible(u, d, b));
-    res.json({ blog: b, documents: docs });
+    res.json({ blog: b, documents: docs, ask_ai: b.status === "published" ? await ragState(b.id) : null });
   }));
 
   app.post(`${P}/blogs`, asyncHandler(async (req, res) => {
@@ -804,6 +845,7 @@ export function registerContentDeskApi(app: express.Express, { asyncHandler, sen
       }
       const { version, ...patch } = p;
       const next = await updateBlog(b.id, patch, version);
+      if (links) await ragQueue(b.id, req.headers.cookie).catch(e => console.error("[content-desk] Ask AI queue failed:", e));
       // A new reviewer on a blog already waiting for review needs to hear about it.
       if (p.reviewer_id && p.reviewer_id !== b.reviewer_id && b.status === "in_review") {
         await notify({
@@ -928,6 +970,7 @@ export function registerContentDeskApi(app: express.Express, { asyncHandler, sen
           { kind: "other", title: b.title, label: "Live link", url: live },
           ...(medium ? [{ kind: "other" as const, title: b.title, label: "Medium", url: medium }] : []),
         ]);
+      await ragQueue(b.id, req.headers.cookie).catch(e => console.error("[content-desk] Ask AI queue failed:", e));
       const r = await getReport(b.report_id);
       const admins = (await listContentAdmins()).map(a => a.id);
       const tell = new Set([b.writer_id, b.reviewer_id, r?.author_id, ...admins].filter((id): id is string => !!id && id !== u.id));
@@ -939,6 +982,16 @@ export function registerContentDeskApi(app: express.Express, { asyncHandler, sen
       }
       res.json({ blog: next });
     } catch (err) { fail(res, err); }
+  }));
+
+  /* Adds a published blog to Ask AI (again): after a failure, or when Nerve needs someone signed in to do it. */
+  app.post(`${P}/blogs/:id/ask-ai`, asyncHandler(async (req, res) => {
+    const u = await deskUser(res); if (!u) return;
+    if (!u.blogs.write && !u.blogs.publish) return sendError(res, 403, "Only the Content Admin or the publisher adds a blog to Ask AI.");
+    const b = await blogFor(res, String(req.params.id)); if (!b) return;
+    if (b.status !== "published") return sendError(res, 409, "A blog goes into Ask AI once it is published.");
+    await ragQueue(b.id, req.headers.cookie);
+    res.json({ ask_ai: await ragState(b.id) });
   }));
 
   /* ─── The live board ─────────────────────────────────────────────────────
@@ -955,7 +1008,7 @@ export function registerContentDeskApi(app: express.Express, { asyncHandler, sen
   async function boardWindow(days: number): Promise<BoardRow[]> {
     const now = Date.now();
     const since = new Date(now - days * 86_400_000).toISOString();
-    const leads = await listLeads({ from: since, to: new Date(now + 21 * 86_400_000).toISOString() });
+    const leads = await listLeads({ from: since, to: new Date(now + 90 * 86_400_000).toISOString() });
     return boardRows(leads, since);
   }
   /** Where a comment's notice should take the person it is for. */
@@ -1240,13 +1293,18 @@ export function registerContentDeskApi(app: express.Express, { asyncHandler, sen
       const found = e.items.flatMap((it, i) => findClashes(it, e.items.slice(i + 1)));
       if (found.length) clashes.push({ user_name: e.name, day: e.day, items: e.items.map(i => `${i.title} (${i.domain})`), overlap: found.some(c => c.overlap) });
     }
+    /* Every lead still waiting for someone, however far ahead — and anything the
+       lead form brought in this week about something that has already happened. */
+    const waiting = (await listLeads({ status: "new", from: new Date(now.getTime() - 60 * 86_400_000).toISOString() }))
+      .filter(l => l.assignments.length === 0 && (new Date(l.starts_at).getTime() > now.getTime() - 86_400_000
+        || (l.source === "public_link" && new Date(l.created_at).getTime() > now.getTime() - 7 * 86_400_000)));
     const pipeline = stageCounts(await boardWindow(60));
     const published = (await listBlogs({ statuses: ["published"] }))
       .sort((a, b) => String(b.published_at).localeCompare(String(a.published_at))).slice(0, 6);
     res.json({
-      pipeline, published,
+      pipeline, published, to_assign: waiting.slice(0, 12),
       counts: {
-        new_leads: leads.filter(l => l.status === "new" && new Date(l.starts_at) > new Date(now.getTime() - 86_400_000)).length,
+        new_leads: waiting.length,
         sessions_today: leads.filter(l => l.status !== "dropped" && istDay(l.starts_at) === today).length,
         due_24h: open.filter(r => new Date(r.due_at) >= now && new Date(r.due_at).getTime() < now.getTime() + 86_400_000).length,
         overdue: open.filter(r => new Date(r.due_at) < now).length,
@@ -1386,7 +1444,10 @@ export function registerContentDeskApi(app: express.Express, { asyncHandler, sen
 
   /* ─── Public lead form (no login) ────────────────────────────────────── */
 
-  const publicLimiter = rateLimit({ windowMs: 15 * 60_000, max: 20, standardHeaders: true, legacyHeaders: false,
+  /* Generous, and only counting what is sent in: everyone on campus shares one
+     address, so a tight limit would turn real people away. */
+  const publicLimiter = rateLimit({ windowMs: 15 * 60_000, max: 60, standardHeaders: true, legacyHeaders: false,
+    skip: req => req.method === "GET",
     message: { message: "Too many leads from here — please try again in a little while." } });
   const PUB = "/api/v1/public/content-leads/:token";
   const tokenOk = async (t: string) => t.length >= 20 && t === await leadLinkToken();
@@ -1408,12 +1469,21 @@ export function registerContentDeskApi(app: express.Express, { asyncHandler, sen
         starts_at: iso,
         ends_at: iso.nullable().optional(),
         contact_name: z.string().trim().min(2, "Tell us who you are.").max(120),
-        contact_phone: z.string().trim().max(40).default(""),
+        contact_email: z.string().trim().toLowerCase().max(200).email("We need your email to tell you who is coming."),
+        contact_phone: z.string().trim().min(6, "Add a phone number we can reach you on.").max(40),
         organisation: z.string().trim().max(160).default(""),
+        speakers: z.string().trim().max(500).default(""),
+        audience: z.string().trim().max(80).default(""),
+        coverage: z.array(z.enum(["Report / article", "Photographs", "Interviews"])).max(3).default([]),
       }).parse(req.body);
+      if (b.ends_at && Date.parse(b.ends_at) <= Date.parse(b.starts_at)) throw new DeskError("The end time is before the start.");
+      const details = [
+        b.details.trim(), b.speakers && `Speakers / guests: ${b.speakers}`, b.audience && `Expected audience: ${b.audience}`,
+        b.coverage.length && `They would like: ${b.coverage.join(", ")}`,
+      ].filter(Boolean).join("\n");
       const lead = await createLead({
-        title: b.title, details: b.details, domain: b.domain, venue: b.venue, starts_at: b.starts_at, ends_at: b.ends_at ?? null,
-        source: "public_link", source_note: b.organisation, contact_name: b.contact_name, contact_phone: b.contact_phone,
+        title: b.title, details, domain: b.domain, venue: b.venue, starts_at: b.starts_at, ends_at: b.ends_at ?? null,
+        source: "public_link", source_note: b.organisation, contact_name: b.contact_name, contact_phone: b.contact_phone, contact_email: b.contact_email,
         priority: 2, series_id: null,
       }, null);
       await notifyManagers({
@@ -1421,6 +1491,7 @@ export function registerContentDeskApi(app: express.Express, { asyncHandler, sen
         body: `From ${b.contact_name}${b.organisation ? ` (${b.organisation})` : ""}. ${fmtIst(lead.starts_at)}${lead.venue ? ` · ${lead.venue}` : ""}.`,
         path: `/content/desk/leads?lead=${lead.id}`, mail: true,
       }, undefined, "assign");
+      acknowledgeLead(lead).catch(e => console.error("[content-desk] acknowledgement failed:", e instanceof Error ? e.message : e));
       res.status(201).json({ ok: true });
     } catch (err) { fail(res, err); }
   }));

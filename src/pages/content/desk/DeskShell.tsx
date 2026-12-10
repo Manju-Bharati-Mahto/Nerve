@@ -163,7 +163,7 @@ export function Modal({ title, onClose, children, footer, wide }: { title: strin
     return () => window.removeEventListener('keydown', k)
   }, [onClose])
   return (
-    <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4 animate-fade-in" role="dialog" aria-modal="true" aria-label={title}>
+    <div className="fixed inset-0 z-50 !m-0 bg-black/50 flex items-center justify-center p-4 animate-fade-in" role="dialog" aria-modal="true" aria-label={title}>
       <div className={`bg-card rounded-xl border border-border w-full ${wide ? 'max-w-2xl' : 'max-w-lg'} max-h-[90vh] flex flex-col`}>
         <div className="flex items-center justify-between p-4 border-b border-border">
           <h2 className="text-base font-serif text-foreground">{title}</h2>
@@ -224,6 +224,13 @@ export function activityText(action: string, detail: Record<string, unknown>): s
     case 'archive_imported': return `imported “${String(detail.name ?? 'the tracker')}” into Past work`
     case 'archive_undone': return `undid the import of “${String(detail.name ?? 'the tracker')}”`
     case 'blog_published': return `published the blog “${String(detail.title ?? '')}”`
+    case 'lead_link_sent': return `emailed the lead form to ${Array.isArray(detail.to) ? detail.to.join(', ') : 'someone'}`
+    case 'contact_told': {
+      const who = String(detail.contact ?? 'the contact')
+      if (detail.kind === 'withdrawn') return `emailed ${who} that nobody is attending after all`
+      return `emailed ${who} ${detail.kind === 'update' ? 'the change of team or time' : 'who is attending'}`
+    }
+    case 'rag_imported': return `${detail.updated ? 'updated' : 'added'} the blog “${String(detail.title ?? '')}” in Ask AI`
     default: return action.replace(/_/g, ' ')
   }
 }

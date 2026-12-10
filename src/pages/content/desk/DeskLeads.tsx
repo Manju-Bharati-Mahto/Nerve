@@ -1,7 +1,7 @@
 import { TopicHistory } from './DeskHistory'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
-import { Plus, ClipboardPaste, AlertTriangle, Trash2, MapPin, Clock, UserPlus, Layers } from 'lucide-react'
+import { Plus, Send, Mail, ClipboardPaste, AlertTriangle, Trash2, MapPin, Clock, UserPlus, Layers } from 'lucide-react'
 import {
   desk, DOMAINS, SOURCE_LABEL, ROLE_LABEL, fmtDay, fmtTime, fmtWhen, istDay, toLocalInput, fromLocalInput, parseWhatsAppLead,
   type ActivityItem, type AssignmentRole, type Clash, type DeskPerson, type Lead, type LeadInput, type LeadSource, type Priority, type Series,
@@ -10,6 +10,7 @@ import { usePersistedState } from '@/hooks/usePersistedState'
 import {
   DeskFrame, Empty, ErrorLine, Modal, PriorityBadge, StatusBadge, activityText, btn, useDeskMe,
 } from './DeskShell'
+import { ShareLeadForm } from './ShareLeadForm'
 
 type View = 'upcoming' | 'unassigned' | 'past'
 
@@ -22,6 +23,7 @@ export default function DeskLeads() {
   const [leads, setLeads] = useState<Lead[] | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [creating, setCreating] = useState(false)
+  const [sharing, setSharing] = useState(false)
   const [series, setSeries] = useState<Series[]>([])
   const openId = params.get('lead')
 
@@ -52,7 +54,10 @@ export default function DeskLeads() {
     <DeskFrame
       title="Leads"
       subtitle="Everything coming up that the team could cover — and who is going."
-      actions={<button type="button" className={btn.primary} onClick={() => setCreating(true)}><Plus className="w-4 h-4" /> New lead</button>}>
+      actions={<>
+        {manager && <button type="button" className={btn.secondary} onClick={() => setSharing(true)}><Send className="w-4 h-4" /> Send the lead form</button>}
+        <button type="button" className={btn.primary} onClick={() => setCreating(true)}><Plus className="w-4 h-4" /> New lead</button>
+      </>}>
       <div className="flex items-center gap-2 flex-wrap">
         {([['upcoming', 'Upcoming'], ['unassigned', 'Nobody assigned'], ['past', 'Past 30 days']] as const).map(([v, label]) => (
           <button key={v} type="button" onClick={() => setView(v)}
@@ -78,6 +83,7 @@ export default function DeskLeads() {
         </section>
       ))}
 
+      {sharing && <ShareLeadForm onClose={() => setSharing(false)} />}
       {creating && (
         <LeadForm manager={manager} series={series} onClose={() => setCreating(false)}
           onSaved={l => { setCreating(false); load(); params.set('lead', l.id); setParams(params) }}
@@ -121,7 +127,7 @@ function LeadRow({ lead: l, onOpen }: { lead: Lead; onOpen: () => void }) {
 
 const BLANK: LeadInput = {
   title: '', details: '', domain: 'Session / lecture', venue: '', starts_at: '', ends_at: null,
-  source: 'watcher_group', source_note: '', contact_name: '', contact_phone: '', priority: 2, series_id: null,
+  source: 'watcher_group', source_note: '', contact_name: '', contact_phone: '', contact_email: '', priority: 2, series_id: null,
 }
 
 function LeadForm({ manager, series, initial, onClose, onSaved, onSeries }: {
@@ -221,6 +227,10 @@ function LeadForm({ manager, series, initial, onClose, onSaved, onSeries }: {
           <label className="hub-label">Contact number</label>
           <input className="hub-input" value={f.contact_phone} onChange={e => set('contact_phone', e.target.value)} inputMode="tel" />
         </div>
+        <div className="sm:col-span-2">
+          <label className="hub-label">Contact email</label>
+          <input type="email" className="hub-input" value={f.contact_email} onChange={e => set('contact_email', e.target.value)} placeholder="They are emailed who is attending, once you assign people" />
+        </div>
       </div>
       {manager && (
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -312,8 +322,8 @@ function LeadDetail({ id, manager, meId, series, onClose, onChanged }: {
           <span className="hub-badge bg-muted text-muted-foreground">{SOURCE_LABEL[lead.source]}{lead.source_note && `: ${lead.source_note}`}</span>
           {lead.status === 'dropped' && <span className="hub-badge bg-muted text-muted-foreground">Not covering{lead.drop_reason && ` — ${lead.drop_reason}`}</span>}
         </div>
-        {(lead.contact_name || lead.contact_phone) && (
-          <p className="text-xs text-muted-foreground">Contact: {lead.contact_name} {lead.contact_phone && <a className="text-blue-600 hover:underline" href={`tel:${lead.contact_phone}`}>{lead.contact_phone}</a>}</p>
+        {(lead.contact_name || lead.contact_phone || lead.contact_email) && (
+          <p className="text-xs text-muted-foreground">Contact: {lead.contact_name} {lead.contact_phone && <a className="text-blue-600 hover:underline" href={`tel:${lead.contact_phone}`}>{lead.contact_phone}</a>} {lead.contact_email && <a className="text-blue-600 hover:underline break-all" href={`mailto:${lead.contact_email}`}>{lead.contact_email}</a>}</p>
         )}
         {lead.details && <p className="text-sm text-foreground whitespace-pre-line bg-muted/30 rounded-lg p-3 max-h-48 overflow-y-auto">{lead.details}</p>}
 
@@ -342,6 +352,7 @@ function LeadDetail({ id, manager, meId, series, onClose, onChanged }: {
               )}
             </div>
           ))}
+          {manager && <ContactNotice lead={lead} onChanged={changed} />}
           {manager && lead.status !== 'dropped' && <AssignForm lead={lead} people={people} onAssigned={changed} />}
         </section>
 
@@ -362,6 +373,45 @@ function LeadDetail({ id, manager, meId, series, onClose, onChanged }: {
         )}
       </>}
     </Modal>
+  )
+}
+
+/** Whether the person who told us about this knows who is coming. */
+function ContactNotice({ lead: l, onChanged }: { lead: Lead; onChanged: (l: Lead) => void }) {
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  const who = l.contact_name || 'The contact'
+  const started = new Date(l.starts_at).getTime() <= Date.now()
+  const team = l.status !== 'dropped' && l.assignments.length > 0
+  // The mail goes a few minutes after the last change; look again once it should have gone.
+  useEffect(() => {
+    if (!l.contact_due_at) return
+    const t = setTimeout(() => { desk.lead(l.id).then(r => onChanged(r.lead)).catch(() => undefined) }, Math.max(15_000, new Date(l.contact_due_at).getTime() - Date.now() + 15_000))
+    return () => clearTimeout(t)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [l.id, l.contact_due_at])
+
+  if (started || (!team && !l.contact_told_at)) return null
+  if (!l.contact_email) return <p className="text-xs text-muted-foreground inline-flex items-center gap-1.5"><Mail className="w-3.5 h-3.5" /> No contact email on this lead, so nobody outside the desk is told who is attending. Add one with Edit.</p>
+
+  async function send() {
+    setBusy(true); setError(null)
+    try { onChanged(await desk.tellContact(l.id)) } catch (e) { setError(e instanceof Error ? e.message : 'Could not send.') } finally { setBusy(false) }
+  }
+  return (
+    <div className="rounded-lg bg-muted/40 px-3 py-2 space-y-1">
+      <div className="flex items-center gap-2 flex-wrap text-xs">
+        <Mail className="w-3.5 h-3.5 text-muted-foreground" />
+        <span className="text-foreground">
+          {l.contact_due_at ? `${who} will be emailed ${l.contact_told_at ? 'the change' : 'who is attending'} in a few minutes.`
+            : l.contact_told_at ? `${who} was emailed who is attending on ${fmtWhen(l.contact_told_at)}.`
+            : `${who} has not been told who is attending.`}
+        </span>
+        {(team || l.contact_due_at) && <button type="button" className={`${btn.small} ml-auto`} onClick={send} disabled={busy}>{busy ? 'Sending…' : l.contact_told_at && !l.contact_due_at ? 'Send again' : 'Send now'}</button>}
+      </div>
+      {l.contact_error && <p className="text-xs text-rose-600">The email did not go: {l.contact_error}</p>}
+      <ErrorLine error={error} />
+    </div>
   )
 }
 

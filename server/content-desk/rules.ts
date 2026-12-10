@@ -553,6 +553,48 @@ export function canSeeBlog(
   return u.blogs.publish && (b.status === "reviewed" || b.status === "published");
 }
 
+/* ─── Telling the contact who is coming ────────────────────────────────────
+   Whoever sent the lead in hears who is attending once people are assigned,
+   and again when the team, the time or the place changes. The key is what
+   they were last told, so the same thing is never sent twice. */
+
+export interface ContactLeadIn {
+  title: string; starts_at: string | Date; venue: string; status: string;
+  contact_email: string; contact_told_key: string;
+  assignments: Array<{ user_name: string; role: string; slot_start: string | Date | null }>;
+}
+
+export function contactNotice(l: ContactLeadIn, now: Date): { kind: "none" | "team" | "update" | "withdrawn"; key: string } {
+  const iso = (d: string | Date | null) => d ? new Date(d).toISOString() : "";
+  const team = l.status === "dropped" ? [] : l.assignments.map(a => `${a.user_name}|${a.role}|${iso(a.slot_start)}`).sort();
+  const key = team.length ? JSON.stringify([l.contact_email, iso(l.starts_at), l.venue, ...team]) : "";
+  if (!l.contact_email || new Date(l.starts_at).getTime() <= now.getTime() || key === l.contact_told_key) return { kind: "none", key };
+  if (!key) return { kind: "withdrawn", key };
+  // A different address has been told nothing yet.
+  const toldAddress = l.contact_told_key ? (JSON.parse(l.contact_told_key) as string[])[0] : null;
+  return { kind: toldAddress === l.contact_email ? "update" : "team", key };
+}
+
+/* ─── A published blog, as Ask AI stores it ─────────────────────────────── */
+
+/** The name Ask AI cites. Ends in the blog's id, so it can be replaced and never collides. */
+export function ragFileName(b: { id: string; title: string }): string {
+  const title = b.title.normalize("NFKD").replace(/[^A-Za-z0-9 ]+/g, " ").replace(/ +/g, " ").trim().slice(0, 80).trim();
+  return `Blog - ${title || "Untitled"} - ${b.id.slice(-8)}.txt`;
+}
+
+/** The blog's text under a short heading, so an answer can give the date, the topic and the live link. */
+export function ragDocument(b: { title: string; lead_title: string; domain: string; starts_at: string | Date; published_at: string | Date | null; live_url: string; author_name: string }, text: string): string {
+  return [
+    b.title,
+    `Parul University blog. Topic: ${b.lead_title} (${b.domain}). Event date: ${istDay(b.starts_at)}.${b.published_at ? ` Published: ${istDay(b.published_at)}.` : ""} Reported by ${b.author_name}.`,
+    `Read it at: ${b.live_url}`,
+    "",
+    text.replace(/^\uFEFF/, "").replace(/\r\n/g, "\n").replace(/\n{3,}/g, "\n\n").trim(),
+    "",
+  ].join("\n");
+}
+
 /* ─── A topic's history ────────────────────────────────────────────────────
    Everything that happened to a lead, oldest first, and for each step what
    followed it (and how long that took) — or that nothing has yet. A step is
@@ -571,7 +613,7 @@ export interface HistoryEvent extends Omit<HistoryIn, "at"> {
 }
 
 /** Steps that close their piece of work: nothing is expected after them. */
-const HISTORY_ENDS = new Set(["blog_published", "blog_removed", "unassigned"]);
+const HISTORY_ENDS = new Set(["blog_published", "blog_removed", "unassigned", "contact_told", "rag_imported"]);
 
 export function buildHistory(items: HistoryIn[], now: Date): HistoryEvent[] {
   const ms = (d: string | Date) => new Date(d).getTime();

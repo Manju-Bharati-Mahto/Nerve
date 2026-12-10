@@ -88,13 +88,15 @@ export interface Assignment {
 export interface Lead {
   id: string; title: string; details: string; domain: string; venue: string
   starts_at: string; ends_at: string | null
-  source: LeadSource; source_note: string; contact_name: string; contact_phone: string
+  source: LeadSource; source_note: string; contact_name: string; contact_phone: string; contact_email: string
+  /** The contact's "who is coming" mail: last sent, waiting to go, or why it failed. */
+  contact_told_at: string | null; contact_due_at: string | null; contact_error: string | null
   priority: Priority; series_id: string | null; series_name: string | null
   status: LeadStatus; drop_reason: string
   created_by: string | null; created_by_name: string | null; created_at: string
   assignments: Assignment[]
 }
-export type LeadInput = Pick<Lead, 'title' | 'details' | 'domain' | 'venue' | 'starts_at' | 'ends_at' | 'source' | 'source_note' | 'contact_name' | 'contact_phone' | 'priority' | 'series_id'>
+export type LeadInput = Pick<Lead, 'title' | 'details' | 'domain' | 'venue' | 'starts_at' | 'ends_at' | 'source' | 'source_note' | 'contact_name' | 'contact_phone' | 'contact_email' | 'priority' | 'series_id'>
 
 export interface Person { name: string; designation?: string; contact?: string; linkedin?: string; quote?: string }
 export interface ReviewChecklist { facts: boolean; website_ok: boolean; linkedin: boolean; sensitive_removed: boolean }
@@ -120,6 +122,8 @@ export interface Report {
   series_hold: boolean | null; series_released: boolean | null
   role: AssignmentRole; slot_start: string | null; slot_end: string | null
 }
+/** A published blog's place in Ask AI's knowledge base. */
+export interface AskAiState { status: 'pending' | 'imported' | 'failed'; note: string | null; imported_at: string | null; configured: boolean }
 export type BlogStatus = 'writing' | 'in_review' | 'changes_requested' | 'reviewed' | 'published'
 export const BLOG_STATUS_LABEL: Record<BlogStatus, string> = {
   writing: 'Writing', in_review: 'With reviewer', changes_requested: 'Back to writer', reviewed: 'To publish', published: 'Published',
@@ -250,7 +254,7 @@ export interface DeskSummary {
   pipeline: Record<BoardStage, number>
   published: Blog[]
   counts: { new_leads: number; sessions_today: number; due_24h: number; overdue: number; to_review: number; approved: number; sent_7d: number }
-  today: Lead[]; upcoming: Lead[]; overdue: Report[]
+  today: Lead[]; upcoming: Lead[]; to_assign: Lead[]; overdue: Report[]
   clashes: Array<{ user_name: string; day: string; items: string[]; overlap: boolean }>
 }
 export interface GoogleStatus {
@@ -276,6 +280,9 @@ export const desk = {
   createLead: (l: LeadInput) => post<{ lead: Lead }>(`${D}/leads`, l).then(r => r.lead),
   updateLead: (id: string, p: Partial<LeadInput & { status: LeadStatus; drop_reason: string }>) =>
     patch<{ lead: Lead }>(`${D}/leads/${encodeURIComponent(id)}`, p).then(r => r.lead),
+  leadLink: () => call<{ lead_link: string }>(`${D}/lead-link`).then(r => r.lead_link),
+  emailLeadLink: (emails: string[], note: string) => post<{ sent: string[]; failed: string[] }>(`${D}/lead-link/email`, { emails, note }),
+  tellContact: (leadId: string) => post<{ lead: Lead }>(`${D}/leads/${encodeURIComponent(leadId)}/tell-contact`).then(r => r.lead),
   deleteLead: (id: string) => call(`${D}/leads/${encodeURIComponent(id)}`, { method: 'DELETE' }),
   clashes: (leadId: string, userId: string, slotStart?: string | null, slotEnd?: string | null) =>
     call<{ clashes: Clash[] }>(`${D}/clashes?${new URLSearchParams({ lead_id: leadId, user_id: userId, ...(slotStart ? { slot_start: slotStart } : {}), ...(slotEnd ? { slot_end: slotEnd } : {}) })}`).then(r => r.clashes),
@@ -320,7 +327,8 @@ export const desk = {
 
   blogs: () => call<{ blogs: Blog[]; ready: Report[]; reviewers: DeskPerson[] }>(`${D}/blogs`),
   blog: (id: string) => call<{ blog: Blog; documents: StoredDoc[] }>(`${D}/blogs/${encodeURIComponent(id)}`).then(r => r.blog),
-  blogWithCopies: (id: string) => call<{ blog: Blog; documents: StoredDoc[] }>(`${D}/blogs/${encodeURIComponent(id)}`),
+  blogWithCopies: (id: string) => call<{ blog: Blog; documents: StoredDoc[]; ask_ai: AskAiState | null }>(`${D}/blogs/${encodeURIComponent(id)}`),
+  addToAskAi: (id: string) => post<{ ask_ai: AskAiState | null }>(`${D}/blogs/${encodeURIComponent(id)}/ask-ai`).then(r => r.ask_ai),
   blogsFor: (reportId: string) => call<{ blogs: Blog[] }>(`${D}/blogs?report_id=${encodeURIComponent(reportId)}`).then(r => r.blogs),
   createBlog: (b: { report_id: string; title: string; doc_url: string; reviewer_id: string | null }) => post<{ blog: Blog }>(`${D}/blogs`, b).then(r => r.blog),
   updateBlog: (id: string, p: Partial<Pick<Blog, 'title' | 'doc_url' | 'reviewer_id' | 'live_url' | 'medium_url'>> & { version: number }) =>

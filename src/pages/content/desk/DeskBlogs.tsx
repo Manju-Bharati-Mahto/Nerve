@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useState, type ReactNode } from 'react'
 import { useSearchParams } from 'react-router-dom'
-import { ExternalLink, Send, CheckCircle2, Undo2, Globe, Trash2, PenLine, FolderOpen } from 'lucide-react'
+import { ExternalLink, Send, CheckCircle2, Undo2, Globe, Trash2, PenLine, FolderOpen, Sparkles } from 'lucide-react'
 import {
   desk, fmtWhen, BLOG_STATUS_LABEL, BLOG_STATUS_TONE,
-  type ActivityItem, type Blog, type DeskPerson, type DeskUser, type Report, type StoredDoc,
+  type ActivityItem, type AskAiState, type Blog, type DeskPerson, type DeskUser, type Report, type StoredDoc,
 } from '@/lib/content-desk'
 import { DeskFrame, Empty, ErrorLine, activityText, btn, useDeskMe } from './DeskShell'
 import { ReportDocLinks } from './DeskReport'
@@ -218,6 +218,7 @@ function BlogPane({ id, me, reviewers, onChanged }: { id: string; me: DeskUser; 
   const [error, setError] = useState<string | null>(null)
   const [flash, setFlash] = useState<string | null>(null)
   const [copies, setCopies] = useState<StoredDoc[]>([])
+  const [askAi, setAskAi] = useState<AskAiState | null>(null)
 
   const show = useCallback((b: Blog) => {
     setBlog(b)
@@ -234,20 +235,20 @@ function BlogPane({ id, me, reviewers, onChanged }: { id: string; me: DeskUser; 
 
   /* The versions Nerve kept at each hand-off (sent for review, reviewed, published). */
   const loadCopies = useCallback(() => {
-    desk.blogWithCopies(id).then(r => setCopies(r.documents ?? [])).catch(() => undefined)
+    desk.blogWithCopies(id).then(r => { setCopies(r.documents ?? []); setAskAi(r.ask_ai) }).catch(() => undefined)
   }, [id])
 
   useEffect(() => {
-    desk.blogWithCopies(id).then(r => { show(r.blog); setCopies(r.documents ?? []); loadReport(r.blog.report_id, r.blog.id) })
+    desk.blogWithCopies(id).then(r => { show(r.blog); setCopies(r.documents ?? []); setAskAi(r.ask_ai); loadReport(r.blog.report_id, r.blog.id) })
       .catch(e => setError(e instanceof Error ? e.message : 'Blog not found.'))
   }, [id, show, loadReport])
   // A copy is taken a moment after the hand-off; look again while one is on its way.
-  const copying = copies.some(d => d.status === 'pending')
+  const copying = copies.some(d => d.status === 'pending') || (askAi?.status === 'pending' && askAi.configured)
   useEffect(() => {
     if (!copying) return
     const t = window.setTimeout(loadCopies, 6000)
     return () => window.clearTimeout(t)
-  }, [copying, copies, loadCopies])
+  }, [copying, copies, askAi, loadCopies])
 
   if (!blog) return <div className="hub-card text-sm text-muted-foreground">{error ?? 'Loading…'}</div>
 
@@ -295,6 +296,21 @@ function BlogPane({ id, me, reviewers, onChanged }: { id: string; me: DeskUser; 
           <p className="font-medium text-emerald-900 dark:text-emerald-200">Live since {fmtWhen(blog.published_at)}</p>
           <a href={blog.live_url} target="_blank" rel="noreferrer" className="text-blue-600 hover:underline inline-flex items-center gap-1 break-all"><Globe className="w-3.5 h-3.5" /> {blog.live_url}</a>
           {blog.medium_url && <a href={blog.medium_url} target="_blank" rel="noreferrer" className="block text-blue-600 hover:underline text-xs break-all">Medium: {blog.medium_url}</a>}
+          <div className="flex items-center gap-2 flex-wrap text-xs text-emerald-900 dark:text-emerald-200 pt-1">
+            <Sparkles className="w-3.5 h-3.5" />
+            <span>
+              {askAi?.status === 'imported' ? `In Ask AI since ${fmtWhen(askAi.imported_at)}.`
+                : askAi?.status === 'failed' ? `Not in Ask AI. ${askAi.note ?? ''}`
+                : askAi ? (askAi.note ?? 'Being added to Ask AI…')
+                : 'Not in Ask AI yet.'}
+            </span>
+            {askAi?.status !== 'imported' && (me.blogs.write || me.blogs.publish) && (
+              <button type="button" className={btn.small} disabled={busy}
+                onClick={() => desk.addToAskAi(blog.id).then(setAskAi).catch(e => setError(e instanceof Error ? e.message : 'Could not add it.'))}>
+                {askAi?.status === 'failed' ? 'Try again' : 'Add to Ask AI'}
+              </button>
+            )}
+          </div>
         </div>
       )}
 

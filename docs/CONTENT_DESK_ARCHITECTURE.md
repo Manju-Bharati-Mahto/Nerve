@@ -143,7 +143,37 @@ summary, stats, settings, Google connection (`/google/*`). Public:
   Preview → choose tabs → import; optionally copies of every linked Google file. Undo
   removes the entries an import last wrote.
 
-## 10. Not in this release
+## 10. The people who tell us about events
+
+1. **Send the form.** Leads → *Send the lead form* emails `/lead/:token`, or hands
+   over a ready message for WhatsApp or SMS. The form needs no login.
+2. **It becomes a lead.** Everyone who can assign is notified, and it sits under
+   *Leads to assign* on the dashboard however far ahead it is. The contact gets
+   an acknowledgement.
+3. **They hear who is coming.** Three minutes after the last assignment the
+   contact is emailed the team (names and roles, time, place, and the planner's
+   address to reply to; never the internal note). They are emailed again if the
+   team, time or place changes, and if nobody is coming after all. Nothing goes
+   out once the event has started. *Send now* on the lead skips the wait.
+
+`cd_leads.contact_told_key` holds what they were last told, so a save that
+changes nothing relevant sends nothing; `contact_due_at` holds the wait, so a
+restart does not lose it. See `contact.ts` and `contactNotice` in `rules.ts`.
+
+## 11. Published blogs in Ask AI
+
+Publishing a blog (or correcting its live link) queues it in `cd_rag_documents`.
+Nerve takes its copy of the final doc, puts the title, date and live link above
+the text, and uploads it to the RAG, deleting the earlier version first because
+the RAG keeps every chunk it is given. It signs in with the publisher's own
+Nerve session, as the Ask AI page does; only the session cookie is passed on and
+the token stays in memory. The blog page shows whether it went in, with *Add to
+Ask AI* to retry. See `rag.ts`.
+
+The API reaches the RAG at `RAG_API_URL`, else `<APP_BASE_URL>/api/rag`. Without
+an https address (local development) nothing is sent.
+
+## 12. Not in this release
 
 - Reading WhatsApp automatically (needs WhatsApp Business API and group consent).
 - Media Ops photographer booking from a lead (kept in Media Ops; link later).

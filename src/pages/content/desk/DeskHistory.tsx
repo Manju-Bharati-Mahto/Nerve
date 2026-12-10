@@ -24,6 +24,8 @@ function outcome(e: HistoryEvent): string | null {
     case 'blog_reviewed': case 'blog_passed': return 'Went to the publisher'
     case 'blog_sent_back': return 'Back to the writer'
     case 'unassigned': return 'Their report was withdrawn'
+    case 'contact_told': return d.kind !== 'withdrawn' && Array.isArray(d.people) && d.people.length ? `Told them to expect ${d.people.join(', ')}` : null
+    case 'rag_imported': return 'Ask AI can now answer from it'
     case 'blog_removed': return 'Blog removed; the report stays approved'
     default: return null
   }

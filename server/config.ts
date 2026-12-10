@@ -26,6 +26,12 @@ export const config = {
   publicAppUrl: (process.env.PUBLIC_APP_URL?.trim()
     || (/^https:\/\/(?!localhost|127\.|0\.0\.0\.0|\[::1\])/i.test(process.env.APP_BASE_URL ?? "") ? process.env.APP_BASE_URL! : "")
     || "https://nerve.paruluniversity.ac.in").replace(/\/+$/, ""),
+  /* The RAG behind Ask AI, as the API reaches it: published blogs are added to
+     its knowledge base. Empty (so nothing is sent) unless RAG_API_URL is set or
+     this is the real site — a developer's machine must not feed the live one. */
+  ragApiUrl: (process.env.RAG_API_URL?.trim()
+    || (/^https:\/\/(?!localhost|127\.|0\.0\.0\.0|\[::1\])/i.test(process.env.APP_BASE_URL ?? "")
+      ? `${process.env.APP_BASE_URL!.replace(/\/+$/, "")}/api/rag` : "")).replace(/\/+$/, ""),
   /* Connected AI applications (MCP) — Media Ops only. Both are optional and
      neither is read through requireEnv(): with nothing set they follow
      APP_BASE_URL, which is right for a single-host install behind nginx.
