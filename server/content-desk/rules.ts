@@ -583,14 +583,30 @@ export function ragFileName(b: { id: string; title: string }): string {
   return `Blog - ${title || "Untitled"} - ${b.id.slice(-8)}.txt`;
 }
 
-/** The blog's text under a short heading, so an answer can give the date, the topic and the live link. */
-export function ragDocument(b: { title: string; lead_title: string; domain: string; starts_at: string | Date; published_at: string | Date | null; live_url: string; author_name: string }, text: string): string {
+const RAG_SOURCE_EVERY = 1500;
+
+/**
+ * The blog's text under a short heading, so an answer can give the date, the
+ * topic, the doc's link and the live link. Ask AI reads a document in pieces
+ * and answers from the few that match, so the links are repeated through a
+ * long blog — between paragraphs — and whichever piece it finds can cite them.
+ */
+export function ragDocument(b: { doc_url: string; title: string; lead_title: string; domain: string; starts_at: string | Date; published_at: string | Date | null; live_url: string; author_name: string }, text: string): string {
+  const links = [b.doc_url && `Document: ${b.doc_url}`, b.live_url && `Live blog: ${b.live_url}`].filter(Boolean);
+  const source = `[Source: ${b.title}. ${links.join(" . ")}]`;
+  const body: string[] = [];
+  let since = 0;
+  for (const p of text.replace(/^\uFEFF/, "").replace(/\r\n/g, "\n").trim().split(/\n{2,}/).filter(x => x.trim())) {
+    if (since >= RAG_SOURCE_EVERY) { body.push(source); since = 0; }
+    body.push(p);
+    since += p.length;
+  }
   return [
     b.title,
     `Parul University blog. Topic: ${b.lead_title} (${b.domain}). Event date: ${istDay(b.starts_at)}.${b.published_at ? ` Published: ${istDay(b.published_at)}.` : ""} Reported by ${b.author_name}.`,
-    `Read it at: ${b.live_url}`,
+    ...links,
     "",
-    text.replace(/^\uFEFF/, "").replace(/\r\n/g, "\n").replace(/\n{3,}/g, "\n\n").trim(),
+    body.join("\n\n"),
     "",
   ].join("\n");
 }

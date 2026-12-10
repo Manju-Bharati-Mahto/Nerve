@@ -163,9 +163,16 @@ restart does not lose it. See `contact.ts` and `contactNotice` in `rules.ts`.
 ## 11. Published blogs in Ask AI
 
 Publishing a blog (or correcting its live link) queues it in `cd_rag_documents`.
-Nerve takes its copy of the final doc, puts the title, date and live link above
-the text, and uploads it to the RAG, deleting the earlier version first because
-the RAG keeps every chunk it is given. It signs in with the publisher's own
+Nerve opens the blog's doc from its link and uploads the doc's link and what is
+in it to the RAG, with the title, date and live link. The links are repeated
+through a long blog, because the RAG answers from pieces of a document. The
+earlier version is deleted first, because the RAG keeps every chunk it is given.
+
+A doc shared as "Anyone with the link" is fetched without signing in. A private
+one is fetched through the content team's Google account, so it waits until that
+account is connected and can open it. Google Docs, Word files, PDFs and text
+files can be read. *Fetch the doc again* brings in later edits.
+ It signs in with the publisher's own
 Nerve session, as the Ask AI page does; only the session cookie is passed on and
 the token stays in memory. The blog page shows whether it went in, with *Add to
 Ask AI* to retry. See `rag.ts`.

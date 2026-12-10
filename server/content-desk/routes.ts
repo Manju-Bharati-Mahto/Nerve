@@ -43,7 +43,7 @@ import {
 import { driveFolderLink } from "../outreach-video/drive-connection.js";
 import { parseTab, workbookGrid, driveFileOf, type GridRow, type TabParse } from "./archive-rules.js";
 import {
-  listDocs, getDoc, docContent, retryDoc, docCounts, captureDocuments, createImport, getImport, listImports, importFile,
+  listDocs, getDoc, docContent, retryDoc, docCounts, captureDocuments, wakeCaptures, createImport, getImport, listImports, importFile,
   commitImport, undoImport, queueAllArchiveCopies, listArchive, getArchive, type StoredDoc,
 } from "./store.js";
 
@@ -990,7 +990,9 @@ export function registerContentDeskApi(app: express.Express, { asyncHandler, sen
     if (!u.blogs.write && !u.blogs.publish) return sendError(res, 403, "Only the Content Admin or the publisher adds a blog to Ask AI.");
     const b = await blogFor(res, String(req.params.id)); if (!b) return;
     if (b.status !== "published") return sendError(res, 409, "A blog goes into Ask AI once it is published.");
-    await ragQueue(b.id, req.headers.cookie);
+    // Already there: fetch the doc again, as it is now.
+    const refresh = (await ragState(b.id))?.status === "imported";
+    await ragQueue(b.id, req.headers.cookie, { refresh, by: u.id });
     res.json({ ask_ai: await ragState(b.id) });
   }));
 
@@ -1436,6 +1438,7 @@ export function registerContentDeskApi(app: express.Express, { asyncHandler, sen
     if (!q.code || !q.state || !verifyContentGoogleState(q.state, u.id)) return back(`google_error=${encodeURIComponent("That sign-in link expired. Press Connect again.")}`);
     try {
       const { email } = await completeContentGoogleConnect(q.code, u.id);
+      await wakeCaptures();
       back(`google=${encodeURIComponent(email)}`);
     } catch (err) {
       back(`google_error=${encodeURIComponent(err instanceof Error ? err.message : "Google sign-in failed.")}`);

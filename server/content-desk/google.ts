@@ -20,6 +20,7 @@ import { openSecret, sealSecret } from "../secret-box.js";
 import { DRIVE_FOLDER_MIME, GoogleDriveClient, type OAuthCredentials } from "../integrations/google-drive.js";
 import { driveFolderLink, parseDriveFolderId, shouldRevokePrevious } from "../outreach-video/drive-connection.js";
 import { TRACKER_HEADERS } from "./rules.js";
+import { DOCX_MIME, docxText } from "./docx.js";
 import { exportPlan, MAX_COPY_BYTES, MAX_COPY_TEXT, type GridCell, type GridRow } from "./archive-rules.js";
 
 const AUTH_URL = "https://accounts.google.com/o/oauth2/v2/auth";
@@ -461,6 +462,7 @@ export async function driveCopy(fileId: string): Promise<DriveCopy> {
       out.data = Buffer.from(await (await driveGet(token, `${DRIVE_API}/${id}?alt=media&supportsAllDrives=true`, "download")).arrayBuffer());
       out.dataMime = mimeType;
       if (plan.text) out.text = out.data.toString("utf8").slice(0, MAX_COPY_TEXT);
+      else if (mimeType === DOCX_MIME) out.text = docxText(out.data)?.slice(0, MAX_COPY_TEXT) ?? null;
     }
   } else if (plan.pdf) {
     try {
@@ -480,6 +482,71 @@ export async function driveCopy(fileId: string): Promise<DriveCopy> {
     } catch (e) { if (!out.data) throw e; }
   }
   return out;
+}
+
+/** Only Google's own hosts: a link-shared file is fetched from its id, never from a pasted address. */
+const isGoogleFileHost = (h: string): boolean =>
+  h === "docs.google.com" || h === "drive.google.com" || h === "drive.usercontent.google.com" || h.endsWith(".googleusercontent.com");
+
+/** GETs a public Google address without signing in. Null when Google asks for a sign-in, or there is nothing there. */
+async function publicGet(start: string): Promise<{ data: Buffer; mime: string; name: string | null } | null> {
+  let url = new URL(start);
+  const signal = AbortSignal.timeout(90_000);
+  for (let hop = 0; hop < 6; hop++) {
+    if (url.protocol !== "https:" || !isGoogleFileHost(url.hostname)) return null; // e.g. sent to the sign-in page
+    const res = await fetch(url, { redirect: "manual", signal });
+    const next = res.headers.get("location");
+    if (res.status >= 300 && res.status < 400 && next) { url = new URL(next, url); continue; }
+    const mime = (res.headers.get("content-type") ?? "").split(";")[0].trim().toLowerCase();
+    if (res.status === 429 || res.status >= 500) throw new Error(`Google answered ${res.status}. Trying again later.`);
+    if (!res.ok || mime === "text/html" || !res.body) return null;
+    const parts: Uint8Array[] = []; let size = 0;
+    for await (const part of res.body as unknown as AsyncIterable<Uint8Array>) {
+      size += part.length;
+      if (size > MAX_COPY_BYTES) return null;
+      parts.push(part);
+    }
+    const header = res.headers.get("content-disposition") ?? "";
+    const name = header.match(/filename\*=UTF-8''([^;]+)/i)?.[1] ?? header.match(/filename="([^"]+)"/i)?.[1] ?? null;
+    let plain = name;
+    try { plain = name && decodeURIComponent(name); } catch { /* keep it as it came */ }
+    return { data: Buffer.concat(parts), mime, name: plain?.replace(/\.(txt|pdf|docx)$/i, "") ?? null };
+  }
+  return null;
+}
+
+/** A copy of a file shared as "Anyone with the link" — no Google account needed. Null if it isn't shared that way. */
+export async function publicCopy(fileId: string): Promise<DriveCopy | null> {
+  const id = encodeURIComponent(fileId);
+  const doc = `https://docs.google.com/document/d/${id}/export?format=`;
+  const text = await publicGet(`${doc}txt`);
+  if (text?.mime === "text/plain") {
+    // The text is what matters; a PDF Google won't give does not cost us it.
+    const pdf = await publicGet(`${doc}pdf`).catch(() => null);
+    const isPdf = pdf?.mime === "application/pdf";
+    return {
+      name: text.name ?? "Document", mimeType: "application/vnd.google-apps.document", modifiedTime: null,
+      data: isPdf ? pdf.data : null, dataMime: isPdf ? pdf.mime : null, text: text.data.toString("utf8").slice(0, MAX_COPY_TEXT), note: null,
+    };
+  }
+  const file = await publicGet(`https://drive.google.com/uc?export=download&id=${id}`);
+  if (!file) return null;
+  const mime = file.mime === "application/octet-stream" && file.data.subarray(0, 5).toString("latin1") === "%PDF-" ? "application/pdf" : file.mime;
+  return {
+    name: file.name ?? "Document", mimeType: mime, modifiedTime: null, data: file.data, dataMime: mime,
+    text: (mime === "text/plain" ? file.data.toString("utf8") : docxText(file.data))?.slice(0, MAX_COPY_TEXT) ?? null, note: null,
+  };
+}
+
+/** Opens a doc from its link: through the content team's account, or as anyone can when it is shared by link. */
+export async function fetchDoc(fileId: string): Promise<DriveCopy> {
+  try { return await driveCopy(fileId); }
+  catch (e) {
+    if (!(e instanceof ContentGoogleError) && !(e instanceof DriveCopyRefused)) throw e;
+    const open = await publicCopy(fileId);
+    if (open) return open;
+    throw e;
+  }
 }
 
 /**

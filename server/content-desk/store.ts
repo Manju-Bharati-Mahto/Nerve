@@ -21,7 +21,7 @@ import { pool } from "../db.js";
 import {
   archiveDocKind, driveFileOf, entrySummary, type ArchiveCell, type ArchiveEntry, type DocKind, type TabParse,
 } from "./archive-rules.js";
-import { ContentGoogleError, DriveCopyRefused, driveCopy } from "./google.js";
+import { ContentGoogleError, DriveCopyRefused, fetchDoc } from "./google.js";
 
 export async function bootstrapStore(): Promise<void> {
   await pool.query(`
@@ -220,13 +220,19 @@ const MAX_ATTEMPTS = 6;
 let capturing: Promise<{ stored: number; failed: number }> | null = null;
 
 /**
- * Exports waiting copies from Google. One run at a time; stops quietly when
- * the content team's Google account isn't connected (the copies wait).
+ * Fetches waiting copies from Google. One run at a time. A doc the content
+ * team's account would be needed for waits until that account is connected.
  */
-export function captureDocuments(limit = 40, copy: typeof driveCopy = driveCopy): Promise<{ stored: number; failed: number }> {
+export function captureDocuments(limit = 40, copy: typeof fetchDoc = fetchDoc): Promise<{ stored: number; failed: number }> {
   if (capturing) return capturing;
   capturing = runCapture(limit, copy).finally(() => { capturing = null; });
   return capturing;
+}
+
+/** The content team's Google account was just connected: everything that was waiting for it can go now. */
+export async function wakeCaptures(): Promise<void> {
+  await pool.query(`UPDATE cd_documents SET next_try_at = NOW() WHERE status = 'pending' AND drive_file_id IS NOT NULL`);
+  captureSoon();
 }
 
 /** Right after a hand-off, so the copy is taken while the doc is as it was handed in. */
@@ -234,7 +240,7 @@ export function captureSoon(): void {
   setTimeout(() => { captureDocuments(15).catch(e => console.error("Content Desk copies failed:", e)); }, 300).unref?.();
 }
 
-async function runCapture(limit: number, copy: typeof driveCopy): Promise<{ stored: number; failed: number }> {
+async function runCapture(limit: number, copy: typeof fetchDoc): Promise<{ stored: number; failed: number }> {
   let stored = 0; let failed = 0;
   const { rows } = await pool.query(
     `SELECT id, drive_file_id, attempts FROM cd_documents
@@ -264,7 +270,11 @@ async function runCapture(limit: number, copy: typeof driveCopy): Promise<{ stor
           c.data?.length ?? (c.text ? Buffer.byteLength(c.text) : null), c.data, c.text, c.note]);
       stored++;
     } catch (e) {
-      if (e instanceof ContentGoogleError) break; // not connected: everything waits
+      if (e instanceof ContentGoogleError) { // not connected, and not shared by link: it waits, without using up its tries
+        await pool.query(`UPDATE cd_documents SET next_try_at = NOW() + INTERVAL '30 minutes', note = $2 WHERE id = $1`,
+          [d.id, "Waiting for access: share the doc as “Anyone with the link can view”, or connect the content team's Google account."]);
+        continue;
+      }
       const permanent = e instanceof DriveCopyRefused || d.attempts + 1 >= MAX_ATTEMPTS;
       await pool.query(
         `UPDATE cd_documents SET attempts = attempts + 1, note = $2,

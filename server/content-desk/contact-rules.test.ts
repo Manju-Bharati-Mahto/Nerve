@@ -1,5 +1,7 @@
 // @vitest-environment node
 import { describe, expect, it } from "vitest";
+import { Document, Packer, Paragraph } from "docx";
+import { docxText } from "./docx.js";
 import { contactNotice, ragDocument, ragFileName } from "./rules.js";
 
 const NOW = new Date("2026-12-10T06:00:00Z");
@@ -49,10 +51,29 @@ describe("a blog in Ask AI", () => {
     expect(ragFileName({ id: "cdblog-12345678", title: "PU & MIT: a ../new/ MoU!" })).toBe("Blog - PU MIT a new MoU - 12345678.txt");
     expect(ragFileName({ id: "cdblog-12345678", title: "ગુજરાતી" })).toBe("Blog - Untitled - 12345678.txt");
   });
-  it("carries its date, topic and live link", () => {
-    const t = ragDocument({ title: "A new MoU", lead_title: "MoU signing", domain: "MoU", starts_at: "2026-12-01T05:00:00Z", published_at: "2026-12-03T05:00:00Z", live_url: "https://example.org/mou", author_name: "Asha" }, "﻿First.\r\n\r\n\r\n\r\nSecond.");
-    expect(t).toContain("Read it at: https://example.org/mou");
+  const blog = { title: "A new MoU", doc_url: "https://docs.google.com/document/d/abc/edit", lead_title: "MoU signing", domain: "MoU", starts_at: "2026-12-01T05:00:00Z", published_at: "2026-12-03T05:00:00Z", live_url: "https://example.org/mou", author_name: "Asha" };
+  it("carries the doc's link, the live link, the date and what is in the doc", () => {
+    const t = ragDocument(blog, "\uFEFFFirst.\r\n\r\n\r\n\r\nSecond.");
+    expect(t).toContain("Document: https://docs.google.com/document/d/abc/edit");
+    expect(t).toContain("Live blog: https://example.org/mou");
     expect(t).toContain("Event date: 2026-12-01. Published: 2026-12-03.");
     expect(t).toContain("First.\n\nSecond.");
+  });
+  it("repeats the links through a long blog, between paragraphs, so every piece can cite them", () => {
+    const paragraphs = Array.from({ length: 12 }, (_, i) => `Paragraph ${i} ${"word ".repeat(100)}`.trim());
+    const t = ragDocument(blog, paragraphs.join("\n\n"));
+    expect(t.split(blog.doc_url).length - 1).toBeGreaterThanOrEqual(3);
+    for (const p of paragraphs) expect(t).toContain(p);
+    expect(ragDocument({ ...blog, doc_url: "" }, "Short.")).not.toContain("Document:");
+  });
+});
+
+describe("docxText", () => {
+  it("reads the words out of a Word file", async () => {
+    const d = new Document({ sections: [{ children: [new Paragraph("R&D at PU"), new Paragraph("Second <line>")] }] });
+    expect(docxText(await Packer.toBuffer(d))).toBe("R&D at PU\nSecond <line>");
+  });
+  it("is null for anything else", () => {
+    expect(docxText(Buffer.from("%PDF-1.4"))).toBeNull();
   });
 });

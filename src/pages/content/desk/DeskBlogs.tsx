@@ -299,15 +299,15 @@ function BlogPane({ id, me, reviewers, onChanged }: { id: string; me: DeskUser; 
           <div className="flex items-center gap-2 flex-wrap text-xs text-emerald-900 dark:text-emerald-200 pt-1">
             <Sparkles className="w-3.5 h-3.5" />
             <span>
-              {askAi?.status === 'imported' ? `In Ask AI since ${fmtWhen(askAi.imported_at)}.`
+              {askAi?.status === 'imported' ? `In Ask AI since ${fmtWhen(askAi.imported_at)}: the doc's link and what is in it.`
                 : askAi?.status === 'failed' ? `Not in Ask AI. ${askAi.note ?? ''}`
                 : askAi ? (askAi.note ?? 'Being added to Ask AI…')
                 : 'Not in Ask AI yet.'}
             </span>
-            {askAi?.status !== 'imported' && (me.blogs.write || me.blogs.publish) && (
+            {(me.blogs.write || me.blogs.publish) && (
               <button type="button" className={btn.small} disabled={busy}
-                onClick={() => desk.addToAskAi(blog.id).then(setAskAi).catch(e => setError(e instanceof Error ? e.message : 'Could not add it.'))}>
-                {askAi?.status === 'failed' ? 'Try again' : 'Add to Ask AI'}
+                onClick={() => desk.addToAskAi(blog.id).then(s => { setAskAi(s); loadCopies() }).catch(e => setError(e instanceof Error ? e.message : 'Could not add it.'))}>
+                {askAi?.status === 'imported' ? 'Fetch the doc again' : askAi?.status === 'failed' ? 'Try again' : 'Add to Ask AI'}
               </button>
             )}
           </div>
