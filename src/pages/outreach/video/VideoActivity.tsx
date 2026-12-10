@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
+import { usePersistedState } from '@/hooks/usePersistedState'
 import { Link } from 'react-router-dom'
 import { History, Film, Calendar, Search, X } from 'lucide-react'
 import {
@@ -21,11 +22,11 @@ export default function VideoActivity() {
 
   const [entries, setEntries] = useState<FeedEntry[]>([])
   const [actors, setActors] = useState<ActivityActor[]>([])
-  const [text, setText] = useState('')
-  const [userId, setUserId] = useState('')
-  const [subject, setSubject] = useState<'' | 'video' | 'event'>('')
-  const [from, setFrom] = useState('')
-  const [to, setTo] = useState('')
+  const [text, setText] = usePersistedState('video.activity.text', '')
+  const [userId, setUserId] = usePersistedState('video.activity.user', '')
+  const [subject, setSubject] = usePersistedState<'' | 'video' | 'event'>('video.activity.subject', '')
+  const [from, setFrom] = usePersistedState('video.activity.from', '')
+  const [to, setTo] = usePersistedState('video.activity.to', '')
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<LoadFailure | null>(null)
 

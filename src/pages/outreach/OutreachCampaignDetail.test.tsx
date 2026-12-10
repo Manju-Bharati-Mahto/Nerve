@@ -38,7 +38,16 @@ vi.mock('@/lib/outreach-access', () => ({
   useCanEditPosts: () => viewer.edit,
   useIsOutreachAdmin: () => viewer.admin,
   useOutreachAccess: () => ({ access: { admin: viewer.admin, configured: true, tabs: {}, scope: { kind: 'all' } }, loading: false }),
+  listOutreachAccessUsers: async () => team,
 }))
+
+/* The outreach team, as the admin-only users list returns it. */
+const team = [
+  { id: 'u-guj', name: 'Gujarat Lead', email: 'g@x', role: 'outreach_state_user', active: true, admin: false,
+    configured: true, tabs: {}, allStates: false, states: ['Gujarat'] },
+  { id: 'u-mh', name: 'Maharashtra Lead', email: 'm@x', role: 'outreach_state_user', active: true, admin: false,
+    configured: true, tabs: {}, allStates: false, states: ['Maharashtra'] },
+]
 
 // recharts' ResponsiveContainer needs it; jsdom has none.
 globalThis.ResizeObserver ??= class { observe() {} unobserve() {} disconnect() {} } as unknown as typeof ResizeObserver
@@ -88,6 +97,17 @@ describe('OutreachCampaignDetail', () => {
     expect(posts.value).toBe('1')
     expect(stories.value).toBe('100000')
     expect(reels.value).toBe('0')
+  })
+
+  // Management sees each assigned person's own part, not the campaign total.
+  it('shows management each assigned user\'s part of the campaign', async () => {
+    renderDetail()
+    expect(await screen.findByText('Progress by assigned user')).toBeTruthy()
+    expect(await screen.findByText('Gujarat Lead')).toBeTruthy()
+    // 2 of the 4 budgeted posts are live on the Gujarat page.
+    expect(screen.getByText('2/4 · 50%')).toBeTruthy()
+    // Nobody else has a page in this campaign, so nobody else is listed.
+    expect(screen.queryByText('Maharashtra Lead')).toBeNull()
   })
 
   // Account Tabs requirements: View on Campaigns shows the campaign, and nothing that changes it.

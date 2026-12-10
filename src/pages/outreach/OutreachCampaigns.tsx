@@ -1,4 +1,5 @@
 import { useMemo, useRef, useState } from 'react'
+import { usePersistedState } from '@/hooks/usePersistedState'
 import { Link, useNavigate } from 'react-router-dom'
 import { Send, Plus, Search, X, ChevronRight, Filter as FilterIcon, Trash2, Upload, CheckCircle, AlertCircle, ArrowDown } from 'lucide-react'
 import {
@@ -32,13 +33,13 @@ export default function OutreachCampaigns() {
   // View on Campaigns shows them; Edit creates, imports and deletes (the server decides the same).
   const canEdit = useCanEditTab('campaigns')
   const navigate = useNavigate()
-  const [view, setView] = useState<'cards' | 'table' | 'state'>('cards')
-  const [search, setSearch] = useState('')
-  const [status, setStatus] = useState<CampaignStatus | ''>('')
+  const [view, setView] = usePersistedState<'cards' | 'table' | 'state'>('outreach.campaigns.view', 'cards')
+  const [search, setSearch] = usePersistedState('outreach.campaigns.search', '')
+  const [status, setStatus] = usePersistedState<CampaignStatus | ''>('outreach.campaigns.status', '')
   // PRD 6.7 — state-wise drill-down. `stateFilter` narrows the campaign list to
   // one state; `stateSort` ranks the state rollup by reach or engagement.
-  const [stateFilter, setStateFilter] = useState('')
-  const [stateSort, setStateSort] = useState<'reach' | 'engagement'>('reach')
+  const [stateFilter, setStateFilter] = usePersistedState('outreach.campaigns.state', '')
+  const [stateSort, setStateSort] = usePersistedState<'reach' | 'engagement'>('outreach.campaigns.stateSort', 'reach')
   const [creating, setCreating] = useState(false)
   const [importing, setImporting] = useState(false)
   // Campaign whose "add live posts" dialog is currently open. Set when the
@@ -224,7 +225,7 @@ export default function OutreachCampaigns() {
               {/* Progress */}
               <div className="mb-2">
                 <div className="flex items-center justify-between mb-1">
-                  <span className="text-[10px] uppercase tracking-widest text-muted-foreground">Post completion</span>
+                  <span className="text-[10px] uppercase tracking-widest text-muted-foreground">Post completion{scoped ? ' · my part' : ''}</span>
                   <span className="text-xs font-mono tabular-nums text-foreground">{Math.round((scoped ? scoped.pct : m.pctConsumed) * 100)}%</span>
                 </div>
                 <div className="h-1.5 rounded-full bg-muted overflow-hidden">

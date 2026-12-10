@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { usePersistedState } from '@/hooks/usePersistedState'
 import { Link } from 'react-router-dom'
 import {
   Film, Upload, Send, AlertCircle, Loader2, X, CheckCircle2, CloudOff, RotateCcw,
@@ -8,7 +9,7 @@ import {
   getVideoConfig, listVideos, uploadVideo, submitVideo, startRevision,
   createUploadSession, completeUpload, cancelUpload, driveProblemOf,
   loadPendingFinish, storePendingFinish, type PendingFinish,
-  listCampaigns, listSocialPages, type Campaign,
+  listSocialPages,
   STATUS_STYLE, formatBytes, formatWhen,
   type VideoRecord, type VideoStatus, type VideoUploadFields, type DriveErrorCode,
 } from '@/lib/outreach-video-data'
@@ -57,7 +58,7 @@ export default function VideoMyVideos() {
   const [uploading, setUploading] = useState(false)
   /* A filter is one of §12's groups rather than a raw status: "Approved" to
      an editor means it passed review, whatever happened next. */
-  const [filter, setFilter] = useState<EditorFilter>('all')
+  const [filter, setFilter] = usePersistedState<EditorFilter>('video.myVideos.filter', 'all')
 
   const refresh = useCallback(async () => {
     try {
@@ -332,11 +333,9 @@ function UploadDialog({ onClose, onDone, directUpload, uploading, setUploading }
 }) {
   const [file, setFile] = useState<File | null>(null)
   const [client, setClient] = useState('')
-  /* §3 — the campaign and the pages it posts to. Campaigns are records now
-     (§17), so this is a choice rather than typing a name; the free-text box
-     below stays for work that belongs to no campaign. */
-  const [campaigns, setCampaigns] = useState<Campaign[]>([])
-  const [campaignId, setCampaignId] = useState('')
+  /* The editor names the client / project; it decides the Drive folder.
+     There is no campaign choice here any more — campaigns are picked later in
+     the workflow, not by the editor at upload time. */
   const [pageIds, setPageIds] = useState<string[]>([])
   const [pages, setPages] = useState<Array<{ id: string; handle: string; platform: string }>>([])
   // FR-04 — filter the page list (500+ entries) by handle/platform.
@@ -368,7 +367,6 @@ function UploadDialog({ onClose, onDone, directUpload, uploading, setUploading }
   const sessionRef = useRef<string | null>(null)
 
   useEffect(() => {
-    void listCampaigns().then(r => setCampaigns(r.campaigns)).catch(() => setCampaigns([]))
     void listSocialPages().then(r => setPages(r.pages)).catch(() => setPages([]))
   }, [])
 
@@ -383,19 +381,12 @@ function UploadDialog({ onClose, onDone, directUpload, uploading, setUploading }
   }, [uploading])
   useEffect(() => () => abortRef.current?.abort(), [])
 
-  const chosenCampaign = campaigns.find(c => c.id === campaignId) ?? null
-  /* Only the pages this campaign posts to (§7/§8). A campaign that names none
-     offers all of them rather than nothing, because an empty list reads as a
-     broken form rather than as a campaign nobody has configured. */
-  const offeredPages = chosenCampaign?.socialPageIds.length
-    ? pages.filter(p => chosenCampaign.socialPageIds.includes(p.id))
-    : pages
+  const offeredPages = pages
 
-  /* §9 required fields — either a chosen campaign or a typed name identifies
-     it. Finishing a file already in Drive needs none of them: they went with
+  /* §9 required fields — the client / project name identifies it. Finishing a file already in Drive needs none of them: they went with
      it, and after a reopen the form is empty anyway. */
   const canSubmit = !uploading
-    && (!!pendingFinish || (!!file && !!(campaignId || client.trim()) && !!title.trim() && !!caption.trim()))
+    && (!!pendingFinish || (!!file && !!client.trim() && !!title.trim() && !!caption.trim()))
   const fileProblem = file ? checkVideoFile(file) : null
 
   function onPickFile(picked: File | null) {
@@ -459,7 +450,7 @@ function UploadDialog({ onClose, onDone, directUpload, uploading, setUploading }
 
     const fields: VideoUploadFields = {
       client: client.trim(),
-      campaignId: campaignId || null,
+      campaignId: null,
       socialPageIds: pageIds,
       title: title.trim(),
       caption: caption.trim(),
@@ -559,8 +550,8 @@ function UploadDialog({ onClose, onDone, directUpload, uploading, setUploading }
             <h2 className="text-base font-serif text-foreground">Upload video</h2>
             <p className="text-xs text-muted-foreground">
               {directUpload
-                ? 'The file goes straight from your computer to the campaign\'s Google Drive folder and is named automatically.'
-                : 'The file is stored in the campaign\'s Google Drive folder and named automatically.'}
+                ? 'The file goes straight from your computer to the project\'s Google Drive folder and is named automatically.'
+                : 'The file is stored in the project\'s Google Drive folder and named automatically.'}
               {' '}Its caption, description and remarks are saved with the file in Drive.
             </p>
           </div>
@@ -592,26 +583,13 @@ function UploadDialog({ onClose, onDone, directUpload, uploading, setUploading }
                 )}
               </div>
               <div>
-                <label className="hub-label">Campaign *</label>
-                <select className="hub-input" value={campaignId}
-                  onChange={e => { setCampaignId(e.target.value); setPageIds([]) }}>
-                  <option value="">— pick a campaign —</option>
-                  {campaigns.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
-                </select>
+                <label className="hub-label">Client / project *</label>
+                <input className="hub-input" value={client} onChange={e => setClient(e.target.value)}
+                  placeholder="Diwali Campaign" />
                 <p className="text-[11px] text-muted-foreground mt-1">
-                  The campaign decides where the file is filed in Drive and what it is called.
+                  Decides the Drive folder the file is filed in and what it is called. The folder is created if it doesn't exist.
                 </p>
               </div>
-              {!campaignId && (
-                <div>
-                  <label className="hub-label">…or type a client / project *</label>
-                  <input className="hub-input" value={client} onChange={e => setClient(e.target.value)}
-                    placeholder="Diwali Campaign" />
-                  <p className="text-[11px] text-muted-foreground mt-1">
-                    For work that belongs to no campaign. Its Drive folder is created if it doesn't exist.
-                  </p>
-                </div>
-              )}
               {offeredPages.length > 0 && (
                 <div>
                   <label className="hub-label">Social media page(s)</label>

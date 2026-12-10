@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
+import { usePersistedState } from '@/hooks/usePersistedState'
 import { UserPlus, AlertCircle, Search, X, Trash2, Ban, RotateCcw, SlidersHorizontal } from 'lucide-react'
 import { listWorkflowUsers, addWorkflowUser, formatWhen, type VideoRole } from '@/lib/outreach-video-data'
 import { useAuth } from '@/hooks/useAuth'
@@ -81,7 +82,7 @@ export default function VideoUsers() {
   const assignable = rolesFor(actorRole)
   const [users, setUsers] = useState<OutreachAccessUser[]>([])
   const [lastActivity, setLastActivity] = useState<Map<string, string | null | undefined>>(new Map())
-  const [query, setQuery] = useState('')
+  const [query, setQuery] = usePersistedState('video.users.query', '')
   const [loading, setLoading] = useState(true)
   const [loadError, setLoadError] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)

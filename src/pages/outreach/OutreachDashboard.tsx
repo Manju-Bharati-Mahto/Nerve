@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react'
+import { usePersistedState } from '@/hooks/usePersistedState'
 import { Link } from 'react-router-dom'
 import {
   Megaphone, Send, Calendar as CalendarIcon, BarChart3, FileText, Users, Sparkles,
@@ -34,8 +35,8 @@ export default function OutreachDashboard() {
   // Sync and Refresh reach are paid Apify runs: the outreach manager's, as on the server.
   const isAdmin = useIsOutreachAdmin()
   const allStatesLabel = useAllStatesLabel()
-  const [range, setRange] = useState<Range>('30d')
-  const [stateFilter, setStateFilter] = useState('')
+  const [range, setRange] = usePersistedState<Range>('outreach.dashboard.range', '30d')
+  const [stateFilter, setStateFilter] = usePersistedState('outreach.dashboard.state', '')
   const [syncing, setSyncing] = useState(false)
   const [refreshing, setRefreshing] = useState(false)
   const [syncErr, setSyncErr] = useState<string | null>(null)
