@@ -49,7 +49,30 @@ export const STATUS_TONE: Record<ReportStatus, string> = {
   sent: 'bg-teal-100 text-teal-800',
 }
 
-export interface DeskUser { id: string; name: string; role: string; team: string | null; manager: boolean }
+export type DeskPermission = 'board' | 'assign' | 'review' | 'approve' | 'tracker' | 'settings'
+export type DeskPermissions = Record<DeskPermission, boolean>
+export type DeskRole = 'content_admin' | 'team_lead' | 'member'
+export const DESK_ROLE_LABEL: Record<DeskRole, string> = { content_admin: 'Content Admin', team_lead: 'Team Lead', member: 'Member' }
+
+/** What each permission lets the Team Lead do — shown as the toggles in Desk settings. */
+export const PERMISSION_INFO: Array<{ key: DeskPermission; label: string; hint: string }> = [
+  { key: 'board', label: 'Desk overview', hint: 'The Desk page: today, overdue, double-bookings and the on-time board. Also gets the 9:00 digest and overdue escalations.' },
+  { key: 'assign', label: 'Plan and assign', hint: 'Assign people to leads, set priority, drop or delete leads, create event series. Gets new-lead notices.' },
+  { key: 'review', label: 'Review and send back', hint: 'Open submitted reports, correct them, send them back with a note, release a held series. Gets "report in" notices.' },
+  { key: 'approve', label: 'Approve', hint: 'Final sign-off on the review checklist.' },
+  { key: 'tracker', label: 'Photos and tracker', hint: 'Mark photos, send approved reports to the PU internal tracker.' },
+  { key: 'settings', label: 'Desk settings', hint: 'Report deadline, the lead link and the Google connection. Never this permission list itself.' },
+]
+
+export interface DeskUser {
+  id: string; name: string; role: string; team: string | null
+  desk_role: DeskRole
+  /** Content Admin or Team Lead — may read everyone's reports. */
+  manager: boolean
+  can: DeskPermissions
+  /** The blog pipeline: the Content Admin writes; blog reviewers and publishers are named in Desk settings. */
+  blogs: { write: boolean; review: boolean; publish: boolean }
+}
 export interface DeskMe {
   user: DeskUser; domains: string[]; report_hours: number
   google: { connected: boolean; photos: boolean; tracker: boolean }
@@ -85,6 +108,8 @@ export const CHECKLIST: Array<[keyof ReviewChecklist, string]> = [
 export interface Report {
   id: string; assignment_id: string; lead_id: string; author_id: string; author_name: string
   headline: string; body: string; submitted_body: string | null; people: Person[]; links: string[]
+  /** The report itself: a Google Doc / Drive link, or an uploaded PDF (file_name). */
+  doc_url: string; file_name: string | null; file_size: number | null; blog_count: number
   status: ReportStatus; due_at: string; first_submitted_at: string | null; submitted_at: string | null
   sent_back_count: number; reviewer_id: string | null; reviewer_name: string | null; review_note: string
   checklist: Partial<ReviewChecklist>; approved_at: string | null
@@ -95,6 +120,123 @@ export interface Report {
   series_hold: boolean | null; series_released: boolean | null
   role: AssignmentRole; slot_start: string | null; slot_end: string | null
 }
+export type BlogStatus = 'writing' | 'in_review' | 'changes_requested' | 'reviewed' | 'published'
+export const BLOG_STATUS_LABEL: Record<BlogStatus, string> = {
+  writing: 'Writing', in_review: 'With reviewer', changes_requested: 'Back to writer', reviewed: 'To publish', published: 'Published',
+}
+export const BLOG_STATUS_TONE: Record<BlogStatus, string> = {
+  writing: 'bg-muted text-muted-foreground',
+  in_review: 'bg-violet-100 text-violet-700',
+  changes_requested: 'bg-amber-100 text-amber-800',
+  reviewed: 'bg-blue-100 text-blue-700',
+  published: 'bg-emerald-100 text-emerald-700',
+}
+export interface Blog {
+  id: string; report_id: string; title: string; doc_url: string
+  writer_id: string | null; writer_name: string | null
+  reviewer_id: string | null; reviewer_name: string | null
+  publisher_id: string | null; publisher_name: string | null
+  status: BlogStatus; review_note: string
+  submitted_at: string | null; reviewed_at: string | null; published_at: string | null
+  live_url: string; medium_url: string; version: number; created_at: string; updated_at: string
+  report_headline: string; lead_title: string; domain: string; starts_at: string; author_name: string
+  photo_folder_url: string | null
+}
+export interface HistoryEvent {
+  id: string; kind: 'activity' | 'comment'; at: string; action: string; actor_name: string | null
+  detail: Record<string, unknown>; report_id: string | null; blog_id: string | null
+  next: { id: string; action: string; actor_name: string | null; detail: Record<string, unknown>; at: string; hours: number } | null
+  waiting_hours: number | null
+}
+export interface TopicHistory {
+  lead: { id: string; title: string; starts_at: string; domain: string; venue: string; status: LeadStatus }
+  reports: Record<string, string>; blogs: Record<string, string>; events: HistoryEvent[]
+  documents: StoredDoc[]
+}
+
+/* Copies kept in Nerve at each hand-off (server/content-desk/store.ts). */
+export type DocKind = 'raw_report' | 'report_note' | 'blog_draft' | 'blog_reviewed' | 'blog_final' | 'other'
+export const DOC_KIND_LABEL: Record<DocKind, string> = {
+  raw_report: 'Raw report', report_note: "Reporter's note", blog_draft: 'Blog draft',
+  blog_reviewed: 'Reviewed blog', blog_final: 'Published blog', other: 'Linked file',
+}
+export type DocStatus = 'pending' | 'stored' | 'failed' | 'link'
+export interface StoredDoc {
+  id: number; lead_id: string | null; report_id: string | null; blog_id: string | null; archive_id: number | null; activity_id: number | null
+  kind: DocKind; label: string; version: number; title: string
+  source_url: string | null; source_mime: string | null; source_modified_at: string | null
+  mime: string | null; size: number | null; has_text: boolean
+  status: DocStatus; note: string | null; attempts: number
+  created_at: string; captured_at: string | null; created_by_name: string | null
+}
+
+/* Past work: the old tracker sheet (server/content-desk/archive-rules.ts). */
+export type ArchiveRole = 'topic' | 'raw' | 'draft' | 'photos' | 'live' | 'status' | 'medium' | 'other'
+export const ARCHIVE_ROLE_LABEL: Record<ArchiveRole, string> = {
+  topic: 'Topic', raw: 'Raw report', draft: 'Blog draft', photos: 'Photos', live: 'Live blog', status: 'Status', medium: 'Medium', other: 'Other',
+}
+export interface ArchiveCell { role: ArchiveRole; label: string; text: string; url: string | null; by: string | null; row: number }
+export interface ArchiveEntryPreview { key: string; tab: string; row: number; topic: string; status: string; cells: ArchiveCell[]; rows: number }
+export interface ArchiveRow {
+  id: number; tab: string; row_no: number; topic: string; status: string; cells: ArchiveCell[]
+  raw_url: string | null; live_url: string | null; live_text: string | null; medium_url: string | null; photos_url: string | null
+  writers: string[]; import_id: number | null; updated_at: string; copies: Record<DocStatus, number>
+}
+export interface ArchiveImport {
+  id: number; source: 'file' | 'google'; name: string; sheet_url: string | null; status: 'preview' | 'imported' | 'undone'
+  tabs: string[]; added: number; updated: number; copies: boolean; created_at: string; imported_at: string | null
+  created_by_name: string | null; has_file: boolean; entries?: number
+}
+export interface ArchiveTabPreview {
+  tab: string; header_row: number | null; skipped: number; entries: number; rows: number; links: number; google_files: number
+  columns: { index: number; header: string; role: ArchiveRole; by: string | null }[]
+  sample: ArchiveEntryPreview[]
+}
+export interface ArchivePage {
+  rows: ArchiveRow[]; total: number; page: number; per: number
+  tabs: { tab: string; n: number }[]; writers: string[]
+  copies: Record<DocStatus, number>; imports: ArchiveImport[]; can_import: boolean
+}
+export type BoardStage = 'unassigned' | 'reporting' | 'lead_review' | 'admin' | 'blog_review' | 'publisher' | 'live' | 'dropped'
+export const BOARD_STAGES: BoardStage[] = ['unassigned', 'reporting', 'lead_review', 'admin', 'blog_review', 'publisher', 'live', 'dropped']
+export const BOARD_STAGE_LABEL: Record<BoardStage, string> = {
+  unassigned: 'Not assigned', reporting: 'With reporter', lead_review: 'With Content Lead', admin: 'With Content Admin',
+  blog_review: 'Blog review', publisher: 'With publisher', live: 'Live', dropped: 'Dropped',
+}
+export const BOARD_STAGE_TONE: Record<BoardStage, string> = {
+  unassigned: 'bg-amber-100 text-amber-800',
+  reporting: 'bg-sky-100 text-sky-800',
+  lead_review: 'bg-violet-100 text-violet-700',
+  admin: 'bg-blue-100 text-blue-700',
+  blog_review: 'bg-fuchsia-100 text-fuchsia-700',
+  publisher: 'bg-orange-100 text-orange-800',
+  live: 'bg-emerald-100 text-emerald-700',
+  dropped: 'bg-muted text-muted-foreground',
+}
+export type BoardColumn = 'date' | 'topic' | 'stage' | 'reporter' | 'due' | 'report' | 'lead_review' | 'photos' | 'blog' | 'blog_review' | 'publish' | 'row'
+export interface BoardRow {
+  key: string; lead_id: string; report_id: string | null; blog_id: string | null; continuation: boolean
+  lead: { title: string; domain: string; venue: string; starts_at: string; priority: Priority; status: LeadStatus; source: LeadSource; by: string | null; series: string | null }
+  report: {
+    id: string; author_id: string; author_name: string; role: AssignmentRole; status: ReportStatus; headline: string
+    due_at: string; submitted_at: string | null; first_submitted_at: string | null; doc_url: string; file_name: string | null
+    reviewer_id: string | null; reviewer_name: string | null; sent_back_count: number; approved_at: string | null
+    photo_count: number; no_photos: boolean; photo_folder_url: string | null; sent_at: string | null; late: boolean
+  } | null
+  blog: {
+    id: string; title: string; doc_url: string; status: BlogStatus; writer_name: string | null; reviewer_name: string | null
+    publisher_name: string | null; submitted_at: string | null; reviewed_at: string | null; published_at: string | null
+    live_url: string; medium_url: string
+  } | null
+  stage: BoardStage; owner: string; owner_id: string | null; since: string | null
+}
+export interface BoardComment {
+  id: number; lead_id: string; row_key: string; column_key: BoardColumn; body: string
+  author_id: string | null; author_name: string | null; created_at: string; resolved_at: string | null; resolved_by_name: string | null
+}
+
+export interface MemberRoles extends DeskPerson { blog_reviewer: boolean; publisher: boolean }
+
 export interface Photo { id: string; report_id: string; name: string; mime: string; size: number | null; credit: string; uploaded_by_name: string | null; created_at: string }
 export interface ActivityItem { id: number; action: string; detail: Record<string, unknown>; at: string; actor_name: string | null; report_id: string | null }
 export interface Series { id: string; name: string; domain: string; starts_on: string | null; ends_on: string | null; hold_reports: boolean; released: boolean; submitted: number; total: number; complete: boolean }
@@ -105,6 +247,8 @@ export interface PersonStats {
   overdue_open: number; sent_back: number; on_time_rate: number | null; avg_hours_to_submit: number | null
 }
 export interface DeskSummary {
+  pipeline: Record<BoardStage, number>
+  published: Blog[]
   counts: { new_leads: number; sessions_today: number; due_24h: number; overdue: number; to_review: number; approved: number; sent_7d: number }
   today: Lead[]; upcoming: Lead[]; overdue: Report[]
   clashes: Array<{ user_name: string; day: string; items: string[]; overlap: boolean }>
@@ -149,8 +293,15 @@ export const desk = {
   approvedReports: () => call<{ reports: Report[] }>(`${D}/reports?scope=photos`).then(r => r.reports),
   sentReports: () => call<{ reports: Report[] }>(`${D}/reports?scope=sent`).then(r => r.reports),
   report: (id: string) => call<{ report: Report; photos: Photo[]; activity: ActivityItem[]; hold: { held: boolean; submitted: number; total: number } }>(`${D}/reports/${encodeURIComponent(id)}`),
-  saveReport: (id: string, t: { headline: string; body: string; people: Person[]; links: string[]; version: number }) =>
+  saveReport: (id: string, t: { headline: string; body: string; people: Person[]; links: string[]; doc_url: string; version: number }) =>
     put<{ report: Report }>(`${D}/reports/${encodeURIComponent(id)}`, t).then(r => r.report),
+  uploadReportFile: (id: string, file: File) => {
+    const form = new FormData()
+    form.append('file', file)
+    return call<{ report: Report }>(`${D}/reports/${encodeURIComponent(id)}/file`, { method: 'POST', body: form }).then(r => r.report)
+  },
+  removeReportFile: (id: string) => call<{ report: Report }>(`${D}/reports/${encodeURIComponent(id)}/file`, { method: 'DELETE' }).then(r => r.report),
+  reportFileUrl: (id: string) => `${API}${D}/reports/${encodeURIComponent(id)}/file`,
   submit: (id: string) => post<{ report: Report; hold: { held: boolean; submitted: number; total: number } }>(`${D}/reports/${encodeURIComponent(id)}/submit`),
   startReview: (id: string) => post<{ report: Report }>(`${D}/reports/${encodeURIComponent(id)}/review`).then(r => r.report),
   approve: (id: string, checklist: Partial<ReviewChecklist>) => post<{ report: Report }>(`${D}/reports/${encodeURIComponent(id)}/approve`, { checklist }).then(r => r.report),
@@ -167,11 +318,57 @@ export const desk = {
   trackerRow: (id: string) => call<{ row: string[] }>(`${D}/reports/${encodeURIComponent(id)}/tracker-row`).then(r => r.row),
   send: (id: string, manual = false) => post<{ report: Report }>(`${D}/reports/${encodeURIComponent(id)}/send`, { manual }).then(r => r.report),
 
+  blogs: () => call<{ blogs: Blog[]; ready: Report[]; reviewers: DeskPerson[] }>(`${D}/blogs`),
+  blog: (id: string) => call<{ blog: Blog; documents: StoredDoc[] }>(`${D}/blogs/${encodeURIComponent(id)}`).then(r => r.blog),
+  blogWithCopies: (id: string) => call<{ blog: Blog; documents: StoredDoc[] }>(`${D}/blogs/${encodeURIComponent(id)}`),
+  blogsFor: (reportId: string) => call<{ blogs: Blog[] }>(`${D}/blogs?report_id=${encodeURIComponent(reportId)}`).then(r => r.blogs),
+  createBlog: (b: { report_id: string; title: string; doc_url: string; reviewer_id: string | null }) => post<{ blog: Blog }>(`${D}/blogs`, b).then(r => r.blog),
+  updateBlog: (id: string, p: Partial<Pick<Blog, 'title' | 'doc_url' | 'reviewer_id' | 'live_url' | 'medium_url'>> & { version: number }) =>
+    patch<{ blog: Blog }>(`${D}/blogs/${encodeURIComponent(id)}`, p).then(r => r.blog),
+  deleteBlog: (id: string) => call(`${D}/blogs/${encodeURIComponent(id)}`, { method: 'DELETE' }),
+  submitBlog: (id: string) => post<{ blog: Blog }>(`${D}/blogs/${encodeURIComponent(id)}/submit`).then(r => r.blog),
+  passBlog: (id: string) => post<{ blog: Blog }>(`${D}/blogs/${encodeURIComponent(id)}/pass`).then(r => r.blog),
+  leadHistory: (id: string) => call<TopicHistory>(`${D}/leads/${encodeURIComponent(id)}/history`),
+  docUrl: (id: number, what: 'file' | 'text' = 'file') => `${API}${D}/documents/${id}/${what}`,
+  retryDoc: (id: number) => post<{ document: StoredDoc }>(`${D}/documents/${id}/retry`).then(r => r.document),
+
+  archive: (q: { q?: string; tab?: string; writer?: string; live?: 'yes' | 'no' | ''; page?: number }) => {
+    const p = new URLSearchParams()
+    for (const [k, v] of Object.entries(q)) if (v) p.set(k, String(v))
+    return call<ArchivePage>(`${D}/archive?${p}`)
+  },
+  archiveEntry: (id: number) => call<{ entry: ArchiveRow; documents: StoredDoc[] }>(`${D}/archive/${id}`),
+  previewArchiveFile: (file: File) => {
+    const form = new FormData()
+    form.append('file', file)
+    return call<{ import_id: number; name: string; source: 'file'; tabs: ArchiveTabPreview[] }>(`${D}/archive/preview`, { method: 'POST', body: form })
+  },
+  previewArchiveSheet: (sheet_url: string) =>
+    post<{ import_id: number; name: string; source: 'google'; tabs: ArchiveTabPreview[] }>(`${D}/archive/preview`, { sheet_url }),
+  commitArchive: (id: number, tabs: string[], copies: boolean) =>
+    post<{ added: number; updated: number; queued: number }>(`${D}/archive/imports/${id}/commit`, { tabs, copies }),
+  undoArchive: (id: number) => call<{ removed: number }>(`${D}/archive/imports/${id}`, { method: 'DELETE' }),
+  archiveFileUrl: (id: number) => `${API}${D}/archive/imports/${id}/file`,
+  archiveCopies: () => post<{ queued: number; copies: Record<DocStatus, number> }>(`${D}/archive/copies`),
+  approveBlog: (id: string) => post<{ blog: Blog }>(`${D}/blogs/${encodeURIComponent(id)}/approve`).then(r => r.blog),
+  sendBackBlog: (id: string, note: string) => post<{ blog: Blog }>(`${D}/blogs/${encodeURIComponent(id)}/send-back`, { note }).then(r => r.blog),
+  publishBlog: (id: string, live_url: string, medium_url: string) => post<{ blog: Blog }>(`${D}/blogs/${encodeURIComponent(id)}/publish`, { live_url, medium_url }).then(r => r.blog),
+
+  board: (days: number) => call<{ days: number; rows: BoardRow[]; counts: Record<BoardStage, number>; comments: BoardComment[]; at: string }>(`${D}/board?days=${days}`),
+  addComment: (c: { lead_id: string; row_key: string; column_key: BoardColumn; body: string; notify: boolean }) =>
+    post<{ comment: BoardComment }>(`${D}/board/comments`, c).then(r => r.comment),
+  resolveComment: (id: number, resolved: boolean) => patch<{ comment: BoardComment }>(`${D}/board/comments/${id}`, { resolved }).then(r => r.comment),
+  deleteComment: (id: number) => call(`${D}/board/comments/${id}`, { method: 'DELETE' }),
+
   notifications: () => call<{ items: DeskNotification[]; unread: number }>(`${D}/notifications`),
   readNotifications: (ids: number[] | 'all') => post<{ items: DeskNotification[]; unread: number }>(`${D}/notifications/read`, { ids }),
 
-  settings: () => call<{ report_hours: number; lead_link: string; google: GoogleStatus }>(`${D}/settings`),
+  settings: () => call<{ report_hours: number; lead_link: string; google: GoogleStatus; lead_permissions: DeskPermissions }>(`${D}/settings`),
+  saveLeadPermissions: (p: Partial<DeskPermissions>) => put<{ lead_permissions: DeskPermissions }>(`${D}/settings/lead-permissions`, p).then(r => r.lead_permissions),
   saveSettings: (report_hours: number) => put<{ report_hours: number }>(`${D}/settings`, { report_hours }),
+  memberRoles: () => call<{ members: MemberRoles[] }>(`${D}/settings/member-roles`).then(r => r.members),
+  setMemberRoles: (userId: string, p: Partial<Pick<MemberRoles, 'blog_reviewer' | 'publisher'>>) =>
+    put<{ members: MemberRoles[] }>(`${D}/settings/member-roles/${encodeURIComponent(userId)}`, p).then(r => r.members),
   rotateLeadLink: () => post<{ lead_link: string }>(`${D}/settings/lead-link/rotate`).then(r => r.lead_link),
   google: {
     saveClient: (client_id: string, client_secret: string) => put<{ google: GoogleStatus }>(`${D}/google/client`, { client_id, client_secret }).then(r => r.google),

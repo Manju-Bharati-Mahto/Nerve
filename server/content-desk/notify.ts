@@ -8,7 +8,7 @@ import { config } from "../config.js";
 import { sendMail } from "../mailer.js";
 import { pool } from "../db.js";
 import { addNotification, listDeskManagers, reportsNearDeadline } from "./db.js";
-import { istDay, reminderDue } from "./rules.js";
+import { istDay, reminderDue, type DeskPermission } from "./rules.js";
 
 const base = () => config.appBaseUrl.replace(/\/+$/, "");
 export const deskLink = (path: string) => `${base()}${path}`;
@@ -45,8 +45,9 @@ export async function notify(n: Notice): Promise<void> {
     .catch(err => console.error("[content-desk] email failed:", err instanceof Error ? err.message : err));
 }
 
-export async function notifyManagers(n: Omit<Notice, "user_id" | "email">, exceptUserId?: string): Promise<void> {
-  for (const m of await listDeskManagers()) {
+/** Tells the Content Admins, and the Team Leads who hold `permission`. */
+export async function notifyManagers(n: Omit<Notice, "user_id" | "email">, exceptUserId?: string, permission?: DeskPermission): Promise<void> {
+  for (const m of await listDeskManagers(permission)) {
     if (m.id === exceptUserId) continue;
     await notify({ ...n, user_id: m.id, email: m.email, dedupe_key: n.dedupe_key ? `${n.dedupe_key}:${m.id}` : null });
   }
@@ -95,7 +96,7 @@ export async function runDeadlineSweep(now = new Date()): Promise<number> {
       title: `A day overdue: ${r.author_name} — ${r.lead_title}`,
       body: `${r.author_name}'s report for “${r.lead_title}” was due ${fmtIst(r.due_at)} and still isn't in.`,
       path: `/content/desk`, dedupe_key: `escalate:${r.id}:${new Date(r.due_at).toISOString()}`, mail: true,
-    });
+    }, undefined, "board");
     sent++;
   }
   return sent;
@@ -131,6 +132,6 @@ export async function runDailyDigest(now = new Date()): Promise<boolean> {
   await notifyManagers({
     kind: "digest", title: `Content Desk — ${day}`, body: lines.join("\n"), path: "/content/desk",
     dedupe_key: `digest:${day}`, mail: true,
-  });
+  }, undefined, "board");
   return true;
 }

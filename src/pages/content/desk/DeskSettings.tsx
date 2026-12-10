@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { Copy, RefreshCw, CheckCircle2, ExternalLink, LogIn, Unplug } from 'lucide-react'
-import { desk, type GoogleStatus } from '@/lib/content-desk'
+import { desk, PERMISSION_INFO, type DeskPermission, type DeskPermissions, type GoogleStatus, type MemberRoles } from '@/lib/content-desk'
 import { DeskFrame, Empty, ErrorLine, btn, refreshDeskMe, useDeskMe } from './DeskShell'
 
 export default function DeskSettings() {
@@ -10,15 +10,18 @@ export default function DeskSettings() {
   const [hours, setHours] = useState(48)
   const [leadLink, setLeadLink] = useState('')
   const [g, setG] = useState<GoogleStatus | null>(null)
+  const [leadPerms, setLeadPerms] = useState<DeskPermissions | null>(null)
+  const [members, setMembers] = useState<MemberRoles[] | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [saved, setSaved] = useState<string | null>(null)
   const googleOk = params.get('google')
   const googleErr = params.get('google_error')
 
   useEffect(() => {
-    if (me && !me.user.manager) return
-    desk.settings().then(s => { setHours(s.report_hours); setLeadLink(s.lead_link); setG(s.google) })
+    if (!me || !me.user.can.settings) return
+    desk.settings().then(s => { setHours(s.report_hours); setLeadLink(s.lead_link); setG(s.google); setLeadPerms(s.lead_permissions) })
       .catch(e => setError(e instanceof Error ? e.message : 'Could not load settings.'))
+    if (me.user.desk_role === 'content_admin') desk.memberRoles().then(setMembers).catch(() => undefined)
   }, [me])
   useEffect(() => { if (googleOk || googleErr) refreshDeskMe() }, [googleOk, googleErr])
 
@@ -28,7 +31,22 @@ export default function DeskSettings() {
     try { await fn(); flash(ok); refreshDeskMe() } catch (e) { setError(e instanceof Error ? e.message : 'That did not work.') }
   }
 
-  if (me && !me.user.manager) return <DeskFrame title="Settings"><Empty>Only the content lead or admin can change desk settings.</Empty></DeskFrame>
+  if (me && !me.user.can.settings) return <DeskFrame title="Settings"><Empty>Desk settings are with the Content Admin.</Empty></DeskFrame>
+  const isAdmin = me?.user.desk_role === 'content_admin'
+
+  async function toggle(k: DeskPermission, on: boolean) {
+    setError(null)
+    setLeadPerms(cur => (cur ? { ...cur, [k]: on } : cur))
+    try { setLeadPerms(await desk.saveLeadPermissions({ [k]: on })); flash('Team Lead permissions saved.') }
+    catch (e) { setLeadPerms(cur => (cur ? { ...cur, [k]: !on } : cur)); setError(e instanceof Error ? e.message : 'Could not save.') }
+  }
+
+  async function setJob(userId: string, job: 'blog_reviewer' | 'publisher', on: boolean) {
+    setError(null)
+    setMembers(cur => cur?.map(m => m.id === userId ? { ...m, [job]: on } : m) ?? cur)
+    try { setMembers(await desk.setMemberRoles(userId, { [job]: on })); flash('Saved.'); refreshDeskMe() }
+    catch (e) { setMembers(cur => cur?.map(m => m.id === userId ? { ...m, [job]: !on } : m) ?? cur); setError(e instanceof Error ? e.message : 'Could not save.') }
+  }
 
   return (
     <DeskFrame title="Settings" subtitle="Deadlines, the public lead link, and the content team's Google account.">
@@ -36,6 +54,67 @@ export default function DeskSettings() {
       {googleErr && <Banner tone="err" onClose={() => { params.delete('google_error'); setParams(params, { replace: true }) }}>{googleErr}</Banner>}
       {saved && <Banner tone="ok">{saved}</Banner>}
       <ErrorLine error={error} />
+
+      {isAdmin && leadPerms && (
+        <section className="hub-card space-y-3">
+          <div>
+            <h2 className="text-sm font-semibold text-foreground">Team Lead permissions</h2>
+            <p className="text-xs text-muted-foreground mt-0.5">
+              As Content Admin you can always do everything. Choose what the Team Lead can do — it applies straight away, and notices go only to whoever can act on them.
+            </p>
+          </div>
+          <ul className="divide-y divide-border border border-border rounded-lg">
+            {PERMISSION_INFO.map(p => (
+              <li key={p.key} className="flex items-start gap-3 px-3 py-2.5">
+                <input id={`perm-${p.key}`} type="checkbox" className="mt-1" checked={leadPerms[p.key]} onChange={e => void toggle(p.key, e.target.checked)} />
+                <label htmlFor={`perm-${p.key}`} className="min-w-0 cursor-pointer">
+                  <span className="block text-sm text-foreground">{p.label}</span>
+                  <span className="block text-[11px] text-muted-foreground">{p.hint}</span>
+                </label>
+              </li>
+            ))}
+          </ul>
+          <p className="text-[11px] text-muted-foreground">Members always bring in leads and write their own reports; they never see others' work.</p>
+        </section>
+      )}
+
+      {isAdmin && members && (
+        <section className="hub-card space-y-3">
+          <div>
+            <h2 className="text-sm font-semibold text-foreground">Blog reviewers & publishers</h2>
+            <p className="text-xs text-muted-foreground mt-0.5">
+              Approved reports come to you to write up as blogs. You pick a blog reviewer for each; once reviewed, it goes to the publishers, who attach the live link. One person can do both. If nobody is a publisher, reviewed blogs come back to you.
+            </p>
+          </div>
+          <div className="border border-border rounded-lg overflow-x-auto">
+            <table className="w-full text-sm">
+              <thead>
+                <tr className="text-[11px] uppercase tracking-wider text-muted-foreground border-b border-border">
+                  <th className="text-left font-medium px-3 py-2">Person</th>
+                  <th className="font-medium px-3 py-2 w-28">Blog reviewer</th>
+                  <th className="font-medium px-3 py-2 w-28">Publisher</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-border">
+                {members.map(m => (
+                  <tr key={m.id}>
+                    <td className="px-3 py-2">
+                      <span className="block text-foreground">{m.name}</span>
+                      <span className="block text-[11px] text-muted-foreground">{m.email}</span>
+                    </td>
+                    <td className="px-3 py-2 text-center">
+                      <input type="checkbox" aria-label={`${m.name} reviews blogs`} checked={m.blog_reviewer} onChange={e => void setJob(m.id, 'blog_reviewer', e.target.checked)} />
+                    </td>
+                    <td className="px-3 py-2 text-center">
+                      <input type="checkbox" aria-label={`${m.name} publishes blogs`} checked={m.publisher} onChange={e => void setJob(m.id, 'publisher', e.target.checked)} />
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </section>
+      )}
 
       <section className="hub-card space-y-3">
         <h2 className="text-sm font-semibold text-foreground">Report deadline</h2>

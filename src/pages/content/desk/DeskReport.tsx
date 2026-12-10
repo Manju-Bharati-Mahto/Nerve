@@ -1,10 +1,31 @@
 import { useEffect, useRef, useState } from 'react'
-import { Plus, Trash2, Upload, ExternalLink, ImageOff, Loader2 } from 'lucide-react'
+import { Plus, Trash2, Upload, ExternalLink, ImageOff, Loader2, FileText, Link2 } from 'lucide-react'
 import { desk, fmtWhen, type Person, type Photo, type Report } from '@/lib/content-desk'
 import { ErrorLine, btn } from './DeskShell'
 
-export interface ReportText { headline: string; body: string; people: Person[]; links: string[] }
-export const textOf = (r: Report): ReportText => ({ headline: r.headline, body: r.body, people: r.people ?? [], links: r.links ?? [] })
+export interface ReportText { headline: string; body: string; people: Person[]; links: string[]; doc_url: string }
+export const textOf = (r: Report): ReportText => ({ headline: r.headline, body: r.body, people: r.people ?? [], links: r.links ?? [], doc_url: r.doc_url ?? '' })
+
+const fmtSize = (n: number | null) => n == null ? '' : n < 1024 * 1024 ? `${Math.max(1, Math.round(n / 1024))} KB` : `${(n / 1024 / 1024).toFixed(1)} MB`
+
+/** Links to open the report's document: the reporter's doc and/or their PDF. */
+export function ReportDocLinks({ report }: { report: Report }) {
+  if (!report.doc_url && !report.file_name) return <p className="text-xs text-muted-foreground">No document attached yet.</p>
+  return (
+    <div className="flex flex-wrap gap-2">
+      {report.doc_url && (
+        <a href={report.doc_url} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1.5 rounded-lg border border-border px-2.5 py-1.5 text-xs text-blue-600 hover:bg-muted">
+          <Link2 className="w-3.5 h-3.5" /> Open the report doc <ExternalLink className="w-3 h-3" />
+        </a>
+      )}
+      {report.file_name && (
+        <a href={desk.reportFileUrl(report.id)} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1.5 rounded-lg border border-border px-2.5 py-1.5 text-xs text-blue-600 hover:bg-muted">
+          <FileText className="w-3.5 h-3.5" /> {report.file_name} <span className="text-muted-foreground">{fmtSize(report.file_size)}</span>
+        </a>
+      )}
+    </div>
+  )
+}
 
 /**
  * The report's words: headline, body, the people met, links. With `autosave`
@@ -48,7 +69,30 @@ export function ReportEditor({ report, readOnly, autosave, onSaved, onDirty }: {
 
   const edit = (patch: Partial<ReportText>) => { setT(cur => ({ ...cur, ...patch })); setState('dirty') }
   const setPerson = (i: number, p: Partial<Person>) => edit({ people: t.people.map((x, j) => j === i ? { ...x, ...p } : x) })
-  const words = t.body.trim() ? t.body.trim().split(/\s+/).length : 0
+  const [uploading, setUploading] = useState(false)
+  const fileInput = useRef<HTMLInputElement>(null)
+
+  /* The PDF is stored at once, apart from the text. Save pending text first so
+     the two don't trip over each other's version. */
+  async function attach(file: File | undefined) {
+    if (!file) return
+    setError(null)
+    if (state === 'dirty' && !(await save())) return
+    setUploading(true)
+    try {
+      const r = await desk.uploadReportFile(report.id, file)
+      version.current = r.version; onSaved(r)
+    } catch (e) { setError(e instanceof Error ? e.message : 'Upload failed.') }
+    finally { setUploading(false); if (fileInput.current) fileInput.current.value = '' }
+  }
+  async function detach() {
+    setError(null)
+    if (state === 'dirty' && !(await save())) return
+    try {
+      const r = await desk.removeReportFile(report.id)
+      version.current = r.version; onSaved(r)
+    } catch (e) { setError(e instanceof Error ? e.message : 'Could not remove the file.') }
+  }
 
   return (
     <div className="space-y-3">
@@ -57,13 +101,47 @@ export function ReportEditor({ report, readOnly, autosave, onSaved, onDirty }: {
         <input className="hub-input" value={t.headline} readOnly={readOnly} onChange={e => edit({ headline: e.target.value })}
           placeholder="A line the article team can start from" />
       </div>
-      <div>
-        <div className="flex items-center justify-between">
-          <label className="hub-label">Report</label>
-          <span className="text-[11px] text-muted-foreground">{words} words</span>
+      <div className="rounded-lg border border-border p-3 space-y-2.5">
+        <div>
+          <h3 className="text-sm font-medium text-foreground">The report</h3>
+          {!readOnly && <p className="text-[11px] text-muted-foreground">Upload it as a PDF, or paste the link to your Google Doc. Either is enough; both is fine.</p>}
         </div>
-        <textarea className="hub-input min-h-[260px] leading-relaxed" value={t.body} readOnly={readOnly} onChange={e => edit({ body: e.target.value })}
-          placeholder={'What happened, who spoke, the key points, numbers and outcomes.\nWrite it as you would tell it — the reviewer will tidy it.'} />
+        {readOnly ? <ReportDocLinks report={report} /> : (
+          <>
+            <div>
+              <label className="hub-label">Google Doc / Drive link</label>
+              <input className="hub-input" type="url" inputMode="url" value={t.doc_url} onChange={e => edit({ doc_url: e.target.value.trim() })}
+                placeholder="https://docs.google.com/document/d/…" />
+              <p className="text-[11px] text-muted-foreground mt-1">
+                Share the doc so the content team can open it.
+                {/^https?:\/\//i.test(t.doc_url) && <> <a href={t.doc_url} target="_blank" rel="noreferrer" className="text-blue-600 hover:underline inline-flex items-center gap-0.5">Open <ExternalLink className="w-3 h-3" /></a></>}
+              </p>
+            </div>
+            <div className="flex items-center gap-2 flex-wrap">
+              <input ref={fileInput} type="file" accept="application/pdf,.pdf" className="hidden" onChange={e => void attach(e.target.files?.[0])} />
+              {report.file_name ? (
+                <>
+                  <a href={desk.reportFileUrl(report.id)} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1.5 rounded-lg border border-border px-2.5 py-1.5 text-xs text-blue-600 hover:bg-muted">
+                    <FileText className="w-3.5 h-3.5" /> {report.file_name} <span className="text-muted-foreground">{fmtSize(report.file_size)}</span>
+                  </a>
+                  <button type="button" className={btn.small} onClick={() => fileInput.current?.click()} disabled={uploading}>Replace</button>
+                  <button type="button" className="text-[11px] text-rose-600 hover:underline" onClick={() => void detach()} disabled={uploading}>Remove</button>
+                </>
+              ) : (
+                <button type="button" className={btn.secondary} onClick={() => fileInput.current?.click()} disabled={uploading}>
+                  {uploading ? <Loader2 className="w-4 h-4 animate-spin" /> : <Upload className="w-4 h-4" />} {uploading ? 'Uploading…' : 'Upload PDF'}
+                </button>
+              )}
+              <span className="text-[11px] text-muted-foreground">PDF, up to 15 MB</span>
+            </div>
+          </>
+        )}
+      </div>
+
+      <div>
+        <label className="hub-label">Note for the reviewer (optional)</label>
+        <textarea className="hub-input min-h-20" value={t.body} readOnly={readOnly} onChange={e => edit({ body: e.target.value })}
+          placeholder="Anything the reviewer should know — what's still to come, who to check a name with." />
       </div>
 
       <div className="space-y-2">

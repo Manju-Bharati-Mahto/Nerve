@@ -20,6 +20,7 @@ import { openSecret, sealSecret } from "../secret-box.js";
 import { DRIVE_FOLDER_MIME, GoogleDriveClient, type OAuthCredentials } from "../integrations/google-drive.js";
 import { driveFolderLink, parseDriveFolderId, shouldRevokePrevious } from "../outreach-video/drive-connection.js";
 import { TRACKER_HEADERS } from "./rules.js";
+import { exportPlan, MAX_COPY_BYTES, MAX_COPY_TEXT, type GridCell, type GridRow } from "./archive-rules.js";
 
 const AUTH_URL = "https://accounts.google.com/o/oauth2/v2/auth";
 const TOKEN_URL = "https://oauth2.googleapis.com/token";
@@ -403,4 +404,117 @@ export async function appendTrackerRow(values: string[]): Promise<string> {
       body: JSON.stringify({ values: rows }),
     }), "tracker append");
   return res.updates?.updatedRange ?? "";
+}
+
+// ── Copies of documents, and reading a sheet for Past work ────────────────
+
+const DRIVE_API = "https://www.googleapis.com/drive/v3/files";
+
+/** Raised when Google answers that the file can't be opened — retrying will not help. */
+export class DriveCopyRefused extends Error {
+  constructor(message: string) { super(message); this.name = "DriveCopyRefused"; }
+}
+
+export interface DriveCopy {
+  name: string;
+  mimeType: string;
+  modifiedTime: string | null;
+  /** The file itself, or its PDF export for Google Docs/Sheets/Slides. */
+  data: Buffer | null;
+  dataMime: string | null;
+  text: string | null;
+  /** Set when only part could be kept (too large, or a type Google won't export). */
+  note: string | null;
+}
+
+async function driveGet(token: string, url: string, what: string): Promise<Response> {
+  const res = await fetch(url, { headers: { Authorization: `Bearer ${token}` }, signal: AbortSignal.timeout(90_000) });
+  if (res.ok) return res;
+  const body = (await res.text().catch(() => "")).slice(0, 300);
+  if (res.status === 404 || res.status === 403) {
+    throw new DriveCopyRefused(res.status === 404
+      ? "Google Drive can't find this file, or the content team's account has no access to it."
+      : /exportSizeLimitExceeded/.test(body) ? "The file is too large for Google to export."
+      : "The content team's Google account has no access to this file.");
+  }
+  throw new Error(`Google Drive ${what} failed (${res.status}). ${body}`);
+}
+
+/**
+ * A copy of one Drive file to keep in Nerve: the PDF export (Google files) or
+ * the file itself, plus its text where Google can give it.
+ */
+export async function driveCopy(fileId: string): Promise<DriveCopy> {
+  const { creds } = await connected();
+  const token = await accessToken(creds);
+  const id = encodeURIComponent(fileId);
+  const meta = await (await driveGet(token, `${DRIVE_API}/${id}?fields=id,name,mimeType,size,modifiedTime&supportsAllDrives=true`, "file lookup"))
+    .json() as { name?: string; mimeType?: string; size?: string; modifiedTime?: string };
+  const mimeType = meta.mimeType ?? "application/octet-stream";
+  if (mimeType === DRIVE_FOLDER_MIME) throw new DriveCopyRefused("This is a folder, not a document — it is kept as a link.");
+  const plan = exportPlan(mimeType);
+  const out: DriveCopy = { name: meta.name ?? "Document", mimeType, modifiedTime: meta.modifiedTime ?? null, data: null, dataMime: null, text: null, note: null };
+
+  if (plan.download) {
+    if (Number(meta.size ?? 0) > MAX_COPY_BYTES) out.note = "Larger than 25 MB, so only the link is kept.";
+    else {
+      out.data = Buffer.from(await (await driveGet(token, `${DRIVE_API}/${id}?alt=media&supportsAllDrives=true`, "download")).arrayBuffer());
+      out.dataMime = mimeType;
+      if (plan.text) out.text = out.data.toString("utf8").slice(0, MAX_COPY_TEXT);
+    }
+  } else if (plan.pdf) {
+    try {
+      const pdf = Buffer.from(await (await driveGet(token, `${DRIVE_API}/${id}/export?mimeType=${encodeURIComponent(plan.pdf)}`, "export")).arrayBuffer());
+      if (pdf.length <= MAX_COPY_BYTES) { out.data = pdf; out.dataMime = plan.pdf; }
+      else out.note = "The PDF is larger than 25 MB, so only the text is kept.";
+    } catch (e) {
+      if (!(e instanceof DriveCopyRefused) || !plan.text) throw e;
+      out.note = e.message;
+    }
+  } else {
+    out.note = "Google can't export this kind of file, so only the link is kept.";
+  }
+  if (plan.text && !plan.download) {
+    try {
+      out.text = (await (await driveGet(token, `${DRIVE_API}/${id}/export?mimeType=${encodeURIComponent(plan.text)}`, "text export")).text()).slice(0, MAX_COPY_TEXT);
+    } catch (e) { if (!out.data) throw e; }
+  }
+  return out;
+}
+
+/**
+ * Every tab of a Google Sheet as a grid of cells with their links —
+ * hyperlinks, links inside the text and smart chips, which a downloaded
+ * .xlsx can lose.
+ */
+export async function readSheetGrid(input: string): Promise<{ title: string; tabs: { title: string; rows: GridRow[] }[] }> {
+  const id = parseSheetId(input);
+  if (!id) throw new ContentGoogleError("Paste the tracker's Google Sheets link.");
+  const { creds } = await connected();
+  const token = await accessToken(creds);
+  const fields = "properties.title,sheets(properties.title,data.rowData.values(formattedValue,hyperlink,textFormatRuns.format.link.uri,chipRuns.chip.richLinkProperties.uri))";
+  const res = await fetch(`${SHEETS_API}/${encodeURIComponent(id)}?includeGridData=true&fields=${encodeURIComponent(fields)}`, {
+    headers: { Authorization: `Bearer ${token}` }, signal: AbortSignal.timeout(120_000),
+  });
+  if (!res.ok) {
+    throw new ContentGoogleError(res.status === 404 || res.status === 403
+      ? `Google Sheets could not open that sheet. Share it with ${creds.accountEmail ?? "the connected account"}, then try again.`
+      : `Google Sheets answered ${res.status}. Try again in a minute.`);
+  }
+  type V = { formattedValue?: string; hyperlink?: string; textFormatRuns?: { format?: { link?: { uri?: string } } }[]; chipRuns?: { chip?: { richLinkProperties?: { uri?: string } } }[] };
+  const body = await res.json() as { properties?: { title?: string }; sheets?: { properties?: { title?: string }; data?: { rowData?: { values?: V[] }[] }[] }[] };
+  return {
+    title: body.properties?.title ?? "Sheet",
+    tabs: (body.sheets ?? []).map(s => ({
+      title: s.properties?.title ?? "",
+      rows: (s.data?.[0]?.rowData ?? []).map(r => (r.values ?? []).map((v): GridCell => ({
+        text: v.formattedValue ?? "",
+        links: [...new Set([
+          v.hyperlink,
+          ...(v.textFormatRuns ?? []).map(t => t.format?.link?.uri),
+          ...(v.chipRuns ?? []).map(c => c.chip?.richLinkProperties?.uri),
+        ].filter((u): u is string => !!u))],
+      }))),
+    })),
+  };
 }

@@ -69,6 +69,9 @@ import DeskLeads from "@/pages/content/desk/DeskLeads";
 import DeskMyWork from "@/pages/content/desk/DeskMyWork";
 import DeskReview from "@/pages/content/desk/DeskReview";
 import DeskTracker from "@/pages/content/desk/DeskTracker";
+import DeskBlogs from "@/pages/content/desk/DeskBlogs";
+import DeskBoard from "@/pages/content/desk/DeskBoard";
+import DeskArchive from "@/pages/content/desk/DeskArchive";
 import DeskSettings from "@/pages/content/desk/DeskSettings";
 import PublicLeadForm from "@/pages/content/desk/PublicLeadForm";
 
@@ -420,6 +423,21 @@ const App = () => (
               <Route path="/content/desk/tracker" element={
                 <RoleGuard allowed={['super_admin', 'admin', 'sub_admin']} team="content">
                   <DeskTracker />
+                </RoleGuard>
+              } />
+              <Route path="/content/desk/board" element={
+                <RoleGuard allowed={['super_admin', 'admin', 'sub_admin']} team="content">
+                  <DeskBoard />
+                </RoleGuard>
+              } />
+              <Route path="/content/desk/archive" element={
+                <RoleGuard allowed={['super_admin', 'admin', 'sub_admin']} team="content">
+                  <DeskArchive />
+                </RoleGuard>
+              } />
+              <Route path="/content/desk/blogs" element={
+                <RoleGuard allowed={['super_admin', 'admin', 'sub_admin', 'user']} team="content">
+                  <DeskBlogs />
                 </RoleGuard>
               } />
               <Route path="/content/desk/settings" element={

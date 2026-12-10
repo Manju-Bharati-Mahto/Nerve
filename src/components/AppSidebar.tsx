@@ -10,7 +10,7 @@ import {
   Award, CalendarOff, Settings2, AlertTriangle,
   Film, Inbox, Share2, CheckCircle2, ListChecks, Bell, ClipboardList, UserCog, History,
   ShieldCheck, HardDrive, MapPin, CalendarClock, ListTodo, ChevronsUpDown,
-  QrCode, Camera, ClipboardCheck,
+  QrCode, Camera, ClipboardCheck, PenLine, Table2,
 } from 'lucide-react'
 import ProfileModal from './ProfileModal'
 import BrandLogo from './BrandLogo'
@@ -211,9 +211,12 @@ const SIDEBAR: Record<string, RoleConfig> = {
     ]},
     { heading: 'Content Desk', items: [
       { path: '/content/desk',          label: 'Desk',             icon: CalendarClock },
+      { path: '/content/desk/board',    label: 'Live board',       icon: Table2 },
       { path: '/content/desk/leads',    label: 'Leads',            icon: Inbox },
       { path: '/content/desk/review',   label: 'Review',           icon: ClipboardCheck },
       { path: '/content/desk/tracker',  label: 'Photos & tracker', icon: Camera },
+      { path: '/content/desk/blogs',    label: 'Blogs',            icon: PenLine },
+      { path: '/content/desk/archive',  label: 'Past work',        icon: History },
       { path: '/content/desk/my-work',  label: 'My work',          icon: ListTodo },
       { path: '/content/desk/settings', label: 'Desk settings',    icon: Settings2 },
     ]},
@@ -244,11 +247,13 @@ const SIDEBAR: Record<string, RoleConfig> = {
     ]},
     { heading: 'Content Desk', items: [
       { path: '/content/desk',          label: 'Desk',             icon: CalendarClock },
+      { path: '/content/desk/board',    label: 'Live board',       icon: Table2 },
       { path: '/content/desk/leads',    label: 'Leads',            icon: Inbox },
       { path: '/content/desk/review',   label: 'Review',           icon: ClipboardCheck },
       { path: '/content/desk/tracker',  label: 'Photos & tracker', icon: Camera },
+      { path: '/content/desk/blogs',    label: 'Blogs',            icon: PenLine },
+      { path: '/content/desk/archive',  label: 'Past work',        icon: History },
       { path: '/content/desk/my-work',  label: 'My work',          icon: ListTodo },
-      { path: '/content/desk/settings', label: 'Desk settings',    icon: Settings2 },
     ]},
     { heading: 'AI', items: [
       { path: '/ai/query',      label: 'Ask AI',     icon: MessageSquare },
@@ -273,6 +278,7 @@ const SIDEBAR: Record<string, RoleConfig> = {
     { heading: 'Content Desk', items: [
       { path: '/content/desk/my-work', label: 'My work', icon: ListTodo },
       { path: '/content/desk/leads',   label: 'Leads',   icon: Inbox },
+      { path: '/content/desk/blogs',   label: 'Blogs',   icon: PenLine },
     ]},
     { heading: 'AI', items: [
       { path: '/ai/query',      label: 'Ask AI',     icon: MessageSquare },

@@ -58,6 +58,13 @@ Sir picks reports up from the Google Sheet tracker as today.
 | `cd_activity` | Who did what, when |
 | `cd_notifications` | In-app notifications; `dedupe_key` so a reminder is sent once |
 | `cd_google_connection` | The content team's own Google account (sealed refresh token), Drive folder, tracker sheet id + tab |
+| `cd_report_files` | The reporter's uploaded PDF (BYTEA — never under the public `uploads/`) |
+| `cd_member_roles` | Who is a blog reviewer / publisher (the Content Admin is both) |
+| `cd_blogs` | Blogs written from an approved report: doc link, writer, reviewer, publisher, status (writing → in review → reviewed → published), live and Medium links |
+| `cd_board_comments` | Comments pinned to a cell of the live board |
+| `cd_documents` | A copy of the work at each hand-off — raw report (uploaded PDF, the report doc, the note), blog draft, reviewed blog, published blog, live/Medium links — tied to the history step (`activity_id`). Google files are exported as PDF + text |
+| `cd_archive_imports` | Each import of the old tracker sheet: the uploaded file itself (or the sheet link), tabs, counts |
+| `cd_archive` | Past work: one entry per topic of the old tracker (`entry_key` = tab + topic + occurrence, so a re-import updates), every filled cell with its link |
 | `app_settings` | `content.report_hours` (48), `content.lead_link_token` |
 
 ## 5. Rules the system enforces
@@ -101,9 +108,14 @@ Sir picks reports up from the Google Sheet tracker as today.
 | My work | Reporters | Numbered queue with countdowns; write / submit reports; photos |
 | Review | Managers | Queue by priority and due time; series lane; checklist; approve / send back |
 | Photos & tracker | Managers | Approved reports: photo status, send to tracker |
-| Settings | Desk managers | Google connection, tracker sheet, report hours, public lead link |
+| Live board | Content Admin (+ leads with overview) | One row per lead / report / blog, stage, cell comments, topic history |
+| Blogs | Content Admin, blog reviewers, publishers | Ready to write, in review, to publish, published; the copies kept at each hand-off |
+| Past work | Content Admin, Content Leads | The imported PU Internal Content Tracker: search, filters by tab / writer / live, every link, copies of the linked docs; import (Content Admin) |
+| Settings | Desk managers | Google connection, tracker sheet, report hours, public lead link, blog reviewers & publishers |
 
-Public: `/lead/:token`, a no-login lead form for connections (rate-limited, honeypot).
+Public: `/lead/:token`, a no-login lead form for connections (rate-limited, honeypot). The
+link Nerve hands out always points at the live site: `PUBLIC_APP_URL`, else `APP_BASE_URL`
+when it is https, else `https://nerve.paruluniversity.ac.in` (`config.publicAppUrl`).
 
 ## 8. API (`/api/content-desk/*`, session auth, content team only)
 
@@ -114,7 +126,24 @@ photos (`POST /reports/:id/photos`, `GET /photos/:id/raw`), series, notification
 summary, stats, settings, Google connection (`/google/*`). Public:
 `GET/POST /api/v1/public/content-leads/:token`.
 
-## 9. Not in this release
+## 9. Records kept in Nerve
+
+- **At every hand-off** (report submitted, blog sent for review, reviewed or passed,
+  published) Nerve queues a copy of the document in `cd_documents`, inside the same
+  transaction as the history step. Uploaded PDFs are copied at once; Google Docs / Sheets /
+  Slides are exported (PDF + text) through the content team's Google connection, a moment
+  after the hand-off and then on the shared 5-minute tick (`captureDocuments`, ≤ 40 a tick,
+  backoff, 6 tries; a file the account cannot open is marked "not copied" with a retry).
+  Other links are kept as links. Copies show in the topic history and on the blog.
+- **Who sees copies:** managers all; a reporter their own report's; a blog reviewer the
+  blogs they review; a publisher only reviewed and published versions.
+- **Past work:** the Content Admin uploads the tracker (.xlsx/.csv) or has Nerve read it
+  from Google Sheets (keeps smart-chip links an .xlsx can drop). Each tab finds its header
+  row and column meanings (`archive-rules.ts`); a blank-topic row continues the topic above.
+  Preview → choose tabs → import; optionally copies of every linked Google file. Undo
+  removes the entries an import last wrote.
+
+## 10. Not in this release
 
 - Reading WhatsApp automatically (needs WhatsApp Business API and group consent).
 - Media Ops photographer booking from a lead (kept in Media Ops; link later).

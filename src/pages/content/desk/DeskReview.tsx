@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { CheckCircle2, Undo2, Layers, Eye } from 'lucide-react'
-import { CHECKLIST, desk, fmtWhen, type Photo, type Report, type ReviewChecklist } from '@/lib/content-desk'
+import { CHECKLIST, desk, fmtWhen, type DeskPermissions, type Photo, type Report, type ReviewChecklist } from '@/lib/content-desk'
 import { DeadlineChip, DeskFrame, Empty, ErrorLine, PriorityBadge, StatusBadge, activityText, btn, useDeskMe, useNow } from './DeskShell'
 import { PhotosPanel, ReportEditor } from './DeskReport'
 
@@ -29,6 +29,11 @@ export default function DeskReview() {
   const overdue = (q?.outstanding ?? []).filter(r => new Date(r.due_at) < now)
   const pending = (q?.outstanding ?? []).filter(r => new Date(r.due_at) >= now)
 
+  if (me && !me.user.can.review && !me.user.can.approve) {
+    return <DeskFrame title="Review"><Empty>Reviewing is with the Content Admin.</Empty></DeskFrame>
+  }
+  const can = me?.user.can
+
   return (
     <DeskFrame title="Review" subtitle="Check facts, fit for the website, LinkedIn, and anything that shouldn't be there — then approve or send back.">
       <ErrorLine error={error} />
@@ -49,7 +54,7 @@ export default function DeskReview() {
                   </div>
                   <div className="h-1.5 rounded-full bg-muted overflow-hidden"><div className="h-full bg-indigo-500" style={{ width: `${s.total ? (s.submitted / s.total) * 100 : 0}%` }} /></div>
                   {q!.waiting.filter(r => r.series_id === s.id).map(r => <QueueItem key={r.id} r={r} active={selected === r.id} onOpen={open} now={now} compact />)}
-                  <button type="button" className="text-[11px] text-indigo-700 hover:underline dark:text-indigo-300" onClick={() => release(s.id, s.name)}>Review now anyway</button>
+                  {can?.review && <button type="button" className="text-[11px] text-indigo-700 hover:underline dark:text-indigo-300" onClick={() => release(s.id, s.name)}>Review now anyway</button>}
                 </div>
               ))}
             </Lane>
@@ -71,7 +76,7 @@ export default function DeskReview() {
         </aside>
         <main>
           {selected
-            ? <ReviewPane key={selected} id={selected} driveReady={!!me?.google.photos} onChanged={load} />
+            ? <ReviewPane key={selected} id={selected} can={can} driveReady={!!me?.google.photos} onChanged={load} />
             : <Empty>Choose a report to review.</Empty>}
         </main>
       </div>
@@ -101,7 +106,7 @@ function QueueItem({ r, active, onOpen, compact }: { r: Report; active: boolean;
   )
 }
 
-function ReviewPane({ id, driveReady, onChanged }: { id: string; driveReady: boolean; onChanged: () => void }) {
+function ReviewPane({ id, can, driveReady, onChanged }: { id: string; can?: DeskPermissions; driveReady: boolean; onChanged: () => void }) {
   const [report, setReport] = useState<Report | null>(null)
   const [photos, setPhotos] = useState<Photo[]>([])
   const [activity, setActivity] = useState<Awaited<ReturnType<typeof desk.report>>['activity']>([])
@@ -118,10 +123,10 @@ function ReviewPane({ id, driveReady, onChanged }: { id: string; driveReady: boo
     desk.report(id).then(async r => {
       setPhotos(r.photos); setActivity(r.activity); setHold(r.hold); setCheck(r.report.checklist ?? {})
       // Opening a submitted report claims it, so two reviewers don't both work on it.
-      const claimed = r.report.status === 'submitted' && !r.hold.held ? await desk.startReview(id).catch(() => r.report) : r.report
+      const claimed = r.report.status === 'submitted' && !r.hold.held && can?.review ? await desk.startReview(id).catch(() => r.report) : r.report
       setReport(claimed)
     }).catch(e => setError(e instanceof Error ? e.message : 'Report not found.'))
-  }, [id])
+  }, [id, can?.review])
 
   if (error && !report) return <div className="hub-card text-sm text-rose-600">{error}</div>
   if (!report) return <div className="hub-card text-sm text-muted-foreground">Loading…</div>
@@ -167,7 +172,7 @@ function ReviewPane({ id, driveReady, onChanged }: { id: string; driveReady: boo
         <pre className="text-xs whitespace-pre-wrap bg-muted/40 rounded-lg p-3 max-h-64 overflow-y-auto font-sans text-muted-foreground">{report.submitted_body}</pre>
       )}
 
-      <ReportEditor report={report} readOnly={!['submitted', 'in_review', 'approved'].includes(report.status)} autosave={false}
+      <ReportEditor report={report} readOnly={!can?.review || !['submitted', 'in_review', 'approved'].includes(report.status)} autosave={false}
         onSaved={setReport} onDirty={setDirty} />
 
       {reviewable && (
@@ -182,12 +187,13 @@ function ReviewPane({ id, driveReady, onChanged }: { id: string; driveReady: boo
             ))}
           </fieldset>
           <div className="flex flex-wrap gap-2">
-            <button type="button" className={btn.primary} disabled={busy || CHECKLIST.some(([k]) => !check[k]) || !!hold?.held}
+            {!can?.approve && <p className="text-xs text-muted-foreground">Tick the checklist as you go — approval is with the Content Admin.</p>}
+            {can?.approve && <button type="button" className={btn.primary} disabled={busy || CHECKLIST.some(([k]) => !check[k]) || !!hold?.held}
               onClick={() => act(() => desk.approve(report.id, check), 'Approved. The reporter has been asked for photos if there are none yet.')}>
               <CheckCircle2 className="w-4 h-4" /> Approve
-            </button>
+            </button>}
           </div>
-          <div className="space-y-1.5">
+          {can?.review && <div className="space-y-1.5">
             <label className="hub-label">Or send it back</label>
             <textarea className="hub-input min-h-16" value={note} onChange={e => setNote(e.target.value)}
               placeholder="What needs fixing — the reporter sees exactly this, and gets 24 hours." />
@@ -195,13 +201,13 @@ function ReviewPane({ id, driveReady, onChanged }: { id: string; driveReady: boo
               onClick={() => act(() => desk.sendBack(report.id, note), 'Sent back with your note.')}>
               <Undo2 className="w-4 h-4" /> Send back
             </button>
-          </div>
+          </div>}
         </div>
       )}
       {report.status === 'approved' && (
         <p className="text-xs text-muted-foreground border-t border-border pt-3">
           Approved by {report.reviewer_name ?? '—'} {fmtWhen(report.approved_at)}. It goes to the tracker from <b>Photos &amp; tracker</b>.
-          {' '}<button type="button" className="text-amber-700 hover:underline" onClick={() => { const n = prompt('What needs fixing?'); if (n && n.trim().length >= 5) void act(() => desk.sendBack(report.id, n), 'Sent back.') }}>Send back after all</button>
+          {' '}{can?.review && <button type="button" className="text-amber-700 hover:underline" onClick={() => { const n = prompt('What needs fixing?'); if (n && n.trim().length >= 5) void act(() => desk.sendBack(report.id, n), 'Sent back.') }}>Send back after all</button>}
         </p>
       )}
 

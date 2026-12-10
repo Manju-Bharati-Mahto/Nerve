@@ -3,7 +3,7 @@ import { Link, NavLink, useNavigate } from 'react-router-dom'
 import { Bell, X, Loader2 } from 'lucide-react'
 import {
   desk, deadlineState, deadlineText, fmtWhen, DEADLINE_TONE, PRIORITY_LABEL, STATUS_LABEL, STATUS_TONE,
-  type DeskMe, type DeskNotification, type Priority, type ReportStatus,
+  DESK_ROLE_LABEL, type DeskMe, type DeskNotification, type DeskUser, type Priority, type ReportStatus,
 } from '@/lib/content-desk'
 
 // ── Who is looking (fetched once per page load) ────────────────────────────
@@ -29,13 +29,16 @@ export function useNow(): Date {
 
 // ── The frame every desk page sits in ──────────────────────────────────────
 
-const TABS: Array<{ to: string; label: string; manager?: boolean }> = [
-  { to: '/content/desk', label: 'Desk', manager: true },
+const TABS: Array<{ to: string; label: string; show?: (u: DeskUser) => boolean }> = [
+  { to: '/content/desk', label: 'Desk', show: u => u.can.board },
+  { to: '/content/desk/board', label: 'Live board', show: u => u.can.board },
   { to: '/content/desk/leads', label: 'Leads' },
   { to: '/content/desk/my-work', label: 'My work' },
-  { to: '/content/desk/review', label: 'Review', manager: true },
-  { to: '/content/desk/tracker', label: 'Photos & tracker', manager: true },
-  { to: '/content/desk/settings', label: 'Settings', manager: true },
+  { to: '/content/desk/review', label: 'Review', show: u => u.can.review || u.can.approve },
+  { to: '/content/desk/tracker', label: 'Photos & tracker', show: u => u.can.tracker },
+  { to: '/content/desk/blogs', label: 'Blogs', show: u => u.blogs.write || u.blogs.review || u.blogs.publish },
+  { to: '/content/desk/archive', label: 'Past work', show: u => u.manager },
+  { to: '/content/desk/settings', label: 'Settings', show: u => u.can.settings || u.desk_role === 'content_admin' },
 ]
 
 export function DeskFrame({ title, subtitle, actions, children }: { title: string; subtitle?: string; actions?: ReactNode; children: ReactNode }) {
@@ -45,7 +48,7 @@ export function DeskFrame({ title, subtitle, actions, children }: { title: strin
     <div className="animate-fade-in space-y-5">
       <div className="flex items-start justify-between gap-3 flex-wrap">
         <div className="min-w-0">
-          <p className="text-[11px] uppercase tracking-widest text-muted-foreground">Content Desk</p>
+          <p className="text-[11px] uppercase tracking-widest text-muted-foreground">Content Desk{me && <> · {DESK_ROLE_LABEL[me.user.desk_role]}</>}</p>
           <h1 className="text-xl font-serif text-foreground">{title}</h1>
           {subtitle && <p className="text-sm text-muted-foreground mt-0.5">{subtitle}</p>}
         </div>
@@ -55,7 +58,7 @@ export function DeskFrame({ title, subtitle, actions, children }: { title: strin
         </div>
       </div>
       <nav className="flex gap-1 overflow-x-auto border-b border-border -mb-1" aria-label="Content Desk">
-        {TABS.filter(t => !t.manager || me?.user.manager).map(t => (
+        {TABS.filter(t => !t.show || (me && t.show(me.user))).map(t => (
           <NavLink key={t.to} to={t.to} end
             className={({ isActive }) => `text-sm px-3 py-2 border-b-2 whitespace-nowrap transition-colors ${
               isActive ? 'border-blue-600 text-foreground font-medium' : 'border-transparent text-muted-foreground hover:text-foreground'}`}>
@@ -199,7 +202,7 @@ export function activityText(action: string, detail: Record<string, unknown>): s
   switch (action) {
     case 'lead_created': return 'added the lead'
     case 'lead_updated': return 'updated the lead'
-    case 'assigned': return `assigned someone (${String(detail.role ?? 'reporter')})`
+    case 'assigned': return `assigned ${detail.user_name ? String(detail.user_name) : 'someone'} (${String(detail.role ?? 'reporter')})`
     case 'unassigned': return 'removed someone from the lead'
     case 'submitted': return detail.late ? 'submitted the report (late)' : 'submitted the report'
     case 'resubmitted': return 'resubmitted the report'
@@ -209,6 +212,18 @@ export function activityText(action: string, detail: Record<string, unknown>): s
     case 'no_photos': return 'marked it as needing no photos'
     case 'photos_needed': return 'asked for photos again'
     case 'sent_to_tracker': return detail.manual ? 'marked it as added to the tracker' : 'sent it to the tracker'
+    case 'file_attached': return `attached the PDF (${String(detail.name ?? '')})`
+    case 'blog_started': return `started a blog: “${String(detail.title ?? '')}”`
+    case 'blog_submitted': return `sent the blog “${String(detail.title ?? '')}” for review${detail.reviewer_name ? ` to ${String(detail.reviewer_name)}` : ''}`
+    case 'blog_resubmitted': return `sent the blog “${String(detail.title ?? '')}” back for review`
+    case 'blog_reviewed': return `reviewed the blog “${String(detail.title ?? '')}”`
+    case 'blog_passed': return `passed the blog “${String(detail.title ?? '')}” to the publisher${detail.skipped_review ? ' without review' : ''}`
+    case 'blog_sent_back': return `returned the blog “${String(detail.title ?? '')}”: “${String(detail.note ?? '')}”`
+    case 'board_comment': return 'commented on the board'
+    case 'blog_removed': return `removed the blog “${String(detail.title ?? '')}”`
+    case 'archive_imported': return `imported “${String(detail.name ?? 'the tracker')}” into Past work`
+    case 'archive_undone': return `undid the import of “${String(detail.name ?? 'the tracker')}”`
+    case 'blog_published': return `published the blog “${String(detail.title ?? '')}”`
     default: return action.replace(/_/g, ' ')
   }
 }

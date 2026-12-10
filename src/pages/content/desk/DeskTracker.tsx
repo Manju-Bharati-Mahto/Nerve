@@ -3,7 +3,7 @@ import { Link, useSearchParams } from 'react-router-dom'
 import { FileSpreadsheet, Copy, ImageOff, ChevronDown, ChevronRight, ExternalLink } from 'lucide-react'
 import { desk, fmtWhen, type Photo, type Report } from '@/lib/content-desk'
 import { DeskFrame, Empty, ErrorLine, PriorityBadge, btn, useDeskMe } from './DeskShell'
-import { PhotosPanel } from './DeskReport'
+import { PhotosPanel, ReportDocLinks } from './DeskReport'
 
 export default function DeskTracker() {
   const { me } = useDeskMe()
@@ -19,6 +19,9 @@ export default function DeskTracker() {
   }, [])
   useEffect(() => { load() }, [load])
 
+  if (me && !me.user.can.tracker) {
+    return <DeskFrame title="Photos & tracker"><Empty>Sending to the tracker is with the Content Admin.</Empty></DeskFrame>
+  }
   const trackerReady = !!me?.google.tracker
   const needPhotos = (approved ?? []).filter(r => !r.photo_count && !r.no_photos)
   const ready = (approved ?? []).filter(r => r.photo_count || r.no_photos)
@@ -132,7 +135,8 @@ function Row({ r, open, onToggle, trackerReady, driveReady, onChanged }: {
       <ErrorLine error={error} />
       {open && (
         <div className="border-t border-border px-4 py-3 space-y-3">
-          <p className="text-sm text-foreground whitespace-pre-line line-clamp-6">{report.body}</p>
+          <ReportDocLinks report={report} />
+          {report.body.trim() && <p className="text-sm text-foreground whitespace-pre-line line-clamp-6">{report.body}</p>}
           <Link to={`/content/desk/review?report=${report.id}`} className="text-xs text-blue-600 hover:underline inline-flex items-center gap-1">Open the full report <ExternalLink className="w-3 h-3" /></Link>
           {photos && (
             <PhotosPanel report={report} photos={photos} canUpload driveReady={driveReady}

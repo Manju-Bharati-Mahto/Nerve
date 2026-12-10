@@ -170,9 +170,14 @@ import { bootstrapQrDatabase } from "./qr-db.js";
 import { registerContentDeskApi } from "./content-desk/routes.js";
 import { bootstrapContentDesk } from "./content-desk/db.js";
 import { runDailyDigest, runDeadlineSweep } from "./content-desk/notify.js";
+import { captureDocuments } from "./content-desk/store.js";
 function runContentDeskJobs() {
   runDeadlineSweep().catch(e => console.error("Content Desk reminder sweep failed:", e));
   runDailyDigest().catch(e => console.error("Content Desk digest failed:", e));
+  // Copies of handed-in work (and Past work's linked docs) still waiting on Google.
+  captureDocuments(40)
+    .then(r => { if (r.stored || r.failed) console.log(`Content Desk copies: ${r.stored} kept, ${r.failed} could not be opened.`); })
+    .catch(e => console.error("Content Desk copies failed:", e));
 }
 import { CASTING_PHOTO_MIME, CASTING_PHOTO_MAX_BYTES } from "./casting-photos.js";
 import { registerOutreachVideoApi, isAcceptedVideoUpload, videoFileName } from "./outreach-video/routes.js";

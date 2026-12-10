@@ -3,6 +3,8 @@ import { describe, expect, it } from "vitest";
 import {
   checklistMissing, deadlineState, entryTypeFor, findClashes, isLate, personStats, reminderDue, reportDueAt,
   seriesComplete, trackerRow, transition, workOrder, TRACKER_HEADERS,
+  LEAD_DEFAULT_PERMISSIONS, deskRoleOf, parseLeadPermissions, permissionsFor, blogTransition, buildBoard, stageCounts, canSeeBlog, buildHistory, type HistoryIn,
+  type BoardBlogIn, type BoardLeadIn, type BoardReportIn,
 } from "./rules.js";
 
 const H = 3_600_000;
@@ -134,9 +136,153 @@ describe("tracker row", () => {
   it("never lets report text become a spreadsheet formula", () => {
     expect(trackerRow({ ...base, body: "=HYPERLINK(\"http://evil\")" })[5]).toBe("'=HYPERLINK(\"http://evil\")");
   });
+  it("puts the report's document link first in the Report column", () => {
+    expect(trackerRow({ ...base, document: "https://docs.google.com/document/d/abc", body: "" })[5]).toBe("https://docs.google.com/document/d/abc");
+    expect(trackerRow({ ...base, document: "https://docs.google.com/document/d/abc", body: "Short note" })[5]).toBe("https://docs.google.com/document/d/abc\n\nShort note");
+  });
   it("files each domain under a knowledge-base type", () => {
     expect(entryTypeFor("Research")).toBe("Research");
     expect(entryTypeFor("Placement")).toBe("Student activity");
     expect(entryTypeFor("Whatever")).toBe("Program update");
+  });
+});
+
+describe("desk permissions", () => {
+  it("gives the Content Admin and super admins everything, whatever the lead settings say", () => {
+    const lead = parseLeadPermissions({ board: false, settings: false });
+    expect(Object.values(permissionsFor(deskRoleOf("admin", "content")!, lead)).every(Boolean)).toBe(true);
+    expect(deskRoleOf("super_admin", null)).toBe("content_admin");
+  });
+  it("gives the Team Lead exactly the chosen set, with defaults for anything unset", () => {
+    const lead = parseLeadPermissions(JSON.stringify({ approve: false }));
+    const p = permissionsFor(deskRoleOf("sub_admin", "content")!, lead);
+    expect(p.approve).toBe(false);
+    expect(p.review).toBe(true);
+    expect(p.settings).toBe(false);
+  });
+  it("ignores malformed stored values", () => {
+    expect(parseLeadPermissions("{not json")).toEqual(LEAD_DEFAULT_PERMISSIONS);
+    expect(parseLeadPermissions({ review: "yes" }).review).toBe(true);
+  });
+  it("gives members nothing and keeps other teams off the desk", () => {
+    expect(Object.values(permissionsFor("member", LEAD_DEFAULT_PERMISSIONS)).some(Boolean)).toBe(false);
+    expect(deskRoleOf("admin", "branding")).toBeNull();
+  });
+});
+
+describe("blog flow", () => {
+  it("goes writing → in review → reviewed → published", () => {
+    expect(blogTransition("writing", "submit")).toEqual({ ok: true, to: "in_review" });
+    expect(blogTransition("in_review", "approve")).toEqual({ ok: true, to: "reviewed" });
+    expect(blogTransition("reviewed", "publish")).toEqual({ ok: true, to: "published" });
+  });
+  it("loops back to the writer and returns to review", () => {
+    expect(blogTransition("in_review", "send_back")).toEqual({ ok: true, to: "changes_requested" });
+    expect(blogTransition("reviewed", "send_back")).toEqual({ ok: true, to: "changes_requested" });
+    expect(blogTransition("changes_requested", "submit")).toEqual({ ok: true, to: "in_review" });
+  });
+  it("refuses skipping review or touching a published blog", () => {
+    expect(blogTransition("writing", "publish").ok).toBe(false);
+    expect(blogTransition("in_review", "publish").ok).toBe(false);
+    expect(blogTransition("published", "send_back").ok).toBe(false);
+  });
+});
+
+describe("live board", () => {
+  const now = new Date("2026-12-10T10:00:00Z");
+  const lead = (id: string, starts: string, extra: Partial<BoardLeadIn> = {}): BoardLeadIn => ({
+    id, title: id, domain: "Event", venue: "", starts_at: starts, priority: 2, status: "planned", source: "self",
+    created_by_name: "Lead", created_at: "2026-12-01T00:00:00Z", series_name: null, assignments: [], ...extra,
+  });
+  const report = (id: string, leadId: string, status: BoardReportIn["status"], extra: Partial<BoardReportIn> = {}): BoardReportIn => ({
+    id, lead_id: leadId, author_id: "u1", author_name: "Asha", role: "reporter", status, headline: "", due_at: "2026-12-09T00:00:00Z",
+    submitted_at: null, first_submitted_at: null, doc_url: "", file_name: null, reviewer_id: null, reviewer_name: null,
+    sent_back_count: 0, approved_at: null, photo_count: 0, no_photos: false, photo_folder_url: null, sent_at: null,
+    updated_at: "2026-12-08T00:00:00Z", ...extra,
+  });
+  const blog = (id: string, reportId: string, status: BoardBlogIn["status"], created: string): BoardBlogIn => ({
+    id, report_id: reportId, title: id, doc_url: "", status, writer_id: "a", writer_name: "Admin", reviewer_id: "r", reviewer_name: "Ravi",
+    publisher_id: status === "published" ? "p" : null, publisher_name: status === "published" ? "Pia" : null,
+    submitted_at: null, reviewed_at: null, published_at: status === "published" ? "2026-12-10T09:00:00Z" : null,
+    live_url: "", medium_url: "", created_at: created, updated_at: created,
+  });
+
+  it("gives every lead, report and extra blog its own row, newest session first", () => {
+    const rows = buildBoard(
+      [lead("old", "2026-12-01T05:00:00Z"), lead("new", "2026-12-09T05:00:00Z")],
+      [report("r1", "old", "approved"), report("r2", "old", "draft")],
+      [blog("b1", "r1", "published", "2026-12-05T00:00:00Z"), blog("b2", "r1", "in_review", "2026-12-06T00:00:00Z")], now);
+    expect(rows.map(r => r.key)).toEqual(["lead:new", "rep:r1", "blog:b2", "rep:r2"]);
+    expect(rows.map(r => r.continuation)).toEqual([false, false, true, false]);
+  });
+  it("says where each piece of work is and who it waits on", () => {
+    const rows = buildBoard(
+      [lead("l1", "2026-12-09T05:00:00Z"), lead("l2", "2026-12-08T05:00:00Z"), lead("l3", "2026-12-07T05:00:00Z"), lead("l4", "2026-12-06T05:00:00Z", { status: "dropped" })],
+      [report("r1", "l1", "submitted", { reviewer_name: null }), report("r2", "l2", "approved"), report("r3", "l3", "sent")],
+      [blog("b3", "r3", "reviewed", "2026-12-08T00:00:00Z")], now);
+    expect(rows.map(r => [r.stage, r.owner])).toEqual([
+      ["lead_review", "Content Lead"], ["admin", "Content Admin"], ["publisher", "Publisher"], ["dropped", "—"],
+    ]);
+    expect(stageCounts(rows)).toMatchObject({ lead_review: 1, admin: 1, publisher: 1, dropped: 1, live: 0 });
+  });
+  it("marks a report late when it is past due and not in", () => {
+    const [row] = buildBoard([lead("l", "2026-12-07T05:00:00Z")], [report("r", "l", "draft")], [], now);
+    expect(row.stage).toBe("reporting");
+    expect(row.owner).toBe("Asha");
+    expect(row.report?.late).toBe(true);
+  });
+});
+
+describe("blog access", () => {
+  const who = (over: Partial<{ manager: boolean; write: boolean; review: boolean; publish: boolean }>) => ({
+    id: "me", manager: !!over.manager, blogs: { write: !!over.write, review: !!over.review, publish: !!over.publish },
+  });
+  it("shows the publisher only finished blogs", () => {
+    const pub = who({ publish: true });
+    expect(canSeeBlog(pub, { status: "writing", reviewer_id: null })).toBe(false);
+    expect(canSeeBlog(pub, { status: "in_review", reviewer_id: "x" })).toBe(false);
+    expect(canSeeBlog(pub, { status: "reviewed", reviewer_id: "x" })).toBe(true);
+    expect(canSeeBlog(pub, { status: "published", reviewer_id: "x" })).toBe(true);
+  });
+  it("shows a reviewer only the blogs given to them; the Content Admin everything", () => {
+    expect(canSeeBlog(who({ review: true }), { status: "in_review", reviewer_id: "me" })).toBe(true);
+    expect(canSeeBlog(who({ review: true }), { status: "in_review", reviewer_id: "other" })).toBe(false);
+    expect(canSeeBlog(who({ write: true }), { status: "writing", reviewer_id: null })).toBe(true);
+  });
+  it("lets the Content Admin pass a blog straight to the publisher", () => {
+    expect(blogTransition("writing", "pass")).toEqual({ ok: true, to: "reviewed" });
+    expect(blogTransition("published", "pass").ok).toBe(false);
+  });
+});
+
+describe("topic history", () => {
+  const ev = (id: string, at: string, action: string, report_id: string | null = null, detail: Record<string, unknown> = {}): HistoryIn =>
+    ({ id, kind: "activity", at, action, actor_name: "X", detail, report_id });
+  const now = new Date("2026-12-10T12:00:00Z");
+  const h = buildHistory([
+    ev("1", "2026-12-10T00:00:00Z", "lead_created"),
+    ev("2", "2026-12-10T01:00:00Z", "assigned", "r1"),
+    ev("3", "2026-12-10T01:30:00Z", "assigned", "r2"),
+    ev("4", "2026-12-10T05:00:00Z", "submitted", "r1"),
+    ev("5", "2026-12-10T06:00:00Z", "approved", "r1"),
+    ev("6", "2026-12-10T08:00:00Z", "blog_started", "r1", { blog_id: "b1" }),
+    ev("7", "2026-12-10T09:00:00Z", "blog_published", "r1", { blog_id: "b1" }),
+    { id: "c1", kind: "comment", at: "2026-12-10T07:00:00Z", action: "comment", actor_name: "A", detail: {}, report_id: null },
+  ], now);
+  const byId = (id: string) => h.find(e => e.id === id)!;
+  it("says what followed each step on the same piece of work, and how long it took", () => {
+    expect(byId("1").next?.action).toBe("assigned");
+    expect(byId("2").next).toMatchObject({ action: "submitted", hours: 4 });
+    expect(byId("5").next).toMatchObject({ action: "blog_started", hours: 2 });
+    expect(byId("6").next?.action).toBe("blog_published");
+  });
+  it("flags a step nothing has followed yet, but not a finished one or a comment", () => {
+    expect(byId("3").next).toBeNull();
+    expect(byId("3").waiting_hours).toBe(10.5);
+    expect(byId("7").waiting_hours).toBeNull();
+    expect(byId("c1").next).toBeNull();
+  });
+  it("keeps the steps in order, comments in between", () => {
+    expect(h.map(e => e.id)).toEqual(["1", "2", "3", "4", "5", "c1", "6", "7"]);
   });
 });

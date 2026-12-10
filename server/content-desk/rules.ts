@@ -275,6 +275,9 @@ export interface TrackerInput {
   domain: string;
   venue: string;
   reporters: string[];
+  /** The report itself: the reporter's doc link, or Nerve's link to their PDF. */
+  document?: string;
+  /** The reporter's note, if they wrote one. */
   body: string;
   people: { name: string; designation?: string; linkedin?: string; quote?: string }[];
   links: string[];
@@ -303,7 +306,7 @@ export function trackerRow(i: TrackerInput): string[] {
     i.domain,
     i.venue,
     i.reporters.join(", "),
-    i.body,
+    [i.document ?? "", i.body.trim()].filter(Boolean).join("\n\n"),
     people,
     [...new Set(linkedin)].join("\n"),
     i.photo_folder_url ?? "",
@@ -333,4 +336,263 @@ export function asPriority(v: unknown): Priority {
 
 export function isHttpUrl(s: string): boolean {
   try { const u = new URL(s); return u.protocol === "https:" || u.protocol === "http:"; } catch { return false; }
+}
+
+/* ─── Who may do what ─────────────────────────────────────────────────────
+   Content Admin (ma'am) always has every permission. The Team Lead has the
+   set the Content Admin chooses in Desk settings. Members have none: they
+   bring in leads and write their own reports. */
+
+export const DESK_PERMISSIONS = ["board", "assign", "review", "approve", "tracker", "settings"] as const;
+export type DeskPermission = (typeof DESK_PERMISSIONS)[number];
+export type DeskPermissions = Record<DeskPermission, boolean>;
+
+/** What a Team Lead may do until the Content Admin changes it. */
+export const LEAD_DEFAULT_PERMISSIONS: DeskPermissions = {
+  board: true, assign: true, review: true, approve: true, tracker: true, settings: false,
+};
+
+const NONE: DeskPermissions = { board: false, assign: false, review: false, approve: false, tracker: false, settings: false };
+const ALL: DeskPermissions = { board: true, assign: true, review: true, approve: true, tracker: true, settings: true };
+
+/** A stored team-lead permission set, with anything missing or malformed at its default. */
+export function parseLeadPermissions(raw: unknown): DeskPermissions {
+  let v: unknown = raw;
+  if (typeof v === "string") { try { v = JSON.parse(v); } catch { v = null; } }
+  const out = { ...LEAD_DEFAULT_PERMISSIONS };
+  if (v && typeof v === "object") {
+    for (const k of DESK_PERMISSIONS) {
+      const x = (v as Record<string, unknown>)[k];
+      if (typeof x === "boolean") out[k] = x;
+    }
+  }
+  return out;
+}
+
+export type DeskRole = "content_admin" | "team_lead" | "member";
+
+/** The desk role a Nerve account holds: super admins count as Content Admin. */
+export function deskRoleOf(role: string, team: string | null | undefined): DeskRole | null {
+  if (role === "super_admin") return "content_admin";
+  if (team !== "content") return null;
+  if (role === "admin") return "content_admin";
+  if (role === "sub_admin") return "team_lead";
+  if (role === "user") return "member";
+  return null;
+}
+
+export function permissionsFor(deskRole: DeskRole, lead: DeskPermissions): DeskPermissions {
+  if (deskRole === "content_admin") return { ...ALL };
+  if (deskRole === "team_lead") return { ...lead };
+  return { ...NONE };
+}
+
+/* ─── Blogs ───────────────────────────────────────────────────────────────
+   Once a report is approved it reaches the Content Admin, who writes one or
+   more blogs from it (each a doc link), and hands each to a blog reviewer.
+   A reviewed blog goes to the publisher, who attaches the live link. */
+
+export const BLOG_STATUSES = ["writing", "in_review", "changes_requested", "reviewed", "published"] as const;
+export type BlogStatus = (typeof BLOG_STATUSES)[number];
+export type BlogAction = "submit" | "approve" | "pass" | "send_back" | "publish";
+
+const BLOG_MOVES: Record<BlogAction, { from: BlogStatus[]; to: BlogStatus }> = {
+  submit: { from: ["writing", "changes_requested"], to: "in_review" },
+  approve: { from: ["in_review"], to: "reviewed" },
+  // The Content Admin can pass a finished blog straight to the publisher, with or without a reviewer.
+  pass: { from: ["writing", "changes_requested", "in_review"], to: "reviewed" },
+  // The reviewer sends it back while reviewing; the publisher may still return a reviewed blog.
+  send_back: { from: ["in_review", "reviewed"], to: "changes_requested" },
+  publish: { from: ["reviewed"], to: "published" },
+};
+
+export function blogTransition(status: BlogStatus, action: BlogAction): { ok: true; to: BlogStatus } | { ok: false; error: string } {
+  const m = BLOG_MOVES[action];
+  if (m.from.includes(status)) return { ok: true, to: m.to };
+  const what: Record<BlogStatus, string> = {
+    writing: "still being written", in_review: "with the blog reviewer", changes_requested: "back with the writer",
+    reviewed: "waiting for the publisher", published: "already published",
+  };
+  return { ok: false, error: `This blog is ${what[status]}.` };
+}
+
+export const BLOG_STATUS_LABEL: Record<BlogStatus, string> = {
+  writing: "Writing", in_review: "With reviewer", changes_requested: "Back to writer", reviewed: "To publish", published: "Published",
+};
+
+/** A link someone can open: a Google Doc, Drive file, or any web page. */
+export function isDocLink(s: string): boolean {
+  return isHttpUrl(s);
+}
+
+/* ─── The live board ───────────────────────────────────────────────────────
+   Every piece of work as one row, like the team's tracker sheet: a lead with
+   nobody on it, or one row per report, and one more row for each extra blog
+   written from the same report. Each row says where the work is, who it is
+   waiting on, and since when. */
+
+export const BOARD_STAGES = ["unassigned", "reporting", "lead_review", "admin", "blog_review", "publisher", "live", "dropped"] as const;
+export type BoardStage = (typeof BOARD_STAGES)[number];
+export const BOARD_STAGE_LABEL: Record<BoardStage, string> = {
+  unassigned: "Not assigned", reporting: "With reporter", lead_review: "With Content Lead", admin: "With Content Admin",
+  blog_review: "Blog review", publisher: "With publisher", live: "Live", dropped: "Dropped",
+};
+/** The board's cells, in order. A comment is pinned to one of these (or to the whole row). */
+export const BOARD_COLUMNS = ["date", "topic", "stage", "reporter", "due", "report", "lead_review", "photos", "blog", "blog_review", "publish"] as const;
+export type BoardColumn = (typeof BOARD_COLUMNS)[number] | "row";
+
+export interface BoardLeadIn {
+  id: string; title: string; domain: string; venue: string; starts_at: string; priority: Priority; status: LeadStatus;
+  source: LeadSource; created_by_name: string | null; created_at: string; series_name: string | null;
+  assignments: Array<{ report_id: string }>;
+}
+export interface BoardReportIn {
+  id: string; lead_id: string; author_id: string; author_name: string; role: AssignmentRole; status: ReportStatus;
+  headline: string; due_at: string; submitted_at: string | null; first_submitted_at: string | null;
+  doc_url: string; file_name: string | null; reviewer_id: string | null; reviewer_name: string | null;
+  sent_back_count: number; approved_at: string | null; photo_count: number; no_photos: boolean; photo_folder_url: string | null;
+  sent_at: string | null; updated_at: string;
+}
+export interface BoardBlogIn {
+  id: string; report_id: string; title: string; doc_url: string; status: BlogStatus;
+  writer_id: string | null; writer_name: string | null; reviewer_id: string | null; reviewer_name: string | null;
+  publisher_id: string | null; publisher_name: string | null;
+  submitted_at: string | null; reviewed_at: string | null; published_at: string | null; live_url: string; medium_url: string;
+  created_at: string; updated_at: string;
+}
+
+export interface BoardRow {
+  key: string; lead_id: string; report_id: string | null; blog_id: string | null;
+  /** A second (third…) blog from the same report: its report cells are left blank, as in the sheet. */
+  continuation: boolean;
+  lead: { title: string; domain: string; venue: string; starts_at: string; priority: Priority; status: LeadStatus; source: LeadSource; by: string | null; series: string | null };
+  report: (Omit<BoardReportIn, "lead_id"> & { late: boolean }) | null;
+  blog: BoardBlogIn | null;
+  stage: BoardStage;
+  /** Who it is waiting on: a person's name, or a role when nobody in particular holds it. */
+  owner: string; owner_id: string | null;
+  /** When it reached this stage, if known. */
+  since: string | null;
+}
+
+export function boardStage(lead: Pick<BoardLeadIn, "status" | "created_at">, report: BoardReportIn | null, blog: BoardBlogIn | null):
+  Pick<BoardRow, "stage" | "owner" | "owner_id" | "since"> {
+  if (lead.status === "dropped") return { stage: "dropped", owner: "—", owner_id: null, since: null };
+  if (!report) return { stage: "unassigned", owner: "Content Lead", owner_id: null, since: lead.created_at };
+  if (report.status === "draft" || report.status === "changes_requested") {
+    return { stage: "reporting", owner: report.author_name, owner_id: report.author_id, since: report.status === "changes_requested" ? report.updated_at : null };
+  }
+  if (report.status === "submitted" || report.status === "in_review") {
+    return { stage: "lead_review", owner: report.reviewer_name ?? "Content Lead", owner_id: report.reviewer_id, since: report.submitted_at };
+  }
+  // Approved (in the tracker or not): from here it is the blog's journey.
+  if (!blog) return { stage: "admin", owner: "Content Admin", owner_id: null, since: report.approved_at };
+  switch (blog.status) {
+    case "writing": case "changes_requested":
+      return { stage: "admin", owner: blog.writer_name ?? "Content Admin", owner_id: blog.writer_id, since: blog.status === "writing" ? blog.created_at : blog.updated_at };
+    case "in_review": return { stage: "blog_review", owner: blog.reviewer_name ?? "Blog reviewer", owner_id: blog.reviewer_id, since: blog.submitted_at };
+    case "reviewed": return { stage: "publisher", owner: "Publisher", owner_id: null, since: blog.reviewed_at };
+    case "published": return { stage: "live", owner: blog.publisher_name ?? "Publisher", owner_id: blog.publisher_id, since: blog.published_at };
+  }
+}
+
+/** The board rows, newest session first. */
+export function buildBoard(leads: BoardLeadIn[], reports: BoardReportIn[], blogs: BoardBlogIn[], now: Date): BoardRow[] {
+  const reportsByLead = new Map<string, BoardReportIn[]>();
+  for (const r of reports) reportsByLead.set(r.lead_id, [...(reportsByLead.get(r.lead_id) ?? []), r]);
+  const blogsByReport = new Map<string, BoardBlogIn[]>();
+  // Timestamps arrive as strings from JSON and as Dates from Postgres: compare them as times.
+  const ms = (d: string | Date) => new Date(d).getTime();
+  for (const b of [...blogs].sort((x, y) => ms(x.created_at) - ms(y.created_at))) blogsByReport.set(b.report_id, [...(blogsByReport.get(b.report_id) ?? []), b]);
+
+  const rows: BoardRow[] = [];
+  for (const l of [...leads].sort((a, b) => ms(b.starts_at) - ms(a.starts_at) || a.id.localeCompare(b.id))) {
+    const lead = {
+      title: l.title, domain: l.domain, venue: l.venue, starts_at: l.starts_at, priority: l.priority, status: l.status,
+      source: l.source, by: l.created_by_name, series: l.series_name,
+    };
+    const rs = reportsByLead.get(l.id) ?? [];
+    if (!rs.length) {
+      rows.push({ key: `lead:${l.id}`, lead_id: l.id, report_id: null, blog_id: null, continuation: false, lead, report: null, blog: null, ...boardStage(l, null, null) });
+      continue;
+    }
+    for (const r of rs) {
+      const { lead_id: _omit, ...rest } = r;
+      const report = { ...rest, late: isLate(r.due_at, r.first_submitted_at ?? r.submitted_at, now) };
+      const bs = blogsByReport.get(r.id) ?? [];
+      if (!bs.length) {
+        rows.push({ key: `rep:${r.id}`, lead_id: l.id, report_id: r.id, blog_id: null, continuation: false, lead, report, blog: null, ...boardStage(l, r, null) });
+        continue;
+      }
+      bs.forEach((b, i) => rows.push({
+        key: i === 0 ? `rep:${r.id}` : `blog:${b.id}`, lead_id: l.id, report_id: r.id, blog_id: b.id, continuation: i > 0,
+        lead, report, blog: b, ...boardStage(l, r, b),
+      }));
+    }
+  }
+  return rows;
+}
+
+export function stageCounts(rows: BoardRow[]): Record<BoardStage, number> {
+  const c = Object.fromEntries(BOARD_STAGES.map(s => [s, 0])) as Record<BoardStage, number>;
+  for (const r of rows) c[r.stage]++;
+  return c;
+}
+
+/* ─── Who sees which blog ──────────────────────────────────────────────────
+   The publisher gets only finished work: blogs a reviewer (or the Content
+   Admin) has passed, and the ones already live. A blog reviewer sees the
+   blogs given to them. The Content Admin and Team Leads see them all. */
+
+export function canSeeBlog(
+  u: { manager: boolean; id: string; blogs: { write: boolean; review: boolean; publish: boolean } },
+  b: { status: BlogStatus; reviewer_id: string | null },
+): boolean {
+  if (u.manager || u.blogs.write) return true;
+  if (u.blogs.review && b.reviewer_id === u.id) return true;
+  return u.blogs.publish && (b.status === "reviewed" || b.status === "published");
+}
+
+/* ─── A topic's history ────────────────────────────────────────────────────
+   Everything that happened to a lead, oldest first, and for each step what
+   followed it (and how long that took) — or that nothing has yet. A step is
+   followed by the next step on the same piece of work: the lead, one report
+   (and the blogs written from it), or one blog. */
+
+export interface HistoryIn {
+  id: string; kind: "activity" | "comment"; at: string | Date; action: string; actor_name: string | null;
+  detail: Record<string, unknown>; report_id: string | null;
+}
+export interface HistoryEvent extends Omit<HistoryIn, "at"> {
+  at: string; blog_id: string | null;
+  next: { id: string; action: string; actor_name: string | null; detail: Record<string, unknown>; at: string; hours: number } | null;
+  /** Nothing has followed this step yet: how long it has been waiting. */
+  waiting_hours: number | null;
+}
+
+/** Steps that close their piece of work: nothing is expected after them. */
+const HISTORY_ENDS = new Set(["blog_published", "blog_removed", "unassigned"]);
+
+export function buildHistory(items: HistoryIn[], now: Date): HistoryEvent[] {
+  const ms = (d: string | Date) => new Date(d).getTime();
+  const sorted = [...items].sort((a, b) => ms(a.at) - ms(b.at) || (a.kind === b.kind ? 0 : a.kind === "activity" ? -1 : 1));
+  const events = sorted.map(e => ({
+    ...e, at: new Date(e.at).toISOString(),
+    blog_id: typeof e.detail.blog_id === "string" ? e.detail.blog_id : null,
+  }));
+  const steps = events.filter(e => e.kind === "activity");
+  /** Does `later` continue the piece of work `e` belongs to? */
+  const continues = (e: (typeof events)[number], later: (typeof events)[number]) =>
+    e.blog_id ? later.blog_id === e.blog_id : e.report_id ? later.report_id === e.report_id : true;
+
+  return events.map(e => {
+    if (e.kind === "comment") return { ...e, next: null, waiting_hours: null };
+    const n = steps.find(x => ms(x.at) >= ms(e.at) && x !== e && steps.indexOf(x) > steps.indexOf(e) && continues(e, x));
+    const hours = (a: string, b: string) => Math.round(((ms(b) - ms(a)) / 3_600_000) * 10) / 10;
+    return {
+      ...e,
+      next: n ? { id: n.id, action: n.action, actor_name: n.actor_name, detail: n.detail, at: n.at, hours: hours(e.at, n.at) } : null,
+      waiting_hours: n || HISTORY_ENDS.has(e.action) ? null : hours(e.at, now.toISOString()),
+    };
+  });
 }

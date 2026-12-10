@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
-import { Send, MessageSquareWarning, MapPin, Clock, Layers } from 'lucide-react'
-import { desk, fmtTime, fmtWhen, ROLE_LABEL, type Photo, type Report } from '@/lib/content-desk'
+import { Send, MessageSquareWarning, MapPin, Clock, Layers, ExternalLink } from 'lucide-react'
+import { desk, fmtTime, fmtWhen, ROLE_LABEL, BLOG_STATUS_LABEL, BLOG_STATUS_TONE, type Blog, type Photo, type Report } from '@/lib/content-desk'
 import { DeadlineChip, DeskFrame, Empty, ErrorLine, PriorityBadge, StatusBadge, btn, useDeskMe, useNow } from './DeskShell'
 import { PhotosPanel, ReportEditor } from './DeskReport'
 
@@ -93,6 +93,25 @@ export default function DeskMyWork() {
   )
 }
 
+/** What became of the report: the blogs written from it, with their live links once published. */
+function BlogsFromReport({ reportId }: { reportId: string }) {
+  const [blogs, setBlogs] = useState<Blog[] | null>(null)
+  useEffect(() => { desk.blogsFor(reportId).then(setBlogs).catch(() => setBlogs([])) }, [reportId])
+  if (!blogs?.length) return null
+  return (
+    <div className="border-t border-border pt-3 space-y-1.5">
+      <h3 className="text-sm font-medium text-foreground">Blogs from this report</h3>
+      {blogs.map(b => (
+        <div key={b.id} className="flex items-center gap-2 text-sm flex-wrap">
+          <span className={`hub-badge ${BLOG_STATUS_TONE[b.status]}`}>{BLOG_STATUS_LABEL[b.status]}</span>
+          <span className="text-foreground">{b.title}</span>
+          {b.live_url && <a href={b.live_url} target="_blank" rel="noreferrer" className="text-xs text-blue-600 hover:underline inline-flex items-center gap-1">Live <ExternalLink className="w-3 h-3" /></a>}
+        </div>
+      ))}
+    </div>
+  )
+}
+
 function ReportPane({ id, meId, driveReady, now, onChanged }: { id: string; meId: string; driveReady: boolean; now: Date; onChanged: () => void }) {
   const [report, setReport] = useState<Report | null>(null)
   const [photos, setPhotos] = useState<Photo[]>([])
@@ -166,7 +185,7 @@ function ReportPane({ id, meId, driveReady, now, onChanged }: { id: string; meId
           <button type="button" className={btn.primary} onClick={submit} disabled={busy}>
             <Send className="w-4 h-4" /> {busy ? 'Submitting…' : report.status === 'changes_requested' ? 'Resubmit for review' : 'Submit for review'}
           </button>
-          <span className="text-[11px] text-muted-foreground">Your draft saves as you type. Submitting sends it to the lead and ma'am for review.</span>
+          <span className="text-[11px] text-muted-foreground">Your draft saves as you type. Attach the PDF or doc link, then submit — it goes to the Content Lead for review.</span>
         </div>
       )}
       {!editable && report.status !== 'sent' && (
@@ -174,6 +193,8 @@ function ReportPane({ id, meId, driveReady, now, onChanged }: { id: string; meId
           {report.status === 'approved' ? 'Approved — add the photos below so it can go to the tracker.' : 'With the reviewer. You will be told if anything needs changing.'}
         </p>
       )}
+
+      {report.blog_count > 0 && <BlogsFromReport reportId={report.id} />}
 
       {/* Photos can come in at any point — often the interviewee sends them days later. */}
       <div className="border-t border-border pt-3">

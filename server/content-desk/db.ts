@@ -9,8 +9,11 @@ import { randomBytes } from "node:crypto";
 import { pool } from "../db.js";
 import { getSetting, setSetting } from "../settings-db.js";
 import { ensureGoogleTable } from "./google.js";
+import { bootstrapStore, captureSoon, queueDocs, type DocSpec } from "./store.js";
 import {
-  DEFAULT_REPORT_HOURS, RESUBMIT_HOURS, reportDueAt,
+  DEFAULT_REPORT_HOURS, RESUBMIT_HOURS, reportDueAt, parseLeadPermissions,
+  type DeskPermission, type DeskPermissions,
+  type BlogStatus,
   type AssignmentRole, type LeadSource, type LeadStatus, type Priority, type ReportStatus, type ReviewChecklist,
 } from "./rules.js";
 
@@ -134,7 +137,67 @@ export async function bootstrapContentDesk(): Promise<void> {
       created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
     )`);
   await pool.query(`CREATE INDEX IF NOT EXISTS cd_notifications_user_idx ON cd_notifications(user_id, created_at DESC)`);
+  // A report is handed in as a document: a link (Google Doc / Drive) or an uploaded PDF.
+  await pool.query(`
+    ALTER TABLE cd_reports
+      ADD COLUMN IF NOT EXISTS doc_url   TEXT NOT NULL DEFAULT '',
+      ADD COLUMN IF NOT EXISTS file_name TEXT,
+      ADD COLUMN IF NOT EXISTS file_size BIGINT`);
+  // The PDF itself. Kept in the database, not uploads/, which is served publicly.
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS cd_report_files (
+      report_id   TEXT PRIMARY KEY REFERENCES cd_reports(id) ON DELETE CASCADE,
+      data        BYTEA NOT NULL,
+      uploaded_by TEXT REFERENCES users(id) ON DELETE SET NULL,
+      uploaded_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    )`);
+  // Desk jobs the Content Admin gives to content-team accounts. One person may hold both.
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS cd_member_roles (
+      user_id       TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+      blog_reviewer BOOLEAN NOT NULL DEFAULT FALSE,
+      publisher     BOOLEAN NOT NULL DEFAULT FALSE,
+      updated_at    TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    )`);
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS cd_blogs (
+      id           TEXT PRIMARY KEY,
+      report_id    TEXT NOT NULL REFERENCES cd_reports(id) ON DELETE CASCADE,
+      title        TEXT NOT NULL,
+      doc_url      TEXT NOT NULL DEFAULT '',
+      writer_id    TEXT REFERENCES users(id) ON DELETE SET NULL,
+      reviewer_id  TEXT REFERENCES users(id) ON DELETE SET NULL,
+      publisher_id TEXT REFERENCES users(id) ON DELETE SET NULL,
+      status       TEXT NOT NULL DEFAULT 'writing'
+                   CHECK (status IN ('writing','in_review','changes_requested','reviewed','published')),
+      review_note  TEXT NOT NULL DEFAULT '',
+      submitted_at TIMESTAMPTZ,
+      reviewed_at  TIMESTAMPTZ,
+      published_at TIMESTAMPTZ,
+      live_url     TEXT NOT NULL DEFAULT '',
+      medium_url   TEXT NOT NULL DEFAULT '',
+      version      INTEGER NOT NULL DEFAULT 1,
+      created_at   TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      updated_at   TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    )`);
+  await pool.query(`CREATE INDEX IF NOT EXISTS cd_blogs_report_idx ON cd_blogs(report_id)`);
+  await pool.query(`CREATE INDEX IF NOT EXISTS cd_blogs_status_idx ON cd_blogs(status)`);
+  // Comments on the live board, pinned to a row and a column like a comment on a sheet cell.
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS cd_board_comments (
+      id          BIGSERIAL PRIMARY KEY,
+      lead_id     TEXT NOT NULL REFERENCES cd_leads(id) ON DELETE CASCADE,
+      row_key     TEXT NOT NULL,
+      column_key  TEXT NOT NULL DEFAULT 'row',
+      body        TEXT NOT NULL,
+      author_id   TEXT REFERENCES users(id) ON DELETE SET NULL,
+      created_at  TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      resolved_at TIMESTAMPTZ,
+      resolved_by TEXT REFERENCES users(id) ON DELETE SET NULL
+    )`);
+  await pool.query(`CREATE INDEX IF NOT EXISTS cd_board_comments_lead_idx ON cd_board_comments(lead_id, created_at)`);
   await ensureGoogleTable();
+  await bootstrapStore();
 }
 
 // ── Settings ───────────────────────────────────────────────────────────────
@@ -145,6 +208,14 @@ export async function reportHours(): Promise<number> {
 }
 export async function setReportHours(h: number): Promise<void> {
   await setSetting("content.report_hours", String(h));
+}
+
+/** What the Team Lead may do — chosen by the Content Admin in Desk settings. */
+export async function leadPermissions(): Promise<DeskPermissions> {
+  return parseLeadPermissions(await getSetting("content.lead_permissions"));
+}
+export async function setLeadPermissions(p: DeskPermissions): Promise<void> {
+  await setSetting("content.lead_permissions", JSON.stringify(p));
 }
 
 /** The token in the public lead link, created on first ask. */
@@ -170,11 +241,14 @@ export async function listDeskPeople(): Promise<DeskPerson[]> {
 }
 
 /** Desk managers to notify: the content team's admins and leads. */
-export async function listDeskManagers(): Promise<DeskPerson[]> {
+/** The Content Admins, plus the Team Leads when they hold `permission` (or any, if none is named). */
+export async function listDeskManagers(permission?: DeskPermission): Promise<DeskPerson[]> {
   const { rows } = await pool.query(
     `SELECT id, full_name AS name, email, role FROM users
       WHERE team = 'content' AND role IN ('admin','sub_admin') AND COALESCE(status, 'active') = 'active'`);
-  return rows as DeskPerson[];
+  if (!permission) return rows as DeskPerson[];
+  const lead = await leadPermissions();
+  return (rows as DeskPerson[]).filter(r => r.role === "admin" || lead[permission]);
 }
 
 // ── Series ─────────────────────────────────────────────────────────────────
@@ -351,8 +425,10 @@ export async function assign(leadId: string, a: {
       `INSERT INTO cd_reports (id, assignment_id, lead_id, author_id, due_at) VALUES ($1,$2,$3,$4,$5)`,
       [reportId, assignmentId, leadId, a.user_id, dueAt]);
     if (lead.status === "new") await client.query(`UPDATE cd_leads SET status = 'planned', updated_at = NOW() WHERE id = $1`, [leadId]);
+    const who = (await client.query(`SELECT full_name FROM users WHERE id = $1`, [a.user_id])).rows[0]?.full_name ?? null;
     await client.query(ACTIVITY_SQL, activityRow({
-      lead_id: leadId, report_id: reportId, actor_id: actorId, action: "assigned", detail: { user_id: a.user_id, role: a.role },
+      lead_id: leadId, report_id: reportId, actor_id: actorId, action: "assigned",
+      detail: { user_id: a.user_id, user_name: who, role: a.role, due_at: dueAt.toISOString() },
     }));
     await client.query("COMMIT");
   } catch (e) {
@@ -386,6 +462,7 @@ export interface Person { name: string; designation?: string; contact?: string; 
 export interface ReportRow {
   id: string; assignment_id: string; lead_id: string; author_id: string; author_name: string;
   headline: string; body: string; submitted_body: string | null; people: Person[]; links: string[];
+  doc_url: string; file_name: string | null; file_size: number | null; blog_count: number;
   status: ReportStatus; due_at: string; first_submitted_at: string | null; submitted_at: string | null;
   sent_back_count: number; reviewer_id: string | null; reviewer_name: string | null; review_note: string;
   checklist: Partial<ReviewChecklist>; approved_at: string | null;
@@ -401,6 +478,7 @@ export interface ReportRow {
 const REPORT_SELECT = `
   SELECT r.*, au.full_name AS author_name, ru.full_name AS reviewer_name,
          (SELECT COUNT(*)::int FROM cd_photos p WHERE p.report_id = r.id) AS photo_count,
+         (SELECT COUNT(*)::int FROM cd_blogs b WHERE b.report_id = r.id) AS blog_count,
          l.title AS lead_title, l.domain, l.venue, l.starts_at, l.ends_at, l.priority, l.series_id,
          s.name AS series_name, s.hold_reports AS series_hold, s.released AS series_released,
          a.role, a.slot_start, a.slot_end
@@ -437,21 +515,22 @@ export class DeskError extends Error {
  * Saves the report's text. `expectedVersion` guards against two people
  * (reporter and reviewer) overwriting each other: a stale save is refused.
  */
-export async function saveReportText(id: string, t: { headline: string; body: string; people: Person[]; links: string[] }, expectedVersion: number): Promise<ReportRow> {
+export async function saveReportText(id: string, t: { headline: string; body: string; people: Person[]; links: string[]; doc_url: string }, expectedVersion: number): Promise<ReportRow> {
   const { rowCount } = await pool.query(
-    `UPDATE cd_reports SET headline = $2, body = $3, people = $4::jsonb, links = $5::jsonb,
+    `UPDATE cd_reports SET headline = $2, body = $3, people = $4::jsonb, links = $5::jsonb, doc_url = $7,
             version = version + 1, updated_at = NOW()
       WHERE id = $1 AND version = $6`,
-    [id, t.headline, t.body, JSON.stringify(t.people), JSON.stringify(t.links), expectedVersion]);
+    [id, t.headline, t.body, JSON.stringify(t.people), JSON.stringify(t.links), expectedVersion, t.doc_url]);
   if (!rowCount) throw new DeskError("Someone else changed this report while you were editing. Reload to see their changes.", 409);
   return (await getReport(id))!;
 }
 
 /** Moves a report along, setting whatever goes with that step. */
-export async function setReportState(id: string, to: ReportStatus, fields: Record<string, unknown>, activity: { actor_id: string; action: string; detail?: Record<string, unknown> }): Promise<ReportRow> {
+export async function setReportState(id: string, to: ReportStatus, fields: Record<string, unknown>, activity: { actor_id: string; action: string; detail?: Record<string, unknown> }, docs: DocSpec[] = []): Promise<ReportRow> {
   const keys = Object.keys(fields);
   const client = await pool.connect();
   let leadId: string | null = null;
+  let waiting = 0;
   try {
     await client.query("BEGIN");
     const { rows } = await client.query(
@@ -465,7 +544,9 @@ export async function setReportState(id: string, to: ReportStatus, fields: Recor
     if (to === "submitted") {
       await client.query(`UPDATE cd_leads SET status = 'covered', updated_at = NOW() WHERE id = $1 AND status IN ('new','planned')`, [leadId]);
     }
-    await client.query(ACTIVITY_SQL, activityRow({ lead_id: leadId, report_id: id, ...activity }));
+    const act = await client.query(ACTIVITY_SQL, activityRow({ lead_id: leadId, report_id: id, ...activity }));
+    // A copy of the work as it was handed in, tied to this step of the history.
+    if (docs.length) waiting = await queueDocs(client, { lead_id: leadId, report_id: id, activity_id: Number(act.rows[0].id), created_by: activity.actor_id }, docs);
     await client.query("COMMIT");
   } catch (e) {
     await client.query("ROLLBACK");
@@ -473,10 +554,264 @@ export async function setReportState(id: string, to: ReportStatus, fields: Recor
   } finally {
     client.release();
   }
+  if (waiting) captureSoon();
   return (await getReport(id))!;
 }
 
 export const resubmitDueAt = (now: Date) => new Date(now.getTime() + RESUBMIT_HOURS * 3_600_000);
+
+// ── The reporter's PDF ─────────────────────────────────────────────────────
+
+export async function saveReportFile(reportId: string, f: { name: string; data: Buffer }, actorId: string): Promise<void> {
+  const client = await pool.connect();
+  try {
+    await client.query("BEGIN");
+    await client.query(
+      `INSERT INTO cd_report_files (report_id, data, uploaded_by) VALUES ($1,$2,$3)
+       ON CONFLICT (report_id) DO UPDATE SET data = EXCLUDED.data, uploaded_by = EXCLUDED.uploaded_by, uploaded_at = NOW()`,
+      [reportId, f.data, actorId]);
+    const { rows } = await client.query(
+      `UPDATE cd_reports SET file_name = $2, file_size = $3, version = version + 1, updated_at = NOW() WHERE id = $1 RETURNING lead_id`,
+      [reportId, f.name, f.data.length]);
+    await client.query(ACTIVITY_SQL, activityRow({ lead_id: rows[0]?.lead_id ?? null, report_id: reportId, actor_id: actorId, action: "file_attached", detail: { name: f.name } }));
+    await client.query("COMMIT");
+  } catch (e) {
+    await client.query("ROLLBACK");
+    throw e;
+  } finally {
+    client.release();
+  }
+}
+
+export async function getReportFile(reportId: string): Promise<{ name: string; data: Buffer } | null> {
+  const { rows } = await pool.query(
+    `SELECT r.file_name AS name, f.data FROM cd_report_files f JOIN cd_reports r ON r.id = f.report_id WHERE f.report_id = $1`, [reportId]);
+  return rows[0] ?? null;
+}
+
+export async function removeReportFile(reportId: string): Promise<void> {
+  const client = await pool.connect();
+  try {
+    await client.query("BEGIN");
+    await client.query(`DELETE FROM cd_report_files WHERE report_id = $1`, [reportId]);
+    await client.query(`UPDATE cd_reports SET file_name = NULL, file_size = NULL, version = version + 1, updated_at = NOW() WHERE id = $1`, [reportId]);
+    await client.query("COMMIT");
+  } catch (e) {
+    await client.query("ROLLBACK");
+    throw e;
+  } finally {
+    client.release();
+  }
+}
+
+// ── Blog reviewers and publishers ──────────────────────────────────────────
+
+export interface MemberRoles { blog_reviewer: boolean; publisher: boolean }
+
+export async function memberRolesOf(userId: string): Promise<MemberRoles> {
+  const { rows } = await pool.query(`SELECT blog_reviewer, publisher FROM cd_member_roles WHERE user_id = $1`, [userId]);
+  return rows[0] ?? { blog_reviewer: false, publisher: false };
+}
+
+/** Every active content-team account with the desk jobs it holds. */
+export async function listMemberRoles(): Promise<Array<DeskPerson & MemberRoles>> {
+  const { rows } = await pool.query(
+    `SELECT u.id, u.full_name AS name, u.email, u.role,
+            COALESCE(m.blog_reviewer, FALSE) AS blog_reviewer, COALESCE(m.publisher, FALSE) AS publisher
+       FROM users u LEFT JOIN cd_member_roles m ON m.user_id = u.id
+      WHERE u.team = 'content' AND COALESCE(u.status, 'active') = 'active'
+      ORDER BY u.full_name`);
+  return rows;
+}
+
+export async function setMemberRoles(userId: string, r: MemberRoles): Promise<void> {
+  await pool.query(
+    `INSERT INTO cd_member_roles (user_id, blog_reviewer, publisher) VALUES ($1,$2,$3)
+     ON CONFLICT (user_id) DO UPDATE SET blog_reviewer = EXCLUDED.blog_reviewer, publisher = EXCLUDED.publisher, updated_at = NOW()`,
+    [userId, r.blog_reviewer, r.publisher]);
+}
+
+/** Who reviews blogs or publishes them. The Content Admins stand in when nobody holds the job. */
+export async function listHolders(job: keyof MemberRoles): Promise<DeskPerson[]> {
+  const { rows } = await pool.query(
+    `SELECT u.id, u.full_name AS name, u.email, u.role FROM cd_member_roles m JOIN users u ON u.id = m.user_id
+      WHERE m.${job === "publisher" ? "publisher" : "blog_reviewer"} AND u.team = 'content' AND COALESCE(u.status, 'active') = 'active'
+      ORDER BY u.full_name`);
+  return rows as DeskPerson[];
+}
+
+export async function listContentAdmins(): Promise<DeskPerson[]> {
+  const { rows } = await pool.query(
+    `SELECT id, full_name AS name, email, role FROM users
+      WHERE team = 'content' AND role IN ('admin','super_admin') AND COALESCE(status, 'active') = 'active'`);
+  return rows as DeskPerson[];
+}
+
+// ── Blogs ──────────────────────────────────────────────────────────────────
+
+export interface Blog {
+  id: string; report_id: string; title: string; doc_url: string;
+  writer_id: string | null; writer_name: string | null;
+  reviewer_id: string | null; reviewer_name: string | null;
+  publisher_id: string | null; publisher_name: string | null;
+  status: BlogStatus; review_note: string;
+  submitted_at: string | null; reviewed_at: string | null; published_at: string | null;
+  live_url: string; medium_url: string; version: number; created_at: string; updated_at: string;
+  // From the report:
+  report_headline: string; lead_title: string; domain: string; starts_at: string; author_name: string;
+  photo_folder_url: string | null;
+}
+
+const BLOG_SELECT = `
+  SELECT b.*, wu.full_name AS writer_name, vu.full_name AS reviewer_name, pu.full_name AS publisher_name,
+         r.headline AS report_headline, l.title AS lead_title, l.domain, l.starts_at, au.full_name AS author_name,
+         r.photo_folder_url
+    FROM cd_blogs b
+    JOIN cd_reports r ON r.id = b.report_id
+    JOIN cd_leads l ON l.id = r.lead_id
+    JOIN users au ON au.id = r.author_id
+    LEFT JOIN users wu ON wu.id = b.writer_id
+    LEFT JOIN users vu ON vu.id = b.reviewer_id
+    LEFT JOIN users pu ON pu.id = b.publisher_id`;
+
+export async function listBlogs(f: { report_id?: string; report_ids?: string[]; statuses?: BlogStatus[]; reviewer_id?: string } = {}): Promise<Blog[]> {
+  const where: string[] = ["TRUE"];
+  const params: unknown[] = [];
+  if (f.report_id) { params.push(f.report_id); where.push(`b.report_id = $${params.length}`); }
+  if (f.report_ids) { params.push(f.report_ids); where.push(`b.report_id = ANY($${params.length})`); }
+  if (f.statuses?.length) { params.push(f.statuses); where.push(`b.status = ANY($${params.length})`); }
+  if (f.reviewer_id) { params.push(f.reviewer_id); where.push(`b.reviewer_id = $${params.length}`); }
+  const { rows } = await pool.query(
+    `${BLOG_SELECT} WHERE ${where.join(" AND ")}
+      ORDER BY (b.status = 'published'), COALESCE(b.published_at, b.updated_at) DESC LIMIT ${f.report_ids ? 5000 : 500}`, params);
+  return rows as Blog[];
+}
+
+export async function getBlog(id: string): Promise<Blog | null> {
+  const { rows } = await pool.query(`${BLOG_SELECT} WHERE b.id = $1`, [id]);
+  return (rows[0] as Blog | undefined) ?? null;
+}
+
+export async function createBlog(b: { report_id: string; title: string; doc_url: string; reviewer_id: string | null }, actorId: string): Promise<Blog> {
+  const id = newId("bl");
+  const client = await pool.connect();
+  try {
+    await client.query("BEGIN");
+    const { rows } = await client.query(`SELECT lead_id FROM cd_reports WHERE id = $1`, [b.report_id]);
+    if (!rows[0]) throw new DeskError("That report no longer exists.", 404);
+    await client.query(
+      `INSERT INTO cd_blogs (id, report_id, title, doc_url, writer_id, reviewer_id) VALUES ($1,$2,$3,$4,$5,$6)`,
+      [id, b.report_id, b.title, b.doc_url, actorId, b.reviewer_id]);
+    await client.query(ACTIVITY_SQL, activityRow({ lead_id: rows[0].lead_id, report_id: b.report_id, actor_id: actorId, action: "blog_started", detail: { blog_id: id, title: b.title } }));
+    await client.query("COMMIT");
+  } catch (e) {
+    await client.query("ROLLBACK");
+    throw e;
+  } finally {
+    client.release();
+  }
+  return (await getBlog(id))!;
+}
+
+/** Edits the blog's details; `expectedVersion` refuses a stale save. */
+export async function updateBlog(id: string, patch: Partial<Pick<Blog, "title" | "doc_url" | "reviewer_id" | "live_url" | "medium_url">>, expectedVersion: number): Promise<Blog> {
+  const keys = Object.keys(patch).filter(k => ["title", "doc_url", "reviewer_id", "live_url", "medium_url"].includes(k)) as Array<keyof typeof patch>;
+  const { rowCount } = await pool.query(
+    `UPDATE cd_blogs SET ${keys.map((k, i) => `${k} = $${i + 3}`).join(", ")}${keys.length ? "," : ""}
+            version = version + 1, updated_at = NOW()
+      WHERE id = $1 AND version = $2`,
+    [id, expectedVersion, ...keys.map(k => patch[k])]);
+  if (!rowCount) throw new DeskError("Someone else changed this blog while you were editing. Reload to see their changes.", 409);
+  return (await getBlog(id))!;
+}
+
+/** Moves a blog along (the caller has checked the move with blogTransition). */
+export async function setBlogState(id: string, from: BlogStatus, to: BlogStatus, fields: Record<string, unknown>, activity: { actor_id: string; action: string; detail?: Record<string, unknown> }, docs: DocSpec[] = []): Promise<Blog> {
+  const keys = Object.keys(fields);
+  const client = await pool.connect();
+  let waiting = 0;
+  try {
+    await client.query("BEGIN");
+    const { rows } = await client.query(
+      `UPDATE cd_blogs b SET status = $3${keys.map((k, i) => `, ${k} = $${i + 4}`).join("")},
+              version = b.version + 1, updated_at = NOW()
+         FROM cd_reports r
+        WHERE b.id = $1 AND b.status = $2 AND r.id = b.report_id
+        RETURNING b.report_id, r.lead_id, b.title`,
+      [id, from, to, ...keys.map(k => fields[k])]);
+    if (!rows[0]) throw new DeskError("This blog moved on while you were looking at it. Reload to see where it is.", 409);
+    const act = await client.query(ACTIVITY_SQL, activityRow({
+      lead_id: rows[0].lead_id, report_id: rows[0].report_id, actor_id: activity.actor_id, action: activity.action,
+      detail: { blog_id: id, title: rows[0].title, ...(activity.detail ?? {}) },
+    }));
+    if (docs.length) {
+      waiting = await queueDocs(client, { lead_id: rows[0].lead_id, report_id: rows[0].report_id, blog_id: id, activity_id: Number(act.rows[0].id), created_by: activity.actor_id }, docs);
+    }
+    await client.query("COMMIT");
+  } catch (e) {
+    await client.query("ROLLBACK");
+    throw e;
+  } finally {
+    client.release();
+  }
+  if (waiting) captureSoon();
+  return (await getBlog(id))!;
+}
+
+export async function deleteBlog(id: string): Promise<void> {
+  await pool.query(`DELETE FROM cd_blogs WHERE id = $1`, [id]);
+}
+
+/** Names for user ids — to fill in history recorded before names were kept with each step. */
+export async function userNames(ids: string[]): Promise<Record<string, string>> {
+  if (!ids.length) return {};
+  const { rows } = await pool.query(`SELECT id, full_name FROM users WHERE id = ANY($1)`, [ids]);
+  return Object.fromEntries(rows.map(r => [r.id, r.full_name]));
+}
+
+// ── Live board comments ────────────────────────────────────────────────────
+
+export interface BoardComment {
+  id: number; lead_id: string; row_key: string; column_key: string; body: string;
+  author_id: string | null; author_name: string | null; created_at: string;
+  resolved_at: string | null; resolved_by_name: string | null;
+}
+
+const COMMENT_SELECT = `
+  SELECT c.id::int AS id, c.lead_id, c.row_key, c.column_key, c.body, c.author_id, au.full_name AS author_name, c.created_at,
+         c.resolved_at, ru.full_name AS resolved_by_name
+    FROM cd_board_comments c
+    LEFT JOIN users au ON au.id = c.author_id
+    LEFT JOIN users ru ON ru.id = c.resolved_by`;
+
+export async function listBoardComments(leadIds: string[]): Promise<BoardComment[]> {
+  if (!leadIds.length) return [];
+  const { rows } = await pool.query(`${COMMENT_SELECT} WHERE c.lead_id = ANY($1) ORDER BY c.created_at`, [leadIds]);
+  return rows as BoardComment[];
+}
+
+export async function getBoardComment(id: number): Promise<BoardComment | null> {
+  const { rows } = await pool.query(`${COMMENT_SELECT} WHERE c.id = $1`, [id]);
+  return (rows[0] as BoardComment | undefined) ?? null;
+}
+
+export async function addBoardComment(c: { lead_id: string; row_key: string; column_key: string; body: string; author_id: string }): Promise<BoardComment> {
+  const { rows } = await pool.query(
+    `INSERT INTO cd_board_comments (lead_id, row_key, column_key, body, author_id) VALUES ($1,$2,$3,$4,$5) RETURNING id`,
+    [c.lead_id, c.row_key, c.column_key, c.body, c.author_id]);
+  return (await getBoardComment(Number(rows[0].id)))!;
+}
+
+export async function setBoardCommentResolved(id: number, resolved: boolean, actorId: string): Promise<BoardComment | null> {
+  await pool.query(
+    `UPDATE cd_board_comments SET resolved_at = ${resolved ? "NOW()" : "NULL"}, resolved_by = ${resolved ? "$2" : "NULL"} WHERE id = $1`,
+    resolved ? [id, actorId] : [id]);
+  return getBoardComment(id);
+}
+
+export async function deleteBoardComment(id: number): Promise<void> {
+  await pool.query(`DELETE FROM cd_board_comments WHERE id = $1`, [id]);
+}
 
 // ── Photos ─────────────────────────────────────────────────────────────────
 
@@ -516,7 +851,7 @@ export async function setNoPhotos(reportId: string, value: boolean, actorId: str
 
 // ── Activity ───────────────────────────────────────────────────────────────
 
-const ACTIVITY_SQL = `INSERT INTO cd_activity (lead_id, report_id, actor_id, action, detail) VALUES ($1,$2,$3,$4,$5::jsonb)`;
+const ACTIVITY_SQL = `INSERT INTO cd_activity (lead_id, report_id, actor_id, action, detail) VALUES ($1,$2,$3,$4,$5::jsonb) RETURNING id`;
 function activityRow(a: { lead_id?: string | null; report_id?: string | null; actor_id: string | null; action: string; detail?: Record<string, unknown> }): unknown[] {
   return [a.lead_id ?? null, a.report_id ?? null, a.actor_id, a.action, JSON.stringify(a.detail ?? {})];
 }

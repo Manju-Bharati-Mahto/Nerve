@@ -1,3 +1,4 @@
+import { TopicHistory } from './DeskHistory'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { Plus, ClipboardPaste, AlertTriangle, Trash2, MapPin, Clock, UserPlus, Layers } from 'lucide-react'
@@ -14,7 +15,7 @@ type View = 'upcoming' | 'unassigned' | 'past'
 
 export default function DeskLeads() {
   const { me } = useDeskMe()
-  const manager = !!me?.user.manager
+  const manager = !!me?.user.can.assign
   const [params, setParams] = useSearchParams()
   const [view, setView] = usePersistedState<View>('content.desk.leads.view', 'upcoming')
   const [domain, setDomain] = usePersistedState('content.desk.leads.domain', '')
@@ -266,6 +267,8 @@ function LeadDetail({ id, manager, meId, series, onClose, onChanged }: {
   const [editing, setEditing] = useState(false)
   const [dropping, setDropping] = useState(false)
   const [reason, setReason] = useState('')
+  // The Content Admin and Content Leads see the topic's whole story, blogs and comments included.
+  const fullHistory = !!useDeskMe().me?.user.manager
 
   const load = useCallback(() => {
     desk.lead(id).then(r => { setLead(r.lead); setActivity(r.activity) }).catch(e => setError(e instanceof Error ? e.message : 'Lead not found.'))
@@ -342,7 +345,12 @@ function LeadDetail({ id, manager, meId, series, onClose, onChanged }: {
           {manager && lead.status !== 'dropped' && <AssignForm lead={lead} people={people} onAssigned={changed} />}
         </section>
 
-        {activity.length > 0 && (
+        {fullHistory ? (
+          <section className="space-y-1.5">
+            <h3 className="text-xs uppercase tracking-widest text-muted-foreground">Full history</h3>
+            <TopicHistory key={activity.length} leadId={id} />
+          </section>
+        ) : activity.length > 0 && (
           <section className="space-y-1">
             <h3 className="text-xs uppercase tracking-widest text-muted-foreground">History</h3>
             <ul className="text-xs text-muted-foreground space-y-1">

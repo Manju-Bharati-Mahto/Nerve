@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { AlertTriangle, CalendarClock, Inbox, ClipboardCheck, Image as ImageIcon, FileSpreadsheet, Timer, Sparkles } from 'lucide-react'
-import { desk, fmtDay, fmtTime, fmtWhen, type DeskSummary, type PersonStats } from '@/lib/content-desk'
+import { AlertTriangle, CalendarClock, Inbox, ClipboardCheck, Image as ImageIcon, FileSpreadsheet, Timer, Sparkles, ChevronRight, Globe, LayoutGrid } from 'lucide-react'
+import { desk, fmtDay, fmtTime, fmtWhen, BOARD_STAGES, BOARD_STAGE_LABEL, BOARD_STAGE_TONE, type DeskSummary, type PersonStats } from '@/lib/content-desk'
 import { usePersistedState } from '@/hooks/usePersistedState'
 import { DeadlineChip, DeskFrame, Empty, ErrorLine, PriorityBadge, useDeskMe, useNow } from './DeskShell'
 
@@ -13,11 +13,17 @@ export default function DeskHome() {
   const [days, setDays] = usePersistedState<number>('content.desk.home.days', 30)
   const [error, setError] = useState<string | null>(null)
 
-  useEffect(() => { desk.summary().then(setS).catch(e => setError(e instanceof Error ? e.message : 'Could not load the desk.')) }, [])
+  useEffect(() => {
+    const load = () => desk.summary().then(setS).catch(e => setError(e instanceof Error ? e.message : 'Could not load the desk.'))
+    load()
+    // Keep the overview current while it's open, so a blog going live shows up without a reload.
+    const t = setInterval(() => { if (document.visibilityState === 'visible') load() }, 60_000)
+    return () => clearInterval(t)
+  }, [])
   useEffect(() => { desk.stats(days).then(r => setStats(r.people)).catch(() => setStats([])) }, [days])
 
-  if (me && !me.user.manager) {
-    return <DeskFrame title="Desk"><Empty>This overview is for the content lead and admin. <Link className="text-blue-600 underline" to="/content/desk/my-work">Go to your work</Link>.</Empty></DeskFrame>
+  if (me && !me.user.can.board) {
+    return <DeskFrame title="Desk"><Empty>This overview is with the Content Admin. <Link className="text-blue-600 underline" to="/content/desk/my-work">Go to your work</Link>.</Empty></DeskFrame>
   }
 
   const c = s?.counts
@@ -43,6 +49,45 @@ export default function DeskHome() {
           </Link>
         ))}
       </div>
+
+      {/* Every stage of the work, from lead to live blog. Each opens the live board on that stage. */}
+      <section className="hub-card space-y-3">
+        <div className="flex items-center justify-between gap-2 flex-wrap">
+          <h2 className="text-sm font-semibold text-foreground">The whole pipeline <span className="font-normal text-muted-foreground">· sessions in the last 60 days</span></h2>
+          <Link to="/content/desk/board" className="text-xs text-blue-600 hover:underline inline-flex items-center gap-1"><LayoutGrid className="w-3.5 h-3.5" /> Open the live board</Link>
+        </div>
+        <div className="flex items-stretch gap-1 overflow-x-auto pb-1">
+          {BOARD_STAGES.filter(st => st !== 'dropped').map((st, i) => (
+            <div key={st} className="flex items-center gap-1 flex-1 min-w-[112px]">
+              {i > 0 && <ChevronRight className="w-3.5 h-3.5 text-muted-foreground shrink-0" />}
+              <Link to={`/content/desk/board?stage=${st}`}
+                className="flex-1 rounded-lg border border-border px-2.5 py-2 hover:shadow-sm transition-shadow">
+                <span className={`block text-[10px] font-medium rounded px-1.5 py-0.5 w-fit ${BOARD_STAGE_TONE[st]}`}>{BOARD_STAGE_LABEL[st]}</span>
+                <span className="block text-xl font-serif tabular-nums text-foreground mt-1">{s?.pipeline?.[st] ?? '–'}</span>
+              </Link>
+            </div>
+          ))}
+        </div>
+      </section>
+
+      <section className="hub-card space-y-2">
+        <div className="flex items-center justify-between gap-2">
+          <h2 className="text-sm font-semibold text-foreground inline-flex items-center gap-1.5"><Globe className="w-4 h-4 text-emerald-600" /> Recently published</h2>
+          <Link to="/content/desk/blogs" className="text-xs text-blue-600 hover:underline">All blogs</Link>
+        </div>
+        {s && s.published.length === 0 && <p className="text-sm text-muted-foreground">No blogs published yet. When a publisher attaches a live link, it shows here.</p>}
+        {s?.published.map(b => (
+          <div key={b.id} className="flex items-start gap-3 rounded-lg px-2 py-1.5 hover:bg-accent/50">
+            <span className="min-w-0 flex-1">
+              <Link to={`/content/desk/blogs?blog=${b.id}`} className="block text-sm text-foreground truncate hover:underline">{b.title}</Link>
+              <span className="block text-[11px] text-muted-foreground truncate">
+                Published by {b.publisher_name ?? '—'} · {fmtWhen(b.published_at)} · from {b.author_name}'s report
+              </span>
+            </span>
+            <a href={b.live_url} target="_blank" rel="noreferrer" className="text-xs text-blue-600 hover:underline shrink-0">Live link ↗</a>
+          </div>
+        ))}
+      </section>
 
       {(s?.clashes.length ?? 0) > 0 && (
         <div className="hub-card border-amber-200 bg-amber-50/60 dark:bg-amber-950/20 dark:border-amber-900 space-y-1.5">
