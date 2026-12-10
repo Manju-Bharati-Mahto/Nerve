@@ -109,7 +109,9 @@ export function columnsOf(rows: GridRow[], headerRow: number | null): ArchiveCol
   let topicTaken = false;
   for (let i = 0; i < width; i++) {
     const header = clean(head[i]?.text);
-    let { role, by } = headerRow === null ? { role: "other" as ArchiveRole, by: null } : roleOfHeader(header);
+    const found = headerRow === null ? { role: "other" as ArchiveRole, by: null } : roleOfHeader(header);
+    const by = found.by;
+    let role = found.role;
     if (role === "topic") { if (topicTaken) role = "other"; topicTaken = true; }
     cols.push({ index: i, header: header || `Column ${colName(i)}`, role, by });
   }
