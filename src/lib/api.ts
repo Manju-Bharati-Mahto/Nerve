@@ -235,7 +235,15 @@ export const api = {
     request<{ ok: boolean }>(`/outreach/posts/${id}`, { method: "DELETE" }),
 
   // Outreach — sync
-  syncOutreach: (handles?: string[]) =>
+  moveOutreachPortal: (portal: "outreach" | "meme", what: { pageIds?: string[]; creatorIds?: string[]; campaignIds?: string[] }) =>
+    request<{ moved: { pages: number; creators: number; campaigns: number } }>("/outreach/portal/move", {
+      method: "POST",
+      body: JSON.stringify({
+        portal, page_ids: what.pageIds ?? [], creator_ids: what.creatorIds ?? [], campaign_ids: what.campaignIds ?? [],
+      }),
+    }),
+
+  syncOutreach: (handles?: string[], portal?: "outreach" | "meme") =>
     request<{
       ok: true;
       synced_pages: number;
@@ -245,7 +253,7 @@ export const api = {
       refreshed_live_posts: number;
     }>("/outreach/sync", {
       method: "POST",
-      body: JSON.stringify(handles ? { handles } : {}),
+      body: JSON.stringify({ handles, portal }),
     }),
 
   // Outreach — per-campaign sync: re-scrape only the live posts (Instagram AND
@@ -258,10 +266,10 @@ export const api = {
 
   // Outreach — re-scrape every tracked live post's metrics (reach/views) across
   // all pages. On-demand; does not run the profile scrape.
-  refreshOutreachReach: () =>
+  refreshOutreachReach: (portal?: "outreach" | "meme") =>
     request<{ ok: true; refreshed: number; failed: number }>("/outreach/refresh-reach", {
       method: "POST",
-      body: JSON.stringify({}),
+      body: JSON.stringify({ portal }),
     }),
 
   // Outreach — fetch metrics for specific post / reel URLs and save under
@@ -287,6 +295,7 @@ export const api = {
 // to camelCase before exposing to components.
 export interface ServerOutreachPage {
   id: string;
+  portal?: "outreach" | "meme";
   handle: string;
   platform: "instagram" | "facebook";
   geography: string;
@@ -311,6 +320,7 @@ export interface ServerOutreachPage {
 
 export interface ServerOutreachCreator {
   id: string;
+  portal?: "outreach" | "meme";
   handle: string;
   geography: string;
   state: string;
@@ -328,6 +338,7 @@ export interface ServerOutreachCreator {
 
 export interface ServerOutreachCampaign {
   id: string;
+  portal?: "outreach" | "meme";
   name: string;
   start_date: string;
   end_date: string;

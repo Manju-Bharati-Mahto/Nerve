@@ -8,6 +8,7 @@ import { api } from '@/lib/api'
 import { HttpError } from '@/lib/http'
 import type { OutreachPage, PageType, FollowerTier } from '@/lib/outreach-data'
 import { canonicalState } from '@/lib/outreach-states'
+import type { OutreachPortal } from '@/lib/outreach-portal'
 
 /**
  * Highest budget the forms accept. The column is a Postgres INTEGER, so
@@ -95,11 +96,16 @@ export interface ImportedPage {
  * campaign to some other page. A 409 means the page exists already — the
  * store was stale — and is reused rather than reported as a failure.
  *
+ * One that exists in the OTHER portal is a failure, with the server's message
+ * saying where it is: reusing it would put that portal's page in this one's
+ * campaign.
+ *
  * Does not refresh the outreach store; call refreshOutreach() once at the end.
  */
 export async function ensureInstagramPage(
   input: ImportedPage,
   known: Map<string, string>,
+  portal: OutreachPortal = 'outreach',
 ): Promise<{ id: string; created: boolean }> {
   const handle = input.handle.trim().replace(/^@+/, '')
   const key = handleKey(handle)
@@ -116,6 +122,7 @@ export async function ensureInstagramPage(
     const { page } = await api.createOutreachPage({
       handle,
       platform: 'instagram',
+      portal,
       geography,
       state,
       type: input.type,
@@ -133,7 +140,7 @@ export async function ensureInstagramPage(
     if (!(err instanceof HttpError && err.status === 409)) throw err
     const { pages } = await api.listOutreachPages()
     const existing = pages.find(p => p.platform !== 'facebook' && handleKey(p.handle) === key)
-    if (!existing) throw err
+    if (!existing || (existing.portal ?? 'outreach') !== portal) throw err
     known.set(key, existing.id)
     return { id: existing.id, created: false }
   }

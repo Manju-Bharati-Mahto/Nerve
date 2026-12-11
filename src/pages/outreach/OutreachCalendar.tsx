@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react'
-import { usePersistedState } from '@/hooks/usePersistedState'
-import { Link } from 'react-router-dom'
+import { usePortalState } from '@/lib/outreach-portal'
+import { Link } from './portal-router'
 import { Calendar as CalendarIcon, ChevronLeft, ChevronRight } from 'lucide-react'
 import {
   useOutreachData, formatLocalDate, campaignDateStatus, shiftCalendarCursor,
@@ -20,7 +20,7 @@ const STATUS_STYLE: Record<CampaignDateStatus, { chip: string; dot: string; labe
 
 export default function OutreachCalendar() {
   const { campaigns } = useOutreachData()
-  const [view, setView] = usePersistedState<'month' | 'week'>('outreach.calendar.view', 'month')
+  const [view, setView] = usePortalState<'month' | 'week'>('outreach.calendar.view', 'month')
   const [cursor, setCursor] = useState(() => new Date())
 
   const month = cursor.getMonth()

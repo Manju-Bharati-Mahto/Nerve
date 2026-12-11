@@ -25,6 +25,7 @@ import {
   type OutreachCampaign,
   type OutreachCreator,
   type OutreachPage,
+  type OutreachPortal,
   type OutreachPost,
 } from "./outreach-db.js";
 import {
@@ -72,6 +73,8 @@ export interface SyncResult {
 export interface SyncOptions {
   /** Limit sync to a subset of handles; if omitted, syncs all pages in DB. */
   handles?: string[];
+  /** Limit sync to one portal's pages (Outreach or Meme Pages); if omitted, both. */
+  portal?: OutreachPortal;
   /** How many recent posts to fetch per profile. Apify is paid; default 30. */
   resultsLimit?: number;
   /**
@@ -88,7 +91,7 @@ const BATCH_SIZE = 20;
 const FB_BATCH_SIZE = 10;
 
 export async function syncOutreach(opts: SyncOptions = {}): Promise<SyncResult> {
-  const allPages = await listPages();
+  const allPages = await listPages(undefined, opts.portal && [opts.portal]);
   const campaigns = await listCampaigns();
 
   // Normalise both sides identically — strip whitespace, leading @,
@@ -236,7 +239,7 @@ export async function syncOutreach(opts: SyncOptions = {}): Promise<SyncResult> 
     const pageIds = opts.handles && opts.handles.length > 0
       ? [...targetPages, ...targetFbPages].map(p => p.id)
       : undefined;
-    ({ refreshed } = await refreshLivePostMetrics({ pageIds }));
+    ({ refreshed } = await refreshLivePostMetrics({ pageIds, portal: opts.portal }));
   }
 
   return {
@@ -264,7 +267,7 @@ const LIVE_REFRESH_BATCH = 50;
  * numbers rather than being zeroed.
  */
 export async function refreshLivePostMetrics(
-  scope: { pageIds?: string[]; campaignId?: string } = {},
+  scope: { pageIds?: string[]; campaignId?: string; portal?: OutreachPortal } = {},
 ): Promise<{ refreshed: number; failed: number }> {
   const livePosts = await listLivePostsWithPermalink(scope);
   if (livePosts.length === 0) return { refreshed: 0, failed: 0 };
@@ -701,13 +704,14 @@ export async function addLivePosts(input: AddLivePostsInput): Promise<AddLivePos
     // Campaign is now optional for page-side live posts (admin can add live
     // posts directly from the All Pages tab). When a campaign IS provided,
     // the page must still belong to it.
-    if (campaign && !campaign.assigned_page_ids.includes(page.id)) {
+    // A page since moved to the other portal is no longer part of it.
+    if (campaign && (campaign.portal !== page.portal || !campaign.assigned_page_ids.includes(page.id))) {
       throw new Error("This page is not assigned to the selected campaign.");
     }
   } else {
     creator = await getCreator(input.creatorId!);
     if (!creator) throw new Error("Creator not found.");
-    if (campaign && !campaign.assigned_creator_ids.includes(creator.id)) {
+    if (campaign && (campaign.portal !== creator.portal || !campaign.assigned_creator_ids.includes(creator.id))) {
       throw new Error("This creator is not assigned to the selected campaign.");
     }
   }

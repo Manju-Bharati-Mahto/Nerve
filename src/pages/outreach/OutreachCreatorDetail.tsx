@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react'
-import { Link, useNavigate, useParams } from 'react-router-dom'
+import { useParams } from 'react-router-dom'
+import { Link, useNavigate } from './portal-router'
 import { BackLink } from './BackLink'
 import {
   Users, Calendar, TrendingUp, FileText, Heart, Eye, MessageSquare,
@@ -16,6 +17,7 @@ import {
 } from '@/lib/outreach-data'
 import StateSelect from './StateSelect'
 import AddLivePostsDialog from './AddLivePostsDialog'
+import MoveToPortalButton from './MoveToPortalButton'
 import { useCanEditPosts, useCanEditTab, useIsOutreachAdmin } from '@/lib/outreach-access'
 
 export default function OutreachCreatorDetail() {
@@ -163,6 +165,7 @@ export default function OutreachCreatorDetail() {
                 <Pencil className="w-3 h-3" /> Edit
               </button>
             )}
+            <MoveToPortalButton creator={creator} />
             {isAdmin && (
               <button onClick={handleDelete} disabled={deleting}
                 title="Delete creator"

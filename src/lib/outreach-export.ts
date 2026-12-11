@@ -318,7 +318,8 @@ export function buildDashboardReport(
   return { generatedAt: now, from: startIso, to: formatLocalDate(now), days, stateFilter, summary, rows, totals }
 }
 
-export function exportDashboardReportPdf(report: DashboardReport) {
+/** `of`: whose report it is — "Outreach", or "Meme Pages" for that portal's. */
+export function exportDashboardReportPdf(report: DashboardReport, of = 'Outreach') {
   const { rows, totals, summary } = report
   const doc = new jsPDF({ unit: 'pt', format: 'a4' })
   const marginX = 40
@@ -326,7 +327,7 @@ export function exportDashboardReportPdf(report: DashboardReport) {
 
   doc.setFontSize(18)
   doc.setTextColor(234, 88, 12)
-  doc.text(`Outreach Report — Last ${report.days} Days`, marginX, y)
+  doc.text(`${of} Report — Last ${report.days} Days`, marginX, y)
   y += 22
 
   doc.setFontSize(10)
@@ -386,5 +387,5 @@ export function exportDashboardReportPdf(report: DashboardReport) {
   }
 
   const stateTag = report.stateFilter ? `-${slug(report.stateFilter)}` : ''
-  triggerDownload(doc.output('blob'), `outreach-report-last-${report.days}d${stateTag}-${report.to}.pdf`)
+  triggerDownload(doc.output('blob'), `${slug(of)}-report-last-${report.days}d${stateTag}-${report.to}.pdf`)
 }

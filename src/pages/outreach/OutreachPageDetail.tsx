@@ -1,6 +1,8 @@
 import { useMemo, useState, Fragment } from 'react'
-import { Link, useNavigate, useParams } from 'react-router-dom'
+import { useParams } from 'react-router-dom'
+import { Link, useNavigate } from './portal-router'
 import { BackLink } from './BackLink'
+import MoveToPortalButton from './MoveToPortalButton'
 import {
   Users, Calendar, TrendingUp, FileText, Heart, Eye, MessageSquare, Bookmark, Share2,
   ExternalLink, Trash2, Link as LinkIcon, Pencil, AlertTriangle,
@@ -171,6 +173,7 @@ export default function OutreachPageDetail() {
                 <Pencil className="w-3 h-3" /> Edit page
               </button>
             )}
+            <MoveToPortalButton page={page} />
             {isAdmin && (
               <button onClick={handleDelete} disabled={deleting}
                 title="Delete page"

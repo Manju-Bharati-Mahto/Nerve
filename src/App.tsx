@@ -77,6 +77,7 @@ import PublicLeadForm from "@/pages/content/desk/PublicLeadForm";
 
 // Outreach team
 import OutreachDashboard from "@/pages/outreach/OutreachDashboard";
+import MemePortal from "@/pages/outreach/MemePortal";
 import OutreachCampaigns from "@/pages/outreach/OutreachCampaigns";
 import OutreachCampaignDetail from "@/pages/outreach/OutreachCampaignDetail";
 import OutreachCalendar from "@/pages/outreach/OutreachCalendar";
@@ -507,6 +508,24 @@ const App = () => (
                   <OutreachAI />
                 </OutreachTabGuard>
               } />
+
+              {/* ── Meme Pages portal: the same screens over meme pages only.
+                  The portal guards itself, with the Meme Pages tab. ── */}
+              <Route path="/outreach/meme" element={<MemePortal />}>
+                <Route index element={<Navigate to="/outreach/meme/dashboard" replace />} />
+                <Route path="dashboard" element={<OutreachDashboard />} />
+                <Route path="campaigns" element={<OutreachCampaigns />} />
+                <Route path="campaigns/:campaignId" element={<OutreachCampaignDetail />} />
+                <Route path="calendar" element={<OutreachCalendar />} />
+                <Route path="analytics" element={<OutreachAnalytics />} />
+                <Route path="alerts" element={<OutreachAlerts />} />
+                <Route path="states" element={<OutreachStates />} />
+                <Route path="pages" element={<OutreachAllPages />} />
+                <Route path="pages/:pageId" element={<OutreachPageDetail />} />
+                <Route path="creators" element={<OutreachCreators />} />
+                <Route path="creators/:creatorId" element={<OutreachCreatorDetail />} />
+                <Route path="ai" element={<OutreachAI />} />
+              </Route>
 
               {/* ── Outreach video workflow ──
                   Two ways in, and a tab opens on either. By ROLE, as before:

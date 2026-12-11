@@ -5,6 +5,7 @@ import {
   campaignProgressForScope,
   type Campaign, type CampaignProgress, type OutreachPage, type Post,
 } from '@/lib/outreach-data'
+import { readablePortals, useOutreachPortal } from '@/lib/outreach-portal'
 
 /**
  * Management view: each assigned person's part of one campaign — the
@@ -17,7 +18,8 @@ export default function CampaignUserProgress({ campaign, pages, posts }: {
   pages: OutreachPage[]
   posts: Post[]
 }) {
-  const [users, setUsers] = useState<OutreachAccessUser[] | null>(null)
+  const portal = useOutreachPortal()
+  const [everyone, setUsers] = useState<OutreachAccessUser[] | null>(null)
   const [error, setError] = useState<string | null>(null)
 
   useEffect(() => {
@@ -27,6 +29,13 @@ export default function CampaignUserProgress({ campaign, pages, posts }: {
       .catch(err => { if (live) setError(err instanceof Error ? err.message : 'Could not load the team.') })
     return () => { live = false }
   }, [])
+
+  /* Only the people this portal's campaigns are for: those given Meme Pages
+     for a meme campaign, and not somebody given nothing else for the others. */
+  const users = useMemo(() => everyone?.filter(u => {
+    const opens = readablePortals({ admin: u.admin, configured: u.configured, tabs: u.tabs ?? {}, scope: { kind: 'all' } })
+    return portal === 'meme' ? opens.includes('meme') : opens.includes('outreach') || !opens.includes('meme')
+  }) ?? null, [everyone, portal])
 
   const rows = useMemo(() => {
     if (!users) return []

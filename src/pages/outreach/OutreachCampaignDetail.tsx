@@ -1,12 +1,14 @@
 import { useMemo, useState } from 'react'
-import { usePersistedState } from '@/hooks/usePersistedState'
-import { Link, useNavigate, useParams } from 'react-router-dom'
+import { usePortalState } from '@/lib/outreach-portal'
+import { useParams } from 'react-router-dom'
+import { Link, useNavigate } from './portal-router'
 import { BackLink } from './BackLink'
 import {
   Send, Calendar, Heart, Eye, FileText, Pause, Play, CheckCircle,
   Link as LinkIcon, Trash2, Users, Download, Pencil, X, Sparkles, RefreshCw, Loader2,
 } from 'lucide-react'
 import AddLivePostsDialog from './AddLivePostsDialog'
+import MoveToPortalButton from './MoveToPortalButton'
 import CampaignUserProgress from './CampaignUserProgress'
 import { useCanEditPosts, useCanEditTab, useIsOutreachAdmin, useOutreachAccess } from '@/lib/outreach-access'
 import { buildCampaignReport, exportCampaignReportPdf, exportCampaignReportDocx } from '@/lib/outreach-export'
@@ -51,7 +53,7 @@ export default function OutreachCampaignDetail() {
   const [deleting, setDeleting] = useState(false)
   // Account filter: All / Instagram / Facebook. Scopes every number and table
   // on this screen to posts (and pages) of the chosen platform.
-  const [platformFilter, setPlatformFilter] = usePersistedState<'all' | Platform>('outreach.campaign.platform', 'all')
+  const [platformFilter, setPlatformFilter] = usePortalState<'all' | Platform>('outreach.campaign.platform', 'all')
   const [syncing, setSyncing] = useState(false)
   const [syncMsg, setSyncMsg] = useState<string | null>(null)
   const [syncErr, setSyncErr] = useState<string | null>(null)
@@ -255,6 +257,7 @@ export default function OutreachCampaignDetail() {
                 <Play className="w-3 h-3" /> Resume
               </button>
             )}
+            <MoveToPortalButton campaign={campaign} />
             {canEdit && (
               <button onClick={handleDelete} disabled={deleting}
                 title="Delete campaign"

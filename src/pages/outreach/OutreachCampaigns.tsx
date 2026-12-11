@@ -1,6 +1,6 @@
 import { useMemo, useRef, useState } from 'react'
-import { usePersistedState } from '@/hooks/usePersistedState'
-import { Link, useNavigate } from 'react-router-dom'
+import { useOutreachPortal, usePortalState } from '@/lib/outreach-portal'
+import { Link, useNavigate } from './portal-router'
 import { Send, Plus, Search, X, ChevronRight, Filter as FilterIcon, Trash2, Upload, CheckCircle, AlertCircle, ArrowDown } from 'lucide-react'
 import {
   useOutreachData, addCampaign, updateCampaign, removeCampaign, campaignMetrics, campaignProgressForScope,
@@ -33,13 +33,13 @@ export default function OutreachCampaigns() {
   // View on Campaigns shows them; Edit creates, imports and deletes (the server decides the same).
   const canEdit = useCanEditTab('campaigns')
   const navigate = useNavigate()
-  const [view, setView] = usePersistedState<'cards' | 'table' | 'state'>('outreach.campaigns.view', 'cards')
-  const [search, setSearch] = usePersistedState('outreach.campaigns.search', '')
-  const [status, setStatus] = usePersistedState<CampaignStatus | ''>('outreach.campaigns.status', '')
+  const [view, setView] = usePortalState<'cards' | 'table' | 'state'>('outreach.campaigns.view', 'cards')
+  const [search, setSearch] = usePortalState('outreach.campaigns.search', '')
+  const [status, setStatus] = usePortalState<CampaignStatus | ''>('outreach.campaigns.status', '')
   // PRD 6.7 — state-wise drill-down. `stateFilter` narrows the campaign list to
   // one state; `stateSort` ranks the state rollup by reach or engagement.
-  const [stateFilter, setStateFilter] = usePersistedState('outreach.campaigns.state', '')
-  const [stateSort, setStateSort] = usePersistedState<'reach' | 'engagement'>('outreach.campaigns.stateSort', 'reach')
+  const [stateFilter, setStateFilter] = usePortalState('outreach.campaigns.state', '')
+  const [stateSort, setStateSort] = usePortalState<'reach' | 'engagement'>('outreach.campaigns.stateSort', 'reach')
   const [creating, setCreating] = useState(false)
   const [importing, setImporting] = useState(false)
   // Campaign whose "add live posts" dialog is currently open. Set when the
@@ -356,6 +356,7 @@ function CreateCampaignModal({
    *  "add live posts" dialog as a follow-on step. */
   onCreated: (campaign: Campaign) => void
 }) {
+  const portal = useOutreachPortal()
   const [step, setStep] = useState(1)
   const [form, setForm] = useState({
     name: '', startDate: '', state: '', goal: '',
@@ -394,6 +395,7 @@ function CreateCampaignModal({
     setSubmitError(null)
     try {
       const created = await addCampaign({
+        portal,
         name: form.name.trim(),
         startDate: form.startDate,
         // Campaigns are open-ended — no end date.
@@ -629,6 +631,7 @@ interface ImportOutcome {
 
 function ImportCampaignsModal({ onClose }: { onClose: () => void }) {
   const { campaigns, pages } = useOutreachData()
+  const portal = useOutreachPortal()
   const fileRef = useRef<HTMLInputElement>(null)
   const [busy, setBusy] = useState(false)
   const [progress, setProgress] = useState('')
@@ -699,7 +702,7 @@ function ImportCampaignsModal({ onClose }: { onClose: () => void }) {
                 type: 'state', followerTier: '3',
                 inventoryPosts: 0, inventoryStories: 0,
                 notes: `Created by campaign import (${g.name})`,
-              }, pageIdByHandle)
+              }, pageIdByHandle, portal)
               if (created) outcome.pagesCreated++
               rows.push({ pageId: id, handle: row.handle, variant: row.variant, links: row.links })
             } catch (err) {
@@ -733,7 +736,7 @@ function ImportCampaignsModal({ onClose }: { onClose: () => void }) {
             // Local day, not toISOString's UTC day — before 05:30 IST that is yesterday.
             const startDate = g.startDate || formatLocalDate(new Date())
             campaign = await addCampaign({
-              name: g.name, startDate, endDate: '',
+              portal, name: g.name, startDate, endDate: '',
               state: campaignState ?? '', goal: g.goal, status: 'planning',
               budgetPosts: g.budgetPosts, budgetStories: g.budgetStories, budgetReels: g.budgetReels,
               approvers: ['Outreach Manager'], creativeVariants: g.variants,

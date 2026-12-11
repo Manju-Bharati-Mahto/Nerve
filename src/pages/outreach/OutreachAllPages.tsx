@@ -1,10 +1,11 @@
 import { useMemo, useState } from 'react'
-import { usePersistedState } from '@/hooks/usePersistedState'
-import { Link, useSearchParams } from 'react-router-dom'
+import { PORTAL_LABEL, otherPortal, useOutreachPortal, usePortalState } from '@/lib/outreach-portal'
+import { useSearchParams } from 'react-router-dom'
+import { Link } from './portal-router'
 import {
   FileText, Search, Filter as FilterIcon, Download, Plus,
   ArrowUpDown, ArrowUp, ArrowDown, ExternalLink, Trash2, LinkIcon,
-  Upload, Pencil,
+  Upload, Pencil, ArrowRightLeft,
 } from 'lucide-react'
 import {
   useOutreachData, pageMetrics, removePage,
@@ -12,6 +13,7 @@ import {
   PAGE_CONTENT_TYPES, FOLLOWER_TIERS, type FollowerTier, type PageContentType, type OutreachPage, type Platform,
 } from '@/lib/outreach-data'
 import ImportPagesDialog from './ImportPagesDialog'
+import MoveToPortalDialog from './MoveToPortalDialog'
 import { AddPageModal } from './OutreachAnalytics'
 import EditPageModal from './EditPageModal'
 import { useCanEditPosts, useCanEditTab, useIsOutreachAdmin } from '@/lib/outreach-access'
@@ -40,6 +42,7 @@ export default function OutreachAllPages() {
   const canEdit = useCanEditTab('pages')
   const canEditPosts = useCanEditPosts()
   const isAdmin = useIsOutreachAdmin()
+  const portal = useOutreachPortal()
   const assigned = useMemo(() => assignedPageIdSet(campaigns), [campaigns])
   const [searchParams] = useSearchParams()
   // Pages to highlight, sourced from ?ids=ID1,ID2 (e.g. coming from the
@@ -52,31 +55,41 @@ export default function OutreachAllPages() {
   // Platform sub-tab: Instagram (default) or Facebook. Each shows the full
   // inventory ledger for pages on that platform only.
   // A ?platform= in the link (from another page) wins over the last choice.
-  const [platform, setPlatform] = usePersistedState<Platform>('outreach.pages.platform', 'instagram', {
+  const [platform, setPlatform] = usePortalState<Platform>('outreach.pages.platform', 'instagram', {
     override: searchParams.get('platform') === 'facebook' ? 'facebook'
       : searchParams.get('platform') === 'instagram' ? 'instagram' : null,
   })
-  const [search, setSearch] = usePersistedState('outreach.pages.search', '')
-  const [tier, setTier] = usePersistedState<FollowerTier | ''>('outreach.pages.tier', '')
+  const [search, setSearch] = usePortalState('outreach.pages.search', '')
+  const [tier, setTier] = usePortalState<FollowerTier | ''>('outreach.pages.tier', '')
   // Kept as a list in storage; a Set everywhere it is used.
-  const [contentTypeList, setContentTypeList] = usePersistedState<PageContentType[]>('outreach.pages.contentTypes', [])
+  const [contentTypeList, setContentTypeList] = usePortalState<PageContentType[]>('outreach.pages.contentTypes', [])
   const contentTypeFilter = useMemo(() => new Set(contentTypeList), [contentTypeList])
   const setContentTypeFilter = (next: Set<PageContentType> | ((prev: Set<PageContentType>) => Set<PageContentType>)) =>
     setContentTypeList(prev => [...(typeof next === 'function' ? next(new Set(prev)) : next)])
-  const [geography, setGeography] = usePersistedState<string>('outreach.pages.geography', '')
-  const [invStatus, setInvStatus] = usePersistedState<'all' | 'over-used' | 'under-used' | 'on-track' | 'idle'>(
+  const [geography, setGeography] = usePortalState<string>('outreach.pages.geography', '')
+  const [invStatus, setInvStatus] = usePortalState<'all' | 'over-used' | 'under-used' | 'on-track' | 'idle'>(
     'outreach.pages.status', 'all',
     // Arriving from the idle-pages alert sets the filter to idle so the
     // user sees the relevant set right away.
     { override: searchParams.get('filter') === 'idle' ? 'idle' : null },
   )
-  const [sort, setSort] = usePersistedState<{ key: SortKey; dir: SortDir }>('outreach.pages.sort', { key: 'consumed', dir: 'desc' })
+  const [sort, setSort] = usePortalState<{ key: SortKey; dir: SortDir }>('outreach.pages.sort', { key: 'consumed', dir: 'desc' })
   const [creating, setCreating] = useState(false)
   const [importing, setImporting] = useState(false)
   // Which page is currently the target of the "Add live posts" dialog (null = closed).
   const [livePostsPageId, setLivePostsPageId] = useState<string | null>(null)
   // Page currently open in the Edit page dialog.
   const [editingPage, setEditingPage] = useState<OutreachPage | null>(null)
+  /* Pages ticked to be moved to the other portal. Ticks stay while the filters
+     change, so a person can search, tick, search again and move them together. */
+  const [ticked, setTicked] = useState<Set<string>>(new Set())
+  const [moving, setMoving] = useState(false)
+  const tickedPages = useMemo(() => pages.filter(p => ticked.has(p.id)), [pages, ticked])
+  const tick = (ids: string[], on: boolean) => setTicked(prev => {
+    const next = new Set(prev)
+    for (const id of ids) { if (on) next.add(id); else next.delete(id) }
+    return next
+  })
 
   /* One entry per geography however it was typed ("Start up" / "Startup",
      "MP" / "Madhya pradesh"), sorted without regard to case. The filter holds
@@ -161,7 +174,7 @@ export default function OutreachAllPages() {
     const url = URL.createObjectURL(blob)
     const a = document.createElement('a')
     a.href = url
-    a.download = `outreach-all-pages-${new Date().toISOString().slice(0, 10)}.csv`
+    a.download = `${portal === 'meme' ? 'meme' : 'outreach-all'}-pages-${new Date().toISOString().slice(0, 10)}.csv`
     a.click()
     URL.revokeObjectURL(url)
   }
@@ -274,11 +287,29 @@ export default function OutreachAllPages() {
         </div>
       </div>
 
+      {tickedPages.length > 0 && (
+        <div className="hub-card py-2.5 flex items-center gap-3 flex-wrap sticky top-2 z-10">
+          <span className="text-sm text-foreground">{tickedPages.length} page{tickedPages.length === 1 ? '' : 's'} selected</span>
+          <button onClick={() => setMoving(true)}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium bg-primary text-primary-foreground hover:opacity-90">
+            <ArrowRightLeft className="w-3.5 h-3.5" /> Move to {PORTAL_LABEL[otherPortal(portal)]}
+          </button>
+          <button onClick={() => setTicked(new Set())} className="text-xs text-muted-foreground hover:text-foreground underline">Clear</button>
+        </div>
+      )}
+
       {/* Table */}
       <div className="hub-card p-0 overflow-x-auto">
         <table className="w-full text-sm">
           <thead>
             <tr className="text-left text-[11px] uppercase tracking-widest text-muted-foreground border-b border-border">
+              {isAdmin && (
+                <th className="pl-3 py-2 w-8">
+                  <input type="checkbox" aria-label="Select every page listed" disabled={rows.length === 0}
+                    checked={rows.length > 0 && rows.every(r => ticked.has(r.page.id))}
+                    onChange={e => tick(rows.map(r => r.page.id), e.target.checked)} />
+                </th>
+              )}
               <Th label="Total Inventory"    sk="total"     sort={sort} onClick={toggleSort} className="text-right" />
               <Th label="Consumed Inventory" sk="consumed"  sort={sort} onClick={toggleSort} className="text-right" />
               <Th label="Page Name"          sk="handle"    sort={sort} onClick={toggleSort} />
@@ -291,11 +322,23 @@ export default function OutreachAllPages() {
           </thead>
           <tbody>
             {rows.length === 0 ? (
-              <tr><td colSpan={8} className="px-3 py-12 text-center text-sm text-muted-foreground">No pages match these filters.</td></tr>
+              <tr><td colSpan={isAdmin ? 9 : 8} className="px-3 py-12 text-center text-sm text-muted-foreground">
+                {portal === 'meme' && pages.length === 0
+                  ? isAdmin
+                    ? 'No meme pages yet. Add one here, or select pages in Outreach → All Pages and choose Move to Meme Pages.'
+                    : 'No meme pages yet.'
+                  : 'No pages match these filters.'}
+              </td></tr>
             ) : rows.map(({ page, m, consumed }) => (
               <tr key={page.id} className={`border-b border-border last:border-0 transition-colors ${
                 highlightIds.has(page.id) ? 'bg-orange-50 hover:bg-orange-100' : 'hover:bg-accent/40'
               }`}>
+                {isAdmin && (
+                  <td className="pl-3 py-2.5">
+                    <input type="checkbox" aria-label={`Select @${page.handle}`} checked={ticked.has(page.id)}
+                      onChange={e => tick([page.id], e.target.checked)} />
+                  </td>
+                )}
                 <td className="px-3 py-2.5 text-right text-xs font-mono tabular-nums text-foreground whitespace-nowrap">
                   {page.inventoryPosts} <span className="text-[10px] text-muted-foreground">(Posts)</span>
                   <span className="text-muted-foreground"> & </span>
@@ -363,6 +406,9 @@ export default function OutreachAllPages() {
 
       {creating && <AddPageModal defaultPlatform={platform} onClose={() => setCreating(false)} />}
       {editingPage && <EditPageModal page={editingPage} onClose={() => setEditingPage(null)} />}
+      {moving && tickedPages.length > 0 && (
+        <MoveToPortalDialog pages={tickedPages} onClose={() => setMoving(false)} onMoved={() => setTicked(new Set())} />
+      )}
       {importing && <ImportPagesDialog onClose={() => setImporting(false)} />}
       {livePostsPageId && (
         <AddLivePostsDialog
