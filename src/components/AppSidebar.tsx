@@ -10,14 +10,15 @@ import {
   Award, CalendarOff, Settings2, AlertTriangle,
   Film, Inbox, Share2, CheckCircle2, ListChecks, Bell, ClipboardList, UserCog, History,
   ShieldCheck, HardDrive, MapPin, CalendarClock, ListTodo, ChevronsUpDown,
-  QrCode, Camera, ClipboardCheck, PenLine, Table2,
+  QrCode, Laugh, ArrowLeft, Camera, ClipboardCheck, PenLine, Table2,
 } from 'lucide-react'
 import ProfileModal from './ProfileModal'
 import BrandLogo from './BrandLogo'
 import { L, cx } from '@/pages/branding/ds2'
 import { useOutreachData, computeOutreachAlerts } from '@/lib/outreach-data'
 import { listNotifications } from '@/lib/outreach-video-data'
-import { canUseTab, useOutreachAccess, type OutreachAccess } from '@/lib/outreach-access'
+import { canUseTab, portalHome, useOutreachAccess, type OutreachAccess } from '@/lib/outreach-access'
+import { MEME_TAB, OutreachPortalContext, portalOfPath, portalPath } from '@/lib/outreach-portal'
 import { useQrAccess } from '@/pages/qr/QrAccess'
 import { OUTREACH_TABS } from '@/lib/outreach-tabs'
 import { CAPABILITY_META, OV_CAPABILITY_ORDER } from '@/lib/capabilities'
@@ -75,7 +76,7 @@ function grantedOutreachItems(
 /* Icons and badges for menus built from tabs (a configured person's). */
 const TAB_ICON: Record<string, React.ElementType> = {
   dashboard: LayoutDashboard, campaigns: Send, calendar: Calendar, analytics: BarChart3,
-  alerts: AlertTriangle, states: MapPin, pages: FileText, creators: Users, ai: Sparkles,
+  alerts: AlertTriangle, states: MapPin, pages: FileText, creators: Users, ai: Sparkles, meme: Laugh,
   video_dashboard: BarChart3, users: UserCog, drive: HardDrive, video_campaigns: Film,
   review: ShieldCheck, event_calendar: Calendar, all_videos: Film, queue: Inbox,
   published: CheckCircle2, editor_log: ClipboardList, activity: History, notifications: Bell,
@@ -115,6 +116,26 @@ function configuredOutreachConfig(access: OutreachAccess, base: RoleConfig): Rol
   }
 }
 
+/**
+ * The menu inside the Meme Pages portal: the portal's own screens, and the
+ * way back. It replaces the person's usual menu there, so the two portals'
+ * entries — which have the same names — are never side by side.
+ */
+function memePortalConfig(access: OutreachAccess, base: RoleConfig): RoleConfig {
+  const back = portalHome(access, 'outreach')
+    ?? OUTREACH_TABS.find(t => t.id !== MEME_TAB && canUseTab(access, t.id))?.path
+  const items: NavItem[] = OUTREACH_TABS
+    .filter(t => t.group === 'influencer' && t.id !== MEME_TAB)
+    .map(t => ({ path: portalPath('meme', t.path), label: t.label, icon: TAB_ICON[t.id] ?? FileText, badge: TAB_BADGE[t.id] }))
+  return {
+    ...base,
+    sections: [
+      ...(back ? [{ items: [{ path: back, label: 'Back to Outreach', icon: ArrowLeft }] }] : []),
+      { heading: 'Meme Pages', items },
+    ],
+  }
+}
+
 // Sidebar config keyed by `${role}:${team}`
 const SIDEBAR: Record<string, RoleConfig> = {
 
@@ -141,6 +162,7 @@ const SIDEBAR: Record<string, RoleConfig> = {
       { path: '/outreach/states',    label: 'State',              icon: MapPin },
       { path: '/outreach/pages',     label: 'All Pages',          icon: FileText },
       { path: '/outreach/creators',  label: 'Creators',           icon: Users },
+      { path: '/outreach/meme',      label: 'Meme Pages',         icon: Laugh },
     ]},
     { heading: 'Video workflow', items: [
       { path: '/outreach/video/dashboard',  label: 'Video Dashboard',  icon: BarChart3 },
@@ -298,6 +320,7 @@ const SIDEBAR: Record<string, RoleConfig> = {
       { path: '/outreach/states',   label: 'State',     icon: MapPin },
       { path: '/outreach/pages',    label: 'All Pages', icon: FileText },
       { path: '/outreach/creators', label: 'Creators',  icon: Users },
+      { path: '/outreach/meme',     label: 'Meme Pages', icon: Laugh },
     ]},
     { heading: 'Video workflow', items: [
       { path: '/outreach/video/dashboard',    label: 'Video Dashboard',  icon: BarChart3 },
@@ -398,7 +421,10 @@ export default function AppSidebar() {
   /* Until an outreach person's access has loaded, the menu stays empty: the
      role's default menu would flash tabs they may not have, and its badges
      would ask the server for them. Admins are answered without loading. */
-  const config: RoleConfig = team === 'outreach' && outreachLoading
+  const portal = portalOfPath(location.pathname)
+  const config: RoleConfig = portal === 'meme' && outreachAccess && portalHome(outreachAccess, 'meme')
+    ? memePortalConfig(outreachAccess, baseConfig)
+    : team === 'outreach' && outreachLoading
     ? { ...baseConfig, sections: [] }
     : team === 'outreach' && outreachAccess?.configured
     ? configuredOutreachConfig(outreachAccess, baseConfig)
@@ -468,7 +494,9 @@ export default function AppSidebar() {
                 >
                   <item.icon className={active ? L.navIconOn : L.navIcon} strokeWidth={1.75} />
                   <span className="flex-1 truncate">{item.label}</span>
-                  {'badge' in item && item.badge === 'outreach-alerts' && <OutreachAlertsBadge />}
+                  {'badge' in item && item.badge === 'outreach-alerts' && (
+                    <OutreachPortalContext.Provider value={portal}><OutreachAlertsBadge /></OutreachPortalContext.Provider>
+                  )}
                   {'badge' in item && item.badge === 'video-notifications' && <VideoNotificationsBadge />}
                 </Link>
               )

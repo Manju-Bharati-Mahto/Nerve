@@ -21,7 +21,7 @@
  * everything. "Users must not be able to access data or analytics for any
  * state other than the one assigned to them."
  */
-import { getUserAccess, listUserStates } from "./outreach-db.js";
+import { getUserAccess, listUserStates, type OutreachPortal } from "./outreach-db.js";
 import { listUserCapabilities } from "./db.js";
 import {
   OUTREACH_TABS, defaultTabLevels, levelAtLeast,
@@ -102,6 +102,27 @@ export function hasTab(access: OutreachAccess | null | undefined, tabs: string |
 export function readsInfluencer(access: OutreachAccess | null | undefined): boolean {
   if (!access) return false;
   return access.admin || (access.configured && hasTab(access, INFLUENCER_TAB_IDS, "view"));
+}
+
+/** The tab that opens the Meme Pages portal. One grant covers the whole portal. */
+export const MEME_TAB = "meme";
+const OUTREACH_PORTAL_TABS = INFLUENCER_TAB_IDS.filter(id => id !== MEME_TAB);
+
+/**
+ * The portals whose data this person may read. The Meme Pages tab opens meme
+ * data and nothing else does; it opens no outreach data either.
+ */
+export function readablePortals(access: OutreachAccess | null | undefined): OutreachPortal[] {
+  if (!access || !readsInfluencer(access)) return [];
+  const out: OutreachPortal[] = [];
+  if (hasTab(access, OUTREACH_PORTAL_TABS, "view")) out.push("outreach");
+  if (hasTab(access, MEME_TAB, "view")) out.push("meme");
+  return out;
+}
+
+/** Whether `access` may change a record in `portal`: in Outreach by `tabs`, in Meme Pages by its own tab. */
+export function editsPortal(access: OutreachAccess | null | undefined, tabs: string | readonly string[], portal: OutreachPortal): boolean {
+  return hasTab(access, portal === "meme" ? MEME_TAB : tabs, "edit");
 }
 
 /** The person's influencer-data scope, or null when they may open no influencer tab at all. */

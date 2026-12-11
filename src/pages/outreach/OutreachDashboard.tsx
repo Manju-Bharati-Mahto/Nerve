@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react'
-import { usePersistedState } from '@/hooks/usePersistedState'
-import { Link } from 'react-router-dom'
+import { PORTAL_LABEL, useOutreachPortal, usePortalState } from '@/lib/outreach-portal'
+import PortalTabs from './PortalTabs'
+import { Link } from './portal-router'
 import {
   Megaphone, Send, Calendar as CalendarIcon, BarChart3, FileText, Users, Sparkles,
   TrendingUp, Heart, Eye, MessageCircle, Share2, AlertTriangle, Activity, RefreshCw,
@@ -31,12 +32,13 @@ function rangeStart(range: Range): Date | null {
 
 export default function OutreachDashboard() {
   const { profile } = useAuth()
+  const portal = useOutreachPortal()
   const { pages, creators, campaigns, posts, dismissedAlertIds } = useOutreachData()
   // Sync and Refresh reach are paid Apify runs: the outreach manager's, as on the server.
   const isAdmin = useIsOutreachAdmin()
   const allStatesLabel = useAllStatesLabel()
-  const [range, setRange] = usePersistedState<Range>('outreach.dashboard.range', '30d')
-  const [stateFilter, setStateFilter] = usePersistedState('outreach.dashboard.state', '')
+  const [range, setRange] = usePortalState<Range>('outreach.dashboard.range', '30d')
+  const [stateFilter, setStateFilter] = usePortalState('outreach.dashboard.state', '')
   const [syncing, setSyncing] = useState(false)
   const [refreshing, setRefreshing] = useState(false)
   const [syncErr, setSyncErr] = useState<string | null>(null)
@@ -64,7 +66,7 @@ export default function OutreachDashboard() {
     setSyncErr(null)
     setSyncMsg(null)
     try {
-      const result = await syncNow()
+      const result = await syncNow(undefined, portal)
       // Manual sync re-pulls profile data (followers + recent posts). The paid
       // per-post live-post re-scrape has its own manual trigger (refresh-reach);
       // there is no scheduled auto-sync — syncing is manual only.
@@ -84,7 +86,7 @@ export default function OutreachDashboard() {
     setSyncErr(null)
     setSyncMsg(null)
     try {
-      const result = await refreshReachNow()
+      const result = await refreshReachNow(portal)
       setSyncMsg(`Reach refreshed for ${result.refreshed} post${result.refreshed === 1 ? '' : 's'}`)
     } catch (err) {
       setSyncErr(err instanceof Error ? err.message : 'Reach refresh failed.')
@@ -101,7 +103,7 @@ export default function OutreachDashboard() {
   // the dashboard's current state filter so the report matches what's on screen.
   function onDownloadReport() {
     const report = buildDashboardReport(campaigns, pages, creators, posts, { stateFilter, days: 30 })
-    exportDashboardReportPdf(report)
+    exportDashboardReportPdf(report, PORTAL_LABEL[portal])
   }
 
   // Dashboard KPIs reflect work the team explicitly executed — live posts the
@@ -206,13 +208,16 @@ export default function OutreachDashboard() {
   return (
     <div className="animate-fade-in space-y-6">
 
+      {/* Inside Meme Pages the portal's own layout shows these on every screen. */}
+      {portal === 'outreach' && <PortalTabs />}
+
       <div className="flex items-center justify-between flex-wrap gap-3">
         <div className="flex items-center gap-3">
           <div className="w-10 h-10 rounded-xl bg-orange-100 flex items-center justify-center">
             <Megaphone className="w-5 h-5 text-orange-600" />
           </div>
           <div>
-            <h1 className="text-2xl font-serif text-foreground">Outreach Dashboard</h1>
+            <h1 className="text-2xl font-serif text-foreground">{PORTAL_LABEL[portal]} Dashboard</h1>
             <p className="text-sm text-muted-foreground">
               Welcome{profile?.full_name ? `, ${profile.full_name}` : ''}.
             </p>

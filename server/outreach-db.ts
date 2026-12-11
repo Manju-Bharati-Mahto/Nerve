@@ -62,10 +62,21 @@ export type PostStatus = typeof POST_STATUSES[number];
 export const CAMPAIGN_STATUSES = ["planning", "active", "completed", "paused"] as const;
 export type CampaignStatus = typeof CAMPAIGN_STATUSES[number];
 
+/**
+ * The two portals outreach is split into. Every page, creator and campaign is
+ * in exactly one; a post is in the portal of the page or creator it was
+ * posted on. Nothing is counted in both.
+ */
+export const OUTREACH_PORTALS = ["outreach", "meme"] as const;
+export type OutreachPortal = typeof OUTREACH_PORTALS[number];
+/** What a page list is called in each portal, for messages people read. */
+const PORTAL_NAME: Record<OutreachPortal, string> = { outreach: "Outreach", meme: "Meme Pages" };
+
 export interface OutreachPage {
   id: string;
   handle: string;
   platform: Platform;
+  portal: OutreachPortal;
   geography: string;
   state: string;
   type: PageType;
@@ -95,6 +106,7 @@ export interface OutreachPage {
 export interface OutreachCreator {
   id: string;
   handle: string;
+  portal: OutreachPortal;
   geography: string;
   state: string;
   type: PageType;
@@ -112,6 +124,7 @@ export interface OutreachCreator {
 export interface OutreachCampaign {
   id: string;
   name: string;
+  portal: OutreachPortal;
   start_date: string;
   end_date: string;
   // State this campaign targets (e.g. "Gujarat"). Drives the state-wise
@@ -294,6 +307,19 @@ export async function bootstrapOutreach() {
     )
   `);
 
+  /* Meme Pages portal. Everything that existed before the split is Outreach;
+     an outreach manager moves the meme pages across (POST /outreach/portal/move). */
+  for (const table of ["outreach_pages", "outreach_creators", "outreach_campaigns"]) {
+    await pool.query(`ALTER TABLE ${table} ADD COLUMN IF NOT EXISTS portal TEXT NOT NULL DEFAULT 'outreach'`);
+    await pool.query(`
+      DO $$ BEGIN
+        IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = '${table}_portal_check') THEN
+          ALTER TABLE ${table} ADD CONSTRAINT ${table}_portal_check CHECK (portal IN ('outreach', 'meme'));
+        END IF;
+      END $$;
+    `);
+  }
+
   // Idempotent migration for installations that pre-date the creator split.
   await pool.query(`ALTER TABLE outreach_campaigns ADD COLUMN IF NOT EXISTS assigned_creator_ids JSONB NOT NULL DEFAULT '[]'::JSONB`);
   // Idempotent migration for installations that pre-date the state-wise filter.
@@ -460,6 +486,7 @@ export async function bootstrapOutreach() {
   `);
   // Back-fill the archive schema for installations created before the state column.
   await pool.query(`ALTER TABLE outreach_campaigns_archive ADD COLUMN IF NOT EXISTS state TEXT`);
+  await pool.query(`ALTER TABLE outreach_campaigns_archive ADD COLUMN IF NOT EXISTS portal TEXT`);
   await pool.query(`CREATE INDEX IF NOT EXISTS outreach_campaigns_archive_id_idx ON outreach_campaigns_archive(id)`);
 
   await pool.query(`
@@ -477,6 +504,7 @@ export async function bootstrapOutreach() {
   `);
   // Back-fill the archive schema for installations created before content_preferences.
   await pool.query(`ALTER TABLE outreach_pages_archive ADD COLUMN IF NOT EXISTS content_preferences JSONB`);
+  await pool.query(`ALTER TABLE outreach_pages_archive ADD COLUMN IF NOT EXISTS portal TEXT`);
   await pool.query(`CREATE INDEX IF NOT EXISTS outreach_pages_archive_id_idx ON outreach_pages_archive(id)`);
   await pool.query(`CREATE INDEX IF NOT EXISTS outreach_pages_archive_handle_idx ON outreach_pages_archive(handle)`);
 
@@ -510,14 +538,14 @@ export async function bootstrapOutreach() {
         id, name, start_date, end_date, state, goal, status,
         budget_posts, budget_stories, budget_reels,
         approvers, creative_variants, assigned_page_ids, assigned_creator_ids,
-        created_at, updated_at
+        created_at, updated_at, portal
       ) VALUES (
         NULLIF(current_setting('app.user_id', true), ''),
         NULLIF(current_setting('app.archive_reason', true), ''),
         OLD.id, OLD.name, OLD.start_date, OLD.end_date, OLD.state, OLD.goal, OLD.status,
         OLD.budget_posts, OLD.budget_stories, OLD.budget_reels,
         OLD.approvers, OLD.creative_variants, OLD.assigned_page_ids, OLD.assigned_creator_ids,
-        OLD.created_at, OLD.updated_at
+        OLD.created_at, OLD.updated_at, OLD.portal
       );
       RETURN OLD;
     END;
@@ -530,13 +558,13 @@ export async function bootstrapOutreach() {
         archived_by, archived_reason,
         id, handle, geography, state, type, follower_tier, content_types, content_preferences,
         followers, inventory_posts, inventory_stories, notes, last_synced_at,
-        created_at, updated_at
+        created_at, updated_at, portal
       ) VALUES (
         NULLIF(current_setting('app.user_id', true), ''),
         NULLIF(current_setting('app.archive_reason', true), ''),
         OLD.id, OLD.handle, OLD.geography, OLD.state, OLD.type, OLD.follower_tier, OLD.content_types, OLD.content_preferences,
         OLD.followers, OLD.inventory_posts, OLD.inventory_stories, OLD.notes, OLD.last_synced_at,
-        OLD.created_at, OLD.updated_at
+        OLD.created_at, OLD.updated_at, OLD.portal
       );
       RETURN OLD;
     END;
@@ -1005,6 +1033,31 @@ async function assertMembersExist(pageIds: string[] | undefined, creatorIds: str
   await assertAllExist("outreach_creators", creatorIds ?? [], "creator");
 }
 
+/** The rows among `ids` that are in a different portal from `portal`. */
+async function outsidePortal(
+  table: "outreach_pages" | "outreach_creators", ids: string[], portal: OutreachPortal,
+): Promise<Array<{ id: string; handle: string }>> {
+  if (ids.length === 0) return [];
+  const { rows } = await pool.query<{ id: string; handle: string }>(
+    `SELECT id, handle FROM ${table} WHERE id = ANY($1::text[]) AND portal <> $2 ORDER BY handle`, [ids, portal]);
+  return rows;
+}
+
+/** A campaign uses only its own portal's pages and creators — otherwise one portal's reach would show in the other. */
+function refuseOtherPortal(strangers: Array<{ handle: string }>, portal: OutreachPortal): void {
+  if (!strangers.length) return;
+  const names = strangers.map(r => `@${r.handle}`).join(", ");
+  throw new OutreachValidationError(
+    `${names} ${strangers.length === 1 ? "is" : "are"} not in ${PORTAL_NAME[portal]}, so this campaign can't use ${strangers.length === 1 ? "it" : "them"}.`);
+}
+
+/** "@x is already in the ledger." — and in which portal, when that is not the one being added to. */
+function alreadyThere(handle: string, has: OutreachPortal, wanted: OutreachPortal, noun: string): string {
+  return has === wanted
+    ? `@${handle} is already ${noun}.`
+    : `@${handle} is already in ${PORTAL_NAME[has]}. Move it to ${PORTAL_NAME[wanted]} from there instead of adding it again.`;
+}
+
 /**
  * Inserts a row whose primary key is derived from a name, without letting the
  * derivation collide.
@@ -1074,11 +1127,23 @@ function scopeStates(scope: OutreachScope | undefined): string[] | null {
   return scope && scope.kind === "states" ? scope.states : null;
 }
 
+/** The WHERE for a page or creator list: the scope's states and the portals asked for, either of which may be "no filter". */
+function rowsWhere(scope: OutreachScope | undefined, portals: readonly OutreachPortal[] | undefined): { sql: string; values: unknown[] } {
+  const parts: string[] = [];
+  const values: unknown[] = [];
+  const states = scopeStates(scope);
+  if (states) { values.push(states); parts.push(`state = ANY($${values.length}::text[])`); }
+  if (portals) { values.push([...portals]); parts.push(`portal = ANY($${values.length}::text[])`); }
+  return { sql: parts.length ? `WHERE ${parts.join(" AND ")}` : "", values };
+}
+
 // ── Page CRUD ──────────────────────────────────────────────────────────────
 
 export interface CreatePageInput {
   handle: string;
   platform?: Platform;
+  /** Which portal it is added to; Outreach unless said. Changed later only by moveToPortal. */
+  portal?: OutreachPortal;
   geography: string;
   state: string;
   type: PageType;
@@ -1096,11 +1161,9 @@ export interface CreatePageInput {
 }
 
 /** Every page, or with a State User's scope only the pages in their states — filtered here, in SQL. */
-export async function listPages(scope?: OutreachScope): Promise<OutreachPage[]> {
-  const states = scopeStates(scope);
-  const { rows } = states
-    ? await pool.query<OutreachPage>(`SELECT * FROM outreach_pages WHERE state = ANY($1::text[]) ORDER BY handle`, [states])
-    : await pool.query<OutreachPage>(`SELECT * FROM outreach_pages ORDER BY handle`);
+export async function listPages(scope?: OutreachScope, portals?: readonly OutreachPortal[]): Promise<OutreachPage[]> {
+  const where = rowsWhere(scope, portals);
+  const { rows } = await pool.query<OutreachPage>(`SELECT * FROM outreach_pages ${where.sql} ORDER BY handle`, where.values);
   return rows.map(mapPageRow);
 }
 
@@ -1113,21 +1176,22 @@ export async function createPage(rawInput: CreatePageInput): Promise<OutreachPag
   const handle = input.handle.trim();
 
   // The same account twice is a real duplicate; say so instead of failing.
-  const dup = await pool.query(
-    `SELECT handle FROM outreach_pages WHERE platform = $2 AND ${sameHandleSql} LIMIT 1`, [handle, platform]);
-  if (dup.rowCount) throw new OutreachDuplicateError(`@${dup.rows[0].handle} is already in the ledger.`);
+  const portal = input.portal ?? "outreach";
+  const dup = await pool.query<{ handle: string; portal: OutreachPortal }>(
+    `SELECT handle, portal FROM outreach_pages WHERE platform = $2 AND ${sameHandleSql} LIMIT 1`, [handle, platform]);
+  if (dup.rowCount) throw new OutreachDuplicateError(alreadyThere(dup.rows[0].handle, dup.rows[0].portal, portal, "in the ledger"));
 
   const slugBase = slug(handle) || newId("page");
   const base = platform === "facebook" ? `fb-${slugBase}` : slugBase;
   const row = await insertWithFreeId(base, async id => (await pool.query<OutreachPage>(
-    `INSERT INTO outreach_pages (id, handle, platform, geography, state, type, follower_tier, content_types, content_preferences, followers, inventory_posts, inventory_stories, notes)
-     VALUES ($1, $2, $3, $4, $5, $6, $7, $8::jsonb, $9::jsonb, $10, $11, $12, $13)
+    `INSERT INTO outreach_pages (id, handle, platform, geography, state, type, follower_tier, content_types, content_preferences, followers, inventory_posts, inventory_stories, notes, portal)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8::jsonb, $9::jsonb, $10, $11, $12, $13, $14)
      RETURNING *`,
     [
       id, handle, platform, input.geography, input.state, input.type, input.follower_tier,
       JSON.stringify(input.content_types ?? []),
       JSON.stringify(input.content_preferences ?? []),
-      input.followers ?? 0, input.inventory_posts, input.inventory_stories, input.notes ?? "",
+      input.followers ?? 0, input.inventory_posts, input.inventory_stories, input.notes ?? "", portal,
     ],
   )).rows[0]);
   return mapPageRow(row);
@@ -1366,6 +1430,7 @@ export async function deletePage(id: string): Promise<void> {
 
 export interface CreateCreatorInput {
   handle: string;
+  portal?: OutreachPortal;
   geography: string;
   state: string;
   type: PageType;
@@ -1378,11 +1443,9 @@ export interface CreateCreatorInput {
 }
 
 /** Every creator, or only those in a State User's states (creators are scoped exactly like pages). */
-export async function listCreators(scope?: OutreachScope): Promise<OutreachCreator[]> {
-  const states = scopeStates(scope);
-  const { rows } = states
-    ? await pool.query<OutreachCreator>(`SELECT * FROM outreach_creators WHERE state = ANY($1::text[]) ORDER BY handle`, [states])
-    : await pool.query<OutreachCreator>(`SELECT * FROM outreach_creators ORDER BY handle`);
+export async function listCreators(scope?: OutreachScope, portals?: readonly OutreachPortal[]): Promise<OutreachCreator[]> {
+  const where = rowsWhere(scope, portals);
+  const { rows } = await pool.query<OutreachCreator>(`SELECT * FROM outreach_creators ${where.sql} ORDER BY handle`, where.values);
   return rows.map(mapCreatorRow);
 }
 
@@ -1390,18 +1453,20 @@ export async function createCreator(rawInput: CreateCreatorInput): Promise<Outre
   const input = placeFields(rawInput);
   input.geography = await settledGeography(input.geography);
   const handle = input.handle.trim();
-  const dup = await pool.query(`SELECT handle FROM outreach_creators WHERE ${sameHandleSql} LIMIT 1`, [handle]);
-  if (dup.rowCount) throw new OutreachDuplicateError(`@${dup.rows[0].handle} is already a creator.`);
+  const portal = input.portal ?? "outreach";
+  const dup = await pool.query<{ handle: string; portal: OutreachPortal }>(
+    `SELECT handle, portal FROM outreach_creators WHERE ${sameHandleSql} LIMIT 1`, [handle]);
+  if (dup.rowCount) throw new OutreachDuplicateError(alreadyThere(dup.rows[0].handle, dup.rows[0].portal, portal, "a creator"));
 
   const base = `creator-${slug(handle) || randomBytes(6).toString("hex")}`;
   const row = await insertWithFreeId(base, async id => (await pool.query<OutreachCreator>(
-    `INSERT INTO outreach_creators (id, handle, geography, state, type, follower_tier, content_types, followers, inventory_posts, inventory_stories, notes)
-     VALUES ($1, $2, $3, $4, $5, $6, $7::jsonb, $8, $9, $10, $11)
+    `INSERT INTO outreach_creators (id, handle, geography, state, type, follower_tier, content_types, followers, inventory_posts, inventory_stories, notes, portal)
+     VALUES ($1, $2, $3, $4, $5, $6, $7::jsonb, $8, $9, $10, $11, $12)
      RETURNING *`,
     [
       id, handle, input.geography, input.state, input.type, input.follower_tier,
       JSON.stringify(input.content_types ?? []),
-      input.followers ?? 0, input.inventory_posts, input.inventory_stories, input.notes ?? "",
+      input.followers ?? 0, input.inventory_posts, input.inventory_stories, input.notes ?? "", portal,
     ],
   )).rows[0]);
   return mapCreatorRow(row);
@@ -1474,6 +1539,7 @@ function mapCreatorRow(row: OutreachCreator): OutreachCreator {
 
 export interface CreateCampaignInput {
   name: string;
+  portal?: OutreachPortal;
   start_date: string;
   /** Optional — campaigns are open-ended; empty/absent means no end date. */
   end_date?: string | null;
@@ -1496,36 +1562,42 @@ export interface CreateCampaignInput {
  * of them). Their assignment lists come back holding only that user's pages
  * and creators: another state's page ids (and so its handles) never leave the
  * server.
+ *
+ * For everyone, a campaign's assignment lists hold only pages and creators of
+ * the campaign's own portal. When a page is moved to the other portal its id
+ * stays on the campaign (moving it back restores it) but is not shown or
+ * counted there.
  */
-export async function listCampaigns(scope?: OutreachScope): Promise<OutreachCampaign[]> {
+export async function listCampaigns(scope?: OutreachScope, portals?: readonly OutreachPortal[]): Promise<OutreachCampaign[]> {
   const states = scopeStates(scope);
-  if (!states) {
-    const { rows } = await pool.query<OutreachCampaign>(
-      `SELECT * FROM outreach_campaigns ORDER BY start_date DESC`,
-    );
-    return rows.map(mapCampaignRow);
-  }
-  const inScope = (column: string, table: string) => `
+  const values: unknown[] = [];
+  let portalSql = "";
+  if (portals) { values.push([...portals]); portalSql = `c.portal = ANY($${values.length}::text[])`; }
+  let stateSql = "";
+  if (states) { values.push(states); stateSql = `ANY($${values.length}::text[])`; }
+
+  const shown = (column: string, table: string) => `
     SELECT jsonb_agg(e.id ORDER BY e.n)
       FROM jsonb_array_elements_text(CASE WHEN jsonb_typeof(c.${column}) = 'array' THEN c.${column} ELSE '[]'::jsonb END)
            WITH ORDINALITY AS e(id, n)
-      JOIN ${table} t ON t.id = e.id
-     WHERE t.state = ANY($1::text[])`;
-  const { rows } = await pool.query<OutreachCampaign & { scoped_page_ids: string[] | null; scoped_creator_ids: string[] | null }>(
+      LEFT JOIN ${table} t ON t.id = e.id
+     WHERE ${states ? `t.portal = c.portal AND t.state = ${stateSql}` : `(t.id IS NULL OR t.portal = c.portal)`}`;
+  const { rows } = await pool.query<OutreachCampaign & { shown_page_ids: string[] | null; shown_creator_ids: string[] | null }>(
     `SELECT * FROM (
        SELECT c.*,
-              (${inScope("assigned_page_ids", "outreach_pages")}) AS scoped_page_ids,
-              (${inScope("assigned_creator_ids", "outreach_creators")}) AS scoped_creator_ids
+              (${shown("assigned_page_ids", "outreach_pages")}) AS shown_page_ids,
+              (${shown("assigned_creator_ids", "outreach_creators")}) AS shown_creator_ids
          FROM outreach_campaigns c
-     ) scoped
-     WHERE state = ANY($1::text[]) OR scoped_page_ids IS NOT NULL OR scoped_creator_ids IS NOT NULL
+        ${portalSql ? `WHERE ${portalSql}` : ""}
+     ) s
+     ${states ? `WHERE state = ${stateSql} OR shown_page_ids IS NOT NULL OR shown_creator_ids IS NOT NULL` : ""}
      ORDER BY start_date DESC`,
-    [states],
+    values,
   );
-  return rows.map(({ scoped_page_ids, scoped_creator_ids, ...row }) => mapCampaignRow({
+  return rows.map(({ shown_page_ids, shown_creator_ids, ...row }) => mapCampaignRow({
     ...row,
-    assigned_page_ids: scoped_page_ids ?? [],
-    assigned_creator_ids: scoped_creator_ids ?? [],
+    assigned_page_ids: shown_page_ids ?? [],
+    assigned_creator_ids: shown_creator_ids ?? [],
   }));
 }
 
@@ -1559,30 +1631,60 @@ export async function createCampaign(rawInput: CreateCampaignInput): Promise<Out
      every dashboard and filter would show them as indistinguishable. Names
      that merely slug alike — "Diwali!" and "Diwali" — are different names and
      are allowed; insertWithFreeId keeps their ids apart. */
+  const portal = input.portal ?? "outreach";
   const dup = await pool.query(
-    `SELECT name FROM outreach_campaigns WHERE lower(trim(name)) = lower($1) LIMIT 1`, [name]);
+    `SELECT name FROM outreach_campaigns WHERE lower(trim(name)) = lower($1) AND portal = $2 LIMIT 1`, [name, portal]);
   if (dup.rowCount) throw new OutreachDuplicateError(`A campaign called “${dup.rows[0].name}” already exists.`);
   await assertMembersExist(input.assigned_page_ids, input.assigned_creator_ids);
+  refuseOtherPortal([
+    ...await outsidePortal("outreach_pages", input.assigned_page_ids, portal),
+    ...await outsidePortal("outreach_creators", input.assigned_creator_ids ?? [], portal),
+  ], portal);
 
   const row = await insertWithFreeId(slug(name) || newId("c"), async id => (await pool.query<OutreachCampaign>(
     `INSERT INTO outreach_campaigns
        (id, name, start_date, end_date, state, goal, status,
         budget_posts, budget_stories, budget_reels,
-        approvers, creative_variants, assigned_page_ids, assigned_creator_ids)
-     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)
+        approvers, creative_variants, assigned_page_ids, assigned_creator_ids, portal)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)
      RETURNING *`,
     [
       id, name, input.start_date, input.end_date || null, input.state ?? "", input.goal ?? "", input.status,
       input.budget_posts, input.budget_stories, input.budget_reels,
       JSON.stringify(input.approvers), JSON.stringify(input.creative_variants),
-      JSON.stringify(input.assigned_page_ids), JSON.stringify(input.assigned_creator_ids ?? []),
+      JSON.stringify(input.assigned_page_ids), JSON.stringify(input.assigned_creator_ids ?? []), portal,
     ],
   )).rows[0]);
   return mapCampaignRow(row);
 }
 
-export async function updateCampaign(id: string, patch: Partial<CreateCampaignInput>): Promise<OutreachCampaign | null> {
+/**
+ * An assignment list as it should be stored. A page or creator of the other
+ * portal can't be added. One that was assigned before it moved there is not
+ * shown to the editor, so the list they send back is missing it: it is kept,
+ * because saving must never drop something nobody could see.
+ */
+async function membersToStore(
+  table: "outreach_pages" | "outreach_creators", sent: string[], current: string[], portal: OutreachPortal,
+): Promise<string[]> {
+  const strangers = await outsidePortal(table, [...new Set([...sent, ...current])], portal);
+  refuseOtherPortal(strangers.filter(r => !current.includes(r.id)), portal);
+  return [...new Set([...sent, ...strangers.map(r => r.id)])];
+}
+
+export async function updateCampaign(id: string, rawPatch: Partial<CreateCampaignInput>): Promise<OutreachCampaign | null> {
+  const { portal: _fixed, ...patch } = rawPatch;   // moved only by moveToPortal
   await assertMembersExist(patch.assigned_page_ids, patch.assigned_creator_ids);
+  if (patch.assigned_page_ids || patch.assigned_creator_ids) {
+    const current = await getCampaign(id);
+    if (!current) return null;
+    if (patch.assigned_page_ids) {
+      patch.assigned_page_ids = await membersToStore("outreach_pages", patch.assigned_page_ids, current.assigned_page_ids, current.portal);
+    }
+    if (patch.assigned_creator_ids) {
+      patch.assigned_creator_ids = await membersToStore("outreach_creators", patch.assigned_creator_ids, current.assigned_creator_ids, current.portal);
+    }
+  }
   const fields: string[] = [];
   const values: unknown[] = [];
   let i = 1;
@@ -1613,8 +1715,23 @@ export async function updateCampaign(id: string, patch: Partial<CreateCampaignIn
   return rows[0] ? mapCampaignRow(rows[0]) : null;
 }
 
+/**
+ * Deletes a campaign, and with it the posts attributed to it (the foreign key
+ * cascades). Posts of a page since moved to the other portal are let go of
+ * first: deleting an Outreach campaign must not take reach out of Meme Pages.
+ */
 export async function deleteCampaign(id: string): Promise<void> {
-  await pool.query(`DELETE FROM outreach_campaigns WHERE id = $1`, [id]);
+  await inTransaction(async client => {
+    await client.query(
+      `UPDATE outreach_posts p SET campaign_id = NULL
+         FROM outreach_campaigns c
+        WHERE c.id = $1 AND p.campaign_id = c.id
+          AND COALESCE((SELECT portal FROM outreach_pages WHERE id = p.page_id),
+                       (SELECT portal FROM outreach_creators WHERE id = p.creator_id)) <> c.portal`,
+      [id],
+    );
+    await client.query(`DELETE FROM outreach_campaigns WHERE id = $1`, [id]);
+  });
 }
 
 function mapCampaignRow(row: OutreachCampaign): OutreachCampaign {
@@ -1635,6 +1752,43 @@ function mapCampaignRow(row: OutreachCampaign): OutreachCampaign {
 function safeJson<T>(v: unknown, fallback: T): T {
   if (typeof v !== "string") return fallback;
   try { return JSON.parse(v) as T; } catch { return fallback; }
+}
+
+// ── Moving between portals ─────────────────────────────────────────────────
+
+export interface MoveToPortalInput {
+  pageIds?: string[];
+  creatorIds?: string[];
+  campaignIds?: string[];
+}
+
+/**
+ * Moves pages, creators and campaigns to `portal`, all or nothing. A page
+ * takes its posts (and so its reach) and its inventory with it. A campaign
+ * keeps its assignments; those still in the other portal stay hidden on it
+ * until they are moved too.
+ */
+export async function moveToPortal(portal: OutreachPortal, input: MoveToPortalInput): Promise<{ pages: number; creators: number; campaigns: number }> {
+  const { pageIds = [], creatorIds = [], campaignIds = [] } = input;
+  await assertAllExist("outreach_pages", pageIds, "page");
+  await assertAllExist("outreach_creators", creatorIds, "creator");
+  await assertAllExist("outreach_campaigns", campaignIds, "campaign");
+  return inTransaction(async client => {
+    const clash = await client.query<{ name: string }>(
+      `SELECT c.name FROM outreach_campaigns c
+         JOIN outreach_campaigns there ON lower(trim(there.name)) = lower(trim(c.name)) AND there.id <> c.id AND there.portal = $2
+        WHERE c.id = ANY($1::text[]) AND c.portal <> $2 LIMIT 1`, [campaignIds, portal]);
+    if (clash.rowCount) {
+      throw new OutreachDuplicateError(`${PORTAL_NAME[portal]} already has a campaign called “${clash.rows[0].name}”. Rename one of them first.`);
+    }
+    const move = async (table: OutreachTable, ids: string[]) => (await client.query(
+      `UPDATE ${table} SET portal = $2, updated_at = NOW() WHERE id = ANY($1::text[]) AND portal <> $2`, [ids, portal])).rowCount ?? 0;
+    return {
+      pages: await move("outreach_pages", pageIds),
+      creators: await move("outreach_creators", creatorIds),
+      campaigns: await move("outreach_campaigns", campaignIds),
+    };
+  });
 }
 
 // ── Post CRUD / upsert ─────────────────────────────────────────────────────
@@ -1661,9 +1815,25 @@ export interface UpsertPostInput {
   added_as_live?: boolean;
 }
 
+/**
+ * Posts, newest first. With `portals`, each portal is read on its own: the
+ * synced half is capped, and one shared cap would let a busy portal's posts
+ * push the other's out of the list.
+ */
 export async function listPosts(
   filters: { pageId?: string; creatorId?: string; campaignId?: string } = {},
   scope?: OutreachScope,
+  portals?: readonly OutreachPortal[],
+): Promise<OutreachPost[]> {
+  if (!portals) return listPostsIn(filters, scope);
+  const each = await Promise.all(portals.map(portal => listPostsIn(filters, scope, portal)));
+  return each.length === 1 ? each[0] : each.flat().sort((a, b) => b.date.localeCompare(a.date));
+}
+
+async function listPostsIn(
+  filters: { pageId?: string; creatorId?: string; campaignId?: string },
+  scope?: OutreachScope,
+  portal?: OutreachPortal,
 ): Promise<OutreachPost[]> {
   const where: string[] = [];
   const values: unknown[] = [];
@@ -1682,6 +1852,12 @@ export async function listPosts(
     where.push(`(page_id IN (SELECT id FROM outreach_pages WHERE state = ANY($${n}::text[]))
               OR creator_id IN (SELECT id FROM outreach_creators WHERE state = ANY($${n}::text[])))`);
     values.push(states);
+  }
+  if (portal) {
+    const n = i++;
+    where.push(`(page_id IN (SELECT id FROM outreach_pages WHERE portal = $${n})
+              OR creator_id IN (SELECT id FROM outreach_creators WHERE portal = $${n}))`);
+    values.push(portal);
   }
   // The 2000-row LIMIT keeps the unfiltered /outreach/posts response from
   // ballooning over thousands of Apify-synced rows. But `date` here is the
@@ -1737,6 +1913,15 @@ export async function createPostsBulk(inputs: CreatePlannedPostInput[]): Promise
   await assertAllExist("outreach_campaigns", idsOf("campaign_id"), "campaign");
   await assertAllExist("outreach_pages", idsOf("page_id"), "page");
   await assertAllExist("outreach_creators", idsOf("creator_id"), "creator");
+  for (const p of inputs) {
+    if (!p.campaign_id) continue;
+    const campaign = await getCampaign(p.campaign_id);
+    if (!campaign) continue;
+    refuseOtherPortal([
+      ...await outsidePortal("outreach_pages", p.page_id ? [p.page_id] : [], campaign.portal),
+      ...await outsidePortal("outreach_creators", p.creator_id ? [p.creator_id] : [], campaign.portal),
+    ], campaign.portal);
+  }
   return inTransaction(client => insertPlannedPosts(client, inputs));
 }
 
@@ -1806,7 +1991,7 @@ export async function upsertPostByInstagramId(input: UpsertPostInput): Promise<O
  * ids (used when a sync targets a subset of handles).
  */
 export async function listLivePostsWithPermalink(
-  scope: { pageIds?: string[]; campaignId?: string } = {},
+  scope: { pageIds?: string[]; campaignId?: string; portal?: OutreachPortal } = {},
 ): Promise<OutreachPost[]> {
   const where: string[] = [
     `added_as_live = true`,
@@ -1819,6 +2004,12 @@ export async function listLivePostsWithPermalink(
   let i = 1;
   if (scope.pageIds && scope.pageIds.length > 0) { where.push(`page_id = ANY($${i++})`); values.push(scope.pageIds); }
   if (scope.campaignId) { where.push(`campaign_id = $${i++}`); values.push(scope.campaignId); }
+  if (scope.portal) {
+    const n = i++;
+    where.push(`(page_id IN (SELECT id FROM outreach_pages WHERE portal = $${n})
+              OR creator_id IN (SELECT id FROM outreach_creators WHERE portal = $${n}))`);
+    values.push(scope.portal);
+  }
   const { rows } = await pool.query<OutreachPost>(
     `SELECT * FROM outreach_posts WHERE ${where.join(" AND ")} ORDER BY date DESC`,
     values,

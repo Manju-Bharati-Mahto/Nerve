@@ -15,6 +15,7 @@
 import { useEffect, useSyncExternalStore } from 'react'
 import { useAuth } from '@/hooks/useAuth'
 import { OUTREACH_TABS, levelAtLeast, type OutreachTabLevel } from './outreach-tabs'
+import { MEME_TAB, portalPath, readablePortals, useOutreachPortal, type OutreachPortal } from './outreach-portal'
 
 export type OutreachScope = { kind: 'all' } | { kind: 'states'; states: string[] }
 
@@ -117,20 +118,29 @@ export function firstOpenTab(access: OutreachAccess): string | null {
   return OUTREACH_TABS.find(t => canUseTab(access, t.id))?.path ?? null
 }
 
-/** Shorthand for components: may the signed-in person make changes on this tab? */
+/** Where a portal opens for this person, or null when they may not read it. */
+export function portalHome(access: OutreachAccess | null | undefined, portal: OutreachPortal): string | null {
+  if (!access || !readablePortals(access).includes(portal)) return null
+  if (portal === 'meme') return portalPath('meme', '/outreach/dashboard')
+  return OUTREACH_TABS.find(t => t.group === 'influencer' && t.id !== MEME_TAB && canUseTab(access, t.id))?.path ?? null
+}
+
+/** Shorthand for components: may the signed-in person make changes on this tab? In Meme Pages, its own tab decides. */
 export function useCanEditTab(tab: string): boolean {
   const { access } = useOutreachAccess()
-  return canUseTab(access, tab, 'edit')
+  const portal = useOutreachPortal()
+  return canUseTab(access, portal === 'meme' ? MEME_TAB : tab, 'edit')
 }
 
 /**
  * May the signed-in person add or remove live posts? The server takes Edit on
  * Campaigns, All Pages or Creators (POST_TABS): a post belongs to a campaign
- * and to a page or creator.
+ * and to a page or creator. In Meme Pages, Edit on that tab.
  */
 export function useCanEditPosts(): boolean {
   const { access } = useOutreachAccess()
-  return ['campaigns', 'pages', 'creators'].some(t => canUseTab(access, t, 'edit'))
+  const portal = useOutreachPortal()
+  return (portal === 'meme' ? [MEME_TAB] : ['campaigns', 'pages', 'creators']).some(t => canUseTab(access, t, 'edit'))
 }
 
 /**

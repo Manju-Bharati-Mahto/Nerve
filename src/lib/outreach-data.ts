@@ -12,6 +12,7 @@
 import { useEffect, useSyncExternalStore } from 'react'
 import { useAuth } from '@/hooks/useAuth'
 import { useOutreachAccess, type OutreachAccess } from './outreach-access'
+import { readablePortals, useOutreachPortal, type OutreachPortal } from './outreach-portal'
 import { api, type ServerOutreachPage, type ServerOutreachCreator, type ServerOutreachCampaign, type ServerOutreachPost } from './api'
 import { OUTREACH_STATE_NAMES, canonicalState, stateKey as matchKey, tidyText } from './outreach-states'
 
@@ -50,6 +51,8 @@ export type PageContentPreference = typeof PAGE_CONTENT_PREFERENCES[number]
 
 export interface OutreachPage {
   id: string
+  /** Which portal it is in; absent means Outreach. */
+  portal?: OutreachPortal
   handle: string
   platform: Platform
   geography: string
@@ -72,12 +75,13 @@ export interface OutreachPage {
 }
 
 /** What a person may change on a page through the Edit page dialog (PRD 6.5). The platform is fixed. */
-export type PageEdit = Partial<Omit<OutreachPage, 'id' | 'platform' | 'lastSyncedAt'>>
+export type PageEdit = Partial<Omit<OutreachPage, 'id' | 'platform' | 'portal' | 'lastSyncedAt'>>
 
 // Creators have the same shape as pages today but live in their own table —
 // they don't show up in the All Pages ledger and have their own list view.
 export interface OutreachCreator {
   id: string
+  portal?: OutreachPortal
   handle: string
   geography: string
   state: string
@@ -93,6 +97,7 @@ export interface OutreachCreator {
 
 export interface Campaign {
   id: string
+  portal?: OutreachPortal
   name: string
   startDate: string
   endDate: string
@@ -174,6 +179,7 @@ interface OutreachDB {
 function toPage(p: ServerOutreachPage): OutreachPage {
   return {
     id: p.id,
+    portal: p.portal ?? 'outreach',
     handle: p.handle,
     platform: p.platform === 'facebook' ? 'facebook' : 'instagram',
     geography: p.geography,
@@ -198,6 +204,7 @@ export type NewPage = Omit<OutreachPage, 'id' | 'lastSyncedAt' | 'pageLink' | 'c
 
 function fromPage(p: NewPage): Partial<ServerOutreachPage> {
   return {
+    portal: p.portal,
     handle: p.handle,
     platform: p.platform,
     geography: p.geography,
@@ -216,6 +223,7 @@ function fromPage(p: NewPage): Partial<ServerOutreachPage> {
 function toCreator(c: ServerOutreachCreator): OutreachCreator {
   return {
     id: c.id,
+    portal: c.portal ?? 'outreach',
     handle: c.handle,
     geography: c.geography,
     state: normaliseState(c.state),
@@ -232,6 +240,7 @@ function toCreator(c: ServerOutreachCreator): OutreachCreator {
 
 function fromCreator(c: Omit<OutreachCreator, 'id' | 'lastSyncedAt'> & Partial<Pick<OutreachCreator, 'id' | 'lastSyncedAt'>>): Partial<ServerOutreachCreator> {
   return {
+    portal: c.portal,
     handle: c.handle,
     geography: c.geography,
     state: normaliseState(c.state),
@@ -248,6 +257,7 @@ function fromCreator(c: Omit<OutreachCreator, 'id' | 'lastSyncedAt'> & Partial<P
 function toCampaign(c: ServerOutreachCampaign): Campaign {
   return {
     id: c.id,
+    portal: c.portal ?? 'outreach',
     name: c.name,
     startDate: c.start_date,
     endDate: c.end_date,
@@ -268,6 +278,7 @@ function toCampaign(c: ServerOutreachCampaign): Campaign {
 
 function fromCampaign(c: Omit<Campaign, 'id'> & Partial<Pick<Campaign, 'id'>>): Partial<ServerOutreachCampaign> {
   return {
+    portal: c.portal,
     name: c.name,
     start_date: c.startDate,
     end_date: c.endDate,
@@ -413,14 +424,16 @@ function ensureLoaded() {
 
 /**
  * The store's owner key: who is signed in, and what they may see. A change of
- * person, or of their states (the manager edits them; the access hook
+ * person, or of their states or portals (the manager edits them; the access hook
  * refetches on focus), empties the store and loads it again.
  */
 function ownerKey(userId: string | null | undefined, access: OutreachAccess | null): string {
   const scope = !access ? 'none'
     : access.admin || access.scope.kind === 'all' ? 'all'
     : [...access.scope.states].sort().join(',')
-  return `${userId ?? ''}|${access?.configured ? 'c' : 'u'}|${scope}`
+  // Being given or losing a portal changes what the server answers, as a state does.
+  const portals = readablePortals(access).join('+')
+  return `${userId ?? ''}|${access?.configured ? 'c' : 'u'}|${scope}|${portals}`
 }
 
 function takeOwnership(key: string) {
@@ -440,9 +453,52 @@ const LOADING_VIEW: OutreachDB = {
   loaded: false, loading: true, error: null,
 }
 
-/** Hook every outreach page uses. Loads the signed-in person's own data, and reloads it when they or their states change. */
+/* One store holds both portals (one load, and moving a page between them is a
+   refetch); each screen is given only its own. Kept per snapshot, so every
+   component reading a portal shares the same arrays and memos hold. */
+const portalViews = new WeakMap<OutreachDB, Partial<Record<OutreachPortal, OutreachDB>>>()
+
+/**
+ * The part of `db` that belongs to `portal`. A post belongs where its page or
+ * creator does. One still attributed to a campaign of the other portal (its
+ * page was moved) keeps its numbers here, but names no campaign: that
+ * campaign is not this portal's to show.
+ */
+export function portalView(db: OutreachDB, portal: OutreachPortal): OutreachDB {
+  const cached = portalViews.get(db) ?? {}
+  portalViews.set(db, cached)
+  const hit = cached[portal]
+  if (hit) return hit
+
+  const isHere = (x: { portal?: OutreachPortal }) => (x.portal ?? 'outreach') === portal
+  const elsewhere = (rows: Array<{ id: string; portal?: OutreachPortal }>) =>
+    new Set(rows.filter(r => (r.portal ?? 'outreach') !== portal).map(r => r.id))
+  const here = (rows: Array<{ id: string; portal?: OutreachPortal }>) => new Set(rows.filter(isHere).map(r => r.id))
+  const pagesHere = here(db.pages), pagesElsewhere = elsewhere(db.pages)
+  const creatorsHere = here(db.creators), creatorsElsewhere = elsewhere(db.creators)
+  const campaignsElsewhere = elsewhere(db.campaigns)
+  /* A post whose owner is not in the store counts as Outreach, where it was
+     before there were portals; Meme Pages takes only what is known to be its. */
+  const postIsHere = (p: Post) => portal === 'meme'
+    ? pagesHere.has(p.pageId ?? '') || creatorsHere.has(p.creatorId ?? '')
+    : !pagesElsewhere.has(p.pageId ?? '') && !creatorsElsewhere.has(p.creatorId ?? '')
+
+  const view: OutreachDB = {
+    ...db,
+    pages: db.pages.filter(isHere),
+    creators: db.creators.filter(isHere),
+    campaigns: db.campaigns.filter(isHere),
+    posts: db.posts.filter(postIsHere)
+      .map(p => p.campaignId && campaignsElsewhere.has(p.campaignId) ? { ...p, campaignId: null } : p),
+  }
+  cached[portal] = view
+  return view
+}
+
+/** Hook every outreach page uses. Loads the signed-in person's own data, reloads it when they or their states change, and gives this portal's part of it. */
 export function useOutreachData() {
   const db = useOutreachStore()
+  const portal = useOutreachPortal()
   const { user } = useAuth()
   const { access, loading: accessLoading } = useOutreachAccess()
   const key = accessLoading ? null : ownerKey(user?.id, access)
@@ -456,7 +512,7 @@ export function useOutreachData() {
   /* Until this person's own data is in, show nothing rather than whatever the
      store last held — even for one frame. */
   if (key === null || owner !== key) return { ...LOADING_VIEW, dismissedAlertIds: db.dismissedAlertIds }
-  return db
+  return portalView(db, portal)
 }
 
 /** Force a refetch — useful after a sync to pick up fresh data. */
@@ -587,20 +643,42 @@ export async function addPostsBulk(posts: Omit<Post, 'id'>[]) {
   await fetchAll()
 }
 
-/** Triggers a server-side Apify sync for the given handles (or all pages). */
-export async function syncNow(handles?: string[]) {
-  const result = await api.syncOutreach(handles)
+// ── Moving between portals ────────────────────────────────────────────────
+
+/** Moves pages, creators and campaigns to `portal` together. Their posts and reach go with the pages and creators. */
+export async function moveToPortal(portal: OutreachPortal, what: { pageIds?: string[]; creatorIds?: string[]; campaignIds?: string[] }) {
+  const { moved } = await api.moveOutreachPortal(portal, what)
+  await fetchAll()
+  return moved
+}
+
+/** The campaigns in `campaigns` that use any of these pages or creators: wholly, or along with others that stay. */
+export function campaignsUsing(campaigns: Campaign[], pageIds: string[], creatorIds: string[]): { wholly: Campaign[]; partly: Campaign[] } {
+  const moving = new Set([...pageIds, ...creatorIds])
+  const wholly: Campaign[] = []
+  const partly: Campaign[] = []
+  for (const c of campaigns) {
+    const members = [...c.assignedPageIds, ...c.assignedCreatorIds]
+    if (!members.some(id => moving.has(id))) continue
+    ;(members.every(id => moving.has(id)) ? wholly : partly).push(c)
+  }
+  return { wholly, partly }
+}
+
+/** Triggers a server-side Apify sync for the given handles (or every page in a portal). */
+export async function syncNow(handles?: string[], portal?: OutreachPortal) {
+  const result = await api.syncOutreach(handles, portal)
   await fetchAll()
   return result
 }
 
 /**
- * Re-scrapes the reach/views of every tracked live post across all pages
+ * Re-scrapes the reach/views of every tracked live post across a portal's pages
  * (on-demand; no profile scrape). Refetches the store so dashboards/tables
  * pick up the fresh numbers.
  */
-export async function refreshReachNow() {
-  const result = await api.refreshOutreachReach()
+export async function refreshReachNow(portal?: OutreachPortal) {
+  const result = await api.refreshOutreachReach(portal)
   await fetchAll()
   return result
 }

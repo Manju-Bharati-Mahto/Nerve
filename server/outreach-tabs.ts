@@ -63,6 +63,10 @@ export const OUTREACH_TABS: readonly OutreachTab[] = [
   { id: "creators", label: "Creators", group: "influencer", path: "/outreach/creators",
     edit: "Edit creators in their states", defaults: { view: [], edit: [] } },
   { id: "ai", label: "AI", group: "influencer", path: "/outreach/ai", defaults: { view: [], edit: [] } },
+  // A portal of its own: the same screens over meme pages only. One grant opens all of it.
+  { id: "meme", label: "Meme Pages", group: "influencer", path: "/outreach/meme",
+    edit: "Run the Meme Pages portal in their states: campaigns, live posts, page and creator details",
+    defaults: { view: [], edit: [] } },
 
   // ── Video workflow ──
   { id: "video_dashboard", label: "Video Dashboard", group: "video", path: "/outreach/video/dashboard",

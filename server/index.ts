@@ -80,14 +80,19 @@ import {
   editPage as editOutreachPage,
   getCreator as getOutreachCreator,
   getCampaign as getOutreachCampaign,
+  moveToPortal as moveToOutreachPortal,
+  OUTREACH_PORTALS,
+  type OutreachPortal,
 } from "./outreach-db.js";
 import {
   mayCreateOutreachStateUser,
   OUTREACH_STATE_USER_ROLE,
   hasTab,
   isOutreachAdmin,
+  MEME_TAB,
+  editsPortal,
+  readablePortals,
   resolveOutreachAccess,
-  resolveOutreachScope,
   stateInScope,
   type OutreachAccess,
   type OutreachScope,
@@ -3032,29 +3037,42 @@ app.get("/api/design/portal/leave/date/:date", asyncHandler(async (req, res) => 
    every write too. They are separate now — see server/outreach-scope.ts. */
 
 /**
- * The reader's scope, or null (after answering 403) when they have no
- * influencer access. Resolved from the database on every call, so a change of
- * role or assigned states applies to the very next request.
+ * What the reader may see — their states, and which portals (Outreach, Meme
+ * Pages) — or null (after answering 403) when they have no influencer access.
+ * Resolved from the database on every call, so a change of role or assigned
+ * states applies to the very next request.
  */
-async function requireOutreachRead(res: express.Response): Promise<OutreachScope | null> {
-  const scope = await resolveOutreachScope(res.locals.currentUser);
-  if (!scope) sendError(res, 403, "Influencer pages and analytics are not part of your role.");
-  return scope;
+async function requireOutreachRead(res: express.Response): Promise<{ scope: OutreachScope; portals: OutreachPortal[] } | null> {
+  const access = await resolveOutreachAccess(res.locals.currentUser);
+  const portals = readablePortals(access);
+  if (access && portals.length) return { scope: access.scope, portals };
+  sendError(res, 403, "Influencer pages and analytics are not part of your role.");
+  return null;
 }
 
 /**
- * A change on an influencer tab: the person needs Edit on one of `tabs`
- * (an outreach admin always has it). Returns their access, whose scope every
- * caller then checks against the record — Edit on All Pages for Gujarat is
- * not Edit on a Rajasthan page.
+ * A change on an influencer tab: the person needs Edit on one of `tabs`, or
+ * on Meme Pages (an outreach admin always has both). Returns their access,
+ * whose scope every caller then checks against the record — Edit on All Pages
+ * for Gujarat is not Edit on a Rajasthan page — along with the record's
+ * portal (portalRefused): Edit on All Pages is not Edit on a meme page.
  */
 async function requireOutreachEdit(res: express.Response, tabs: string | string[]): Promise<OutreachAccess | null> {
   const access = await resolveOutreachAccess(res.locals.currentUser);
-  if (access && hasTab(access, tabs, "edit")) return access;
-  sendError(res, 403, hasTab(access, tabs, "view")
+  const either = [...(typeof tabs === "string" ? [tabs] : tabs), MEME_TAB];
+  if (access && hasTab(access, either, "edit")) return access;
+  sendError(res, 403, hasTab(access, either, "view")
     ? "You have view-only access to this tab. Ask your outreach manager for edit access."
     : "This tab has not been given to you. Ask your outreach manager.");
   return null;
+}
+
+/** Answers for somebody who may not change records in `portal` — "not found" when they can't even see it. */
+function portalRefused(res: express.Response, access: OutreachAccess, tabs: string | string[], portal: OutreachPortal): boolean {
+  if (editsPortal(access, tabs, portal)) return false;
+  if (readablePortals(access).includes(portal)) sendError(res, 403, "You have view-only access here. Ask your outreach manager for edit access.");
+  else sendError(res, 404, OUT_OF_SCOPE);
+  return true;
 }
 
 /**
@@ -3076,11 +3094,18 @@ const POST_TABS = ["campaigns", "pages", "creators"];
    "forbidden": a 403 would confirm it exists. */
 const OUT_OF_SCOPE = "That record was not found.";
 
-/** The state of the page or creator a post belongs to, or null when there is none. */
-async function postOwnerState(owner: { page_id?: string | null; creator_id?: string | null }): Promise<string | null> {
-  if (owner.page_id) return (await getOutreachPage(owner.page_id))?.state ?? null;
-  if (owner.creator_id) return (await getOutreachCreator(owner.creator_id))?.state ?? null;
+/** The page or creator a post belongs to, or null when there is none. */
+async function postOwner(owner: { page_id?: string | null; creator_id?: string | null }): Promise<{ state: string; portal: OutreachPortal } | null> {
+  if (owner.page_id) return getOutreachPage(owner.page_id);
+  if (owner.creator_id) return getOutreachCreator(owner.creator_id);
   return null;
+}
+
+/** Answers 404 or 403 when `access` may not add or remove a post of this page or creator. */
+async function postRefused(res: express.Response, access: OutreachAccess, post: { page_id?: string | null; creator_id?: string | null }): Promise<boolean> {
+  const owner = await postOwner(post);
+  if (!stateInScope(access.scope, owner?.state)) { sendError(res, 404, OUT_OF_SCOPE); return true; }
+  return owner ? portalRefused(res, access, POST_TABS, owner.portal) : false;
 }
 
 /** Whether every id in `ids` is a page (or creator) inside `access`'s states. */
@@ -3179,6 +3204,9 @@ const outreachPageSchema = z.object({
   notes: z.string().optional(),
 });
 
+/* Only creating says which portal: after that, only /outreach/portal/move changes it. */
+const outreachPortalField = z.enum(OUTREACH_PORTALS).optional();
+
 /* A person's edit of a page (PRD 6.5). Its own schema, not the create
    schema made partial: that one had no page_link, contact_person or status,
    and zod dropped them without a word — a PATCH setting a link answered 200
@@ -3238,18 +3266,18 @@ const outreachCampaignSchema = z.object({
 /* What the signed-in person may see: {kind:'all'} or {kind:'states', states}.
    Its own endpoint so the list responses keep exactly their old shape. */
 app.get("/api/outreach/scope", asyncHandler(async (_req, res) => {
-  const scope = await requireOutreachRead(res); if (!scope) return;
-  res.json(scope);
+  const view = await requireOutreachRead(res); if (!view) return;
+  res.json(view.scope);
 }));
 
 app.get("/api/outreach/pages", asyncHandler(async (_req, res) => {
-  const scope = await requireOutreachRead(res); if (!scope) return;
-  res.json({ pages: await listOutreachPages(scope) });
+  const view = await requireOutreachRead(res); if (!view) return;
+  res.json({ pages: await listOutreachPages(view.scope, view.portals) });
 }));
 
 app.post("/api/outreach/pages", asyncHandler(async (req, res) => {
   if (!requireOutreachAdmin(res)) return;
-  const parsed = outreachPageSchema.safeParse(req.body);
+  const parsed = outreachPageSchema.extend({ portal: outreachPortalField }).safeParse(req.body);
   if (!parsed.success) return sendError(res, 400, payloadProblem(parsed.error, "page"));
   try {
     const page = await createOutreachPage(parsed.data);
@@ -3267,6 +3295,7 @@ app.patch("/api/outreach/pages/:id", asyncHandler(async (req, res) => {
   const id = getSingleParam(req.params.id);
   const current = await getOutreachPage(id);
   if (!current || !stateInScope(access.scope, current.state)) return sendError(res, 404, OUT_OF_SCOPE);
+  if (portalRefused(res, access, "pages", current.portal)) return;
   const parsed = outreachPageEditSchema.safeParse(withoutUnchangedLegacyState(req.body, current));
   if (!parsed.success) return sendError(res, 400, payloadProblem(parsed.error, "page"));
   // Moving a page to a state the editor cannot see would hand it away from them.
@@ -3293,13 +3322,13 @@ app.delete("/api/outreach/pages/:id", asyncHandler(async (req, res) => {
 // the All Pages ledger and aren't auto-synced by Apify.
 
 app.get("/api/outreach/creators", asyncHandler(async (_req, res) => {
-  const scope = await requireOutreachRead(res); if (!scope) return;
-  res.json({ creators: await listOutreachCreators(scope) });
+  const view = await requireOutreachRead(res); if (!view) return;
+  res.json({ creators: await listOutreachCreators(view.scope, view.portals) });
 }));
 
 app.post("/api/outreach/creators", asyncHandler(async (req, res) => {
   if (!requireOutreachAdmin(res)) return;
-  const parsed = outreachCreatorSchema.safeParse(req.body);
+  const parsed = outreachCreatorSchema.extend({ portal: outreachPortalField }).safeParse(req.body);
   if (!parsed.success) return sendError(res, 400, payloadProblem(parsed.error, "creator"));
   try {
     const creator = await createOutreachCreator(parsed.data);
@@ -3315,6 +3344,7 @@ app.patch("/api/outreach/creators/:id", asyncHandler(async (req, res) => {
   const id = getSingleParam(req.params.id);
   const current = await getOutreachCreator(id);
   if (!current || !stateInScope(access.scope, current.state)) return sendError(res, 404, OUT_OF_SCOPE);
+  if (portalRefused(res, access, "creators", current.portal)) return;
   const parsed = outreachCreatorSchema.partial().safeParse(withoutUnchangedLegacyState(req.body, current));
   if (!parsed.success) return sendError(res, 400, payloadProblem(parsed.error, "creator"));
   if (parsed.data.state !== undefined && !stateInScope(access.scope, parsed.data.state)) {
@@ -3334,14 +3364,15 @@ app.delete("/api/outreach/creators/:id", asyncHandler(async (req, res) => {
 // Campaigns
 
 app.get("/api/outreach/campaigns", asyncHandler(async (_req, res) => {
-  const scope = await requireOutreachRead(res); if (!scope) return;
-  res.json({ campaigns: await listOutreachCampaigns(scope) });
+  const view = await requireOutreachRead(res); if (!view) return;
+  res.json({ campaigns: await listOutreachCampaigns(view.scope, view.portals) });
 }));
 
 app.post("/api/outreach/campaigns", asyncHandler(async (req, res) => {
   const access = await requireOutreachEdit(res, "campaigns"); if (!access) return;
-  const parsed = outreachCampaignSchema.safeParse(req.body);
+  const parsed = outreachCampaignSchema.extend({ portal: outreachPortalField }).safeParse(req.body);
   if (!parsed.success) return sendError(res, 400, payloadProblem(parsed.error, "campaign"));
+  if (portalRefused(res, access, "campaigns", parsed.data.portal ?? "outreach")) return;
   /* A state-scoped editor's campaign belongs to one of their states, and can
      only use their pages and creators. "No state" is an admin's choice: such a
      campaign is visible to nobody scoped, including whoever made it. */
@@ -3371,6 +3402,7 @@ app.patch("/api/outreach/campaigns/:id", asyncHandler(async (req, res) => {
      another state that merely includes one of their pages is visible to them,
      read-only. */
   if (!current || !stateInScope(access.scope, current.state)) return sendError(res, 404, OUT_OF_SCOPE);
+  if (portalRefused(res, access, "campaigns", current.portal)) return;
   const parsed = outreachCampaignSchema.partial().safeParse(withoutUnchangedLegacyState(req.body, current));
   if (!parsed.success) return sendError(res, 400, payloadProblem(parsed.error, "campaign"));
   if (access.scope.kind === "states") {
@@ -3414,6 +3446,7 @@ app.delete("/api/outreach/campaigns/:id", asyncHandler(async (req, res) => {
   const id = getSingleParam(req.params.id);
   const current = await getOutreachCampaign(id);
   if (!current || !stateInScope(access.scope, current.state)) return sendError(res, 404, OUT_OF_SCOPE);
+  if (portalRefused(res, access, "campaigns", current.portal)) return;
   /* Deleting a campaign deletes its posts, including those on pages in other
      states — data a state-scoped editor cannot see and must not remove. */
   if (!await allInScope(access, current.assigned_page_ids, "page")
@@ -3427,13 +3460,13 @@ app.delete("/api/outreach/campaigns/:id", asyncHandler(async (req, res) => {
 // Posts
 
 app.get("/api/outreach/posts", asyncHandler(async (req, res) => {
-  const scope = await requireOutreachRead(res); if (!scope) return;
+  const view = await requireOutreachRead(res); if (!view) return;
   const pageId = typeof req.query.page_id === "string" ? req.query.page_id : undefined;
   const creatorId = typeof req.query.creator_id === "string" ? req.query.creator_id : undefined;
   const campaignId = typeof req.query.campaign_id === "string" ? req.query.campaign_id : undefined;
   /* Another state's page asked for by id comes back as an empty list — the
      same answer as a page that does not exist, so nothing is given away. */
-  res.json({ posts: await listOutreachPosts({ pageId, creatorId, campaignId }, scope) });
+  res.json({ posts: await listOutreachPosts({ pageId, creatorId, campaignId }, view.scope, view.portals) });
 }));
 
 const outreachPlannedPostSchema = z.object({
@@ -3457,7 +3490,7 @@ app.post("/api/outreach/posts", asyncHandler(async (req, res) => {
   const parsed = z.object({ posts: z.array(outreachPlannedPostSchema).min(1) }).safeParse(req.body);
   if (!parsed.success) return sendError(res, 400, payloadProblem(parsed.error, "posts"));
   for (const post of parsed.data.posts) {
-    if (!stateInScope(access.scope, await postOwnerState(post))) return sendError(res, 404, OUT_OF_SCOPE);
+    if (await postRefused(res, access, post)) return;
   }
   try {
     const created = await createOutreachPostsBulk(parsed.data.posts);
@@ -3472,7 +3505,8 @@ app.delete("/api/outreach/posts/:id", asyncHandler(async (req, res) => {
   const access = await requireOutreachEdit(res, POST_TABS); if (!access) return;
   const id = getSingleParam(req.params.id);
   const owner = await getOutreachPostOwner(id);
-  if (!owner || !stateInScope(access.scope, await postOwnerState(owner))) return sendError(res, 404, OUT_OF_SCOPE);
+  if (!owner) return sendError(res, 404, OUT_OF_SCOPE);
+  if (await postRefused(res, access, owner)) return;
   await deleteOutreachPost(id);
   res.json({ ok: true });
 }));
@@ -3496,9 +3530,7 @@ app.post("/api/outreach/posts/fetch-by-urls", asyncHandler(async (req, res) => {
   const access = await requireOutreachEdit(res, POST_TABS); if (!access) return;
   const parsed = outreachLivePostsSchema.safeParse(req.body);
   if (!parsed.success) return sendError(res, 400, parsed.error.issues[0]?.message ?? "Invalid payload.");
-  if (!stateInScope(access.scope, await postOwnerState({ page_id: parsed.data.page_id, creator_id: parsed.data.creator_id }))) {
-    return sendError(res, 404, OUT_OF_SCOPE);
-  }
+  if (await postRefused(res, access, parsed.data)) return;
   if (parsed.data.campaign_id && access.scope.kind === "states") {
     const campaign = await getOutreachCampaign(parsed.data.campaign_id);
     if (!campaign || !stateInScope(access.scope, campaign.state)) return sendError(res, 404, OUT_OF_SCOPE);
@@ -3523,6 +3555,34 @@ app.post("/api/outreach/posts/fetch-by-urls", asyncHandler(async (req, res) => {
   }
 }));
 
+// Moving pages, creators and campaigns between Outreach and Meme Pages.
+
+const outreachMoveSchema = z.object({
+  portal: z.enum(OUTREACH_PORTALS),
+  page_ids: z.array(z.string().min(1)).max(2000).default([]),
+  creator_ids: z.array(z.string().min(1)).max(2000).default([]),
+  campaign_ids: z.array(z.string().min(1)).max(2000).default([]),
+}).strict();
+
+app.post("/api/outreach/portal/move", asyncHandler(async (req, res) => {
+  if (!requireOutreachAdmin(res)) return;
+  const parsed = outreachMoveSchema.safeParse(req.body);
+  if (!parsed.success) return sendError(res, 400, payloadProblem(parsed.error, "move"));
+  const { portal, page_ids, creator_ids, campaign_ids } = parsed.data;
+  try {
+    res.json({ moved: await moveToOutreachPortal(portal, { pageIds: page_ids, creatorIds: creator_ids, campaignIds: campaign_ids }) });
+  } catch (err) {
+    if (outreachErrorAnswered(res, err)) return;
+    throw err;
+  }
+}));
+
+/** Which portal a sync was asked to cover; both when it does not say. */
+function syncPortal(body: unknown): OutreachPortal | undefined {
+  const asked = (body as { portal?: unknown } | null | undefined)?.portal;
+  return OUTREACH_PORTALS.find(p => p === asked);
+}
+
 // Sync — pulls latest profile + posts from Apify for all pages (or a subset)
 
 app.post("/api/outreach/sync", asyncHandler(async (req, res) => {
@@ -3532,7 +3592,7 @@ app.post("/api/outreach/sync", asyncHandler(async (req, res) => {
     ? handlesRaw.filter((h: unknown): h is string => typeof h === "string")
     : undefined;
   try {
-    const result = await syncOutreach({ handles });
+    const result = await syncOutreach({ handles, portal: syncPortal(req.body) });
     res.json(result);
   } catch (err) {
     const msg = err instanceof Error ? err.message : "Sync failed.";
@@ -3560,7 +3620,7 @@ app.post("/api/outreach/campaigns/:id/sync", asyncHandler(async (req, res) => {
 app.post("/api/outreach/refresh-reach", asyncHandler(async (req, res) => {
   if (!requireOutreachAdmin(res)) return;
   try {
-    const result = await refreshLivePostMetrics();
+    const result = await refreshLivePostMetrics({ portal: syncPortal(req.body) });
     res.json({ ok: true, ...result });
   } catch (err) {
     const msg = err instanceof Error ? err.message : "Refresh failed.";

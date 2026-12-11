@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react'
-import { usePersistedState } from '@/hooks/usePersistedState'
-import { Link } from 'react-router-dom'
+import { usePortalState } from '@/lib/outreach-portal'
+import { Link } from './portal-router'
 import { AlertTriangle, MapPin, Link as LinkIcon, ExternalLink, CheckCircle2 } from 'lucide-react'
 import {
   useOutreachData, computeOutreachAlerts, outreachStates, sameState,
@@ -20,7 +20,7 @@ export default function OutreachAlerts() {
   const { campaigns, pages, creators, posts, dismissedAlertIds } = useOutreachData()
   const canEditPosts = useCanEditPosts()
   const allStatesLabel = useAllStatesLabel()
-  const [stateFilter, setStateFilter] = usePersistedState('outreach.alerts.state', '')
+  const [stateFilter, setStateFilter] = usePortalState('outreach.alerts.state', '')
   const [resolveFor, setResolveFor] = useState<Campaign | null>(null)
 
   const states = useMemo(() => outreachStates(pages, campaigns), [pages, campaigns])

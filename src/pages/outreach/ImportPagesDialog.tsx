@@ -4,6 +4,7 @@ import {
   useOutreachData, addCampaign, updateCampaign, refreshOutreach, formatLocalDate,
   FOLLOWER_TIERS, type FollowerTier, type PageType,
 } from '@/lib/outreach-data'
+import { useOutreachPortal } from '@/lib/outreach-portal'
 import { parseInventorySheet, type ParsedPageRow } from '@/lib/outreach-import'
 import { canonicalState } from '@/lib/outreach-states'
 import { ensureInstagramPage, instagramPageIndex, PageNeedsPlaceError, PageStateUnknownError } from './import-pages'
@@ -37,6 +38,7 @@ const BLANK: ParsedPageRow = {
  */
 export default function ImportPagesDialog({ onClose }: { onClose: () => void }) {
   const { campaigns, pages } = useOutreachData()
+  const portal = useOutreachPortal()
   const fileRef = useRef<HTMLInputElement>(null)
   const [step, setStep] = useState<'file' | 'edit' | 'done'>('file')
   const [busy, setBusy] = useState(false)
@@ -98,7 +100,7 @@ export default function ImportPagesDialog({ onClose }: { onClose: () => void }) 
           inventoryPosts: r.inventoryPosts,
           inventoryStories: r.inventoryStories,
           notes: r.postsDone ? `Posts done (imported): ${r.postsDone}` : '',
-        }, known)
+        }, known, portal)
         pageIdByRow.set(r.rid, id)
         if (created) createdPages++
         else reusedPages++
@@ -139,7 +141,7 @@ export default function ImportPagesDialog({ onClose }: { onClose: () => void }) 
             await updateCampaign(existing.id, { assignedPageIds: merged })
           } else {
             await addCampaign({
-              name, startDate: today, endDate: '', state: '', goal: '', status: 'planning',
+              portal, name, startDate: today, endDate: '', state: '', goal: '', status: 'planning',
               budgetPosts: 0, budgetStories: 0, budgetReels: 0,
               approvers: [], creativeVariants: [], assignedPageIds: ids, assignedCreatorIds: [],
             })

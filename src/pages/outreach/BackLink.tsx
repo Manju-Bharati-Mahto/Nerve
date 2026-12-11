@@ -1,5 +1,6 @@
 import { useNavigate } from 'react-router-dom'
 import { ArrowLeft } from 'lucide-react'
+import { portalPath, useOutreachPortal } from '@/lib/outreach-portal'
 
 /**
  * FR-01 — a history-aware Back control for the Outreach detail screens.
@@ -22,11 +23,12 @@ export function BackLink({
   className?: string
 }) {
   const navigate = useNavigate()
+  const portal = useOutreachPortal()
 
   function goBack() {
     const idx = (window.history.state as { idx?: number } | null)?.idx ?? 0
     if (idx > 0) navigate(-1)
-    else navigate(fallback)
+    else navigate(portalPath(portal, fallback))
   }
 
   return (

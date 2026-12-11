@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react'
-import { usePersistedState } from '@/hooks/usePersistedState'
-import { Link, useNavigate } from 'react-router-dom'
+import { useOutreachPortal, usePortalState } from '@/lib/outreach-portal'
+import { Link, useNavigate } from './portal-router'
 import {
   Users, Search, ArrowUpDown, ArrowUp, ArrowDown, ChevronRight, Filter as FilterIcon,
   ExternalLink, Trash2, Plus,
@@ -30,12 +30,12 @@ export default function OutreachCreators() {
   const allStatesLabel = useAllStatesLabel()
   const navigate = useNavigate()
 
-  const [tab, setTab] = usePersistedState<PageType>('outreach.creators.tab', 'state')
-  const [search, setSearch] = usePersistedState('outreach.creators.search', '')
-  const [geography, setGeography] = usePersistedState<string>('outreach.creators.geography', '')
-  const [state, setState] = usePersistedState<string>('outreach.creators.state', '')
-  const [tier, setTier] = usePersistedState<FollowerTier | ''>('outreach.creators.tier', '')
-  const [sort, setSort] = usePersistedState<{ key: SortKey; dir: SortDir }>('outreach.creators.sort', { key: 'handle', dir: 'asc' })
+  const [tab, setTab] = usePortalState<PageType>('outreach.creators.tab', 'state')
+  const [search, setSearch] = usePortalState('outreach.creators.search', '')
+  const [geography, setGeography] = usePortalState<string>('outreach.creators.geography', '')
+  const [state, setState] = usePortalState<string>('outreach.creators.state', '')
+  const [tier, setTier] = usePortalState<FollowerTier | ''>('outreach.creators.tier', '')
+  const [sort, setSort] = usePortalState<{ key: SortKey; dir: SortDir }>('outreach.creators.sort', { key: 'handle', dir: 'asc' })
   const [adding, setAdding] = useState(false)
 
   // One entry per geography however it was typed — the same rule as All Pages.
@@ -277,6 +277,7 @@ function AddCreatorModal({ defaultType, onClose, onCreated }: {
     }))
   }
 
+  const portal = useOutreachPortal()
   const normalisedHandle = parseInstagramHandle(form.handle)
   const [submitting, setSubmitting] = useState(false)
   const [submitError, setSubmitError] = useState<string | null>(null)
@@ -289,6 +290,7 @@ function AddCreatorModal({ defaultType, onClose, onCreated }: {
     try {
       const created = await addCreator({
         ...form,
+        portal,
         handle: normalisedHandle,
         geography: form.geography.trim(),
         state: form.state.trim(),

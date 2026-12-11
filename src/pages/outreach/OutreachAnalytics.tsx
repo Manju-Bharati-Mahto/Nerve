@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react'
-import { usePersistedState } from '@/hooks/usePersistedState'
-import { Link } from 'react-router-dom'
+import { useOutreachPortal, usePortalState } from '@/lib/outreach-portal'
+import { Link } from './portal-router'
 import {
   BarChart3, Download, Layers, TrendingUp, Award, FileText, Send, Plus,
   Filter as FilterIcon, ArrowUp, ArrowDown, ExternalLink,
@@ -37,7 +37,7 @@ const TIERS = {
 }
 
 export default function OutreachAnalytics() {
-  const [tab, setTab] = usePersistedState<Tab>('outreach.analytics.tab', 'inventory')
+  const [tab, setTab] = usePortalState<Tab>('outreach.analytics.tab', 'inventory')
 
   return (
     <div className="animate-fade-in space-y-5">
@@ -95,11 +95,12 @@ function PagesPerformance() {
   const { pages, posts, campaigns } = useOutreachData()
   // Adding a page is the outreach manager's (the server's rule too).
   const isAdmin = useIsOutreachAdmin()
-  const [statusFilter, setStatusFilter] = usePersistedState<'all' | 'over-used' | 'on-track' | 'under-used' | 'idle'>('outreach.analytics.pages.status', 'all')
-  const [campaignFilter, setCampaignFilter] = usePersistedState<string>('outreach.analytics.pages.campaign', '')
-  const [stateFilter, setStateFilter] = usePersistedState('outreach.analytics.pages.state', '')
-  const [from, setFrom] = usePersistedState('outreach.analytics.pages.from', '')
-  const [to, setTo] = usePersistedState('outreach.analytics.pages.to', '')
+  const portal = useOutreachPortal()
+  const [statusFilter, setStatusFilter] = usePortalState<'all' | 'over-used' | 'on-track' | 'under-used' | 'idle'>('outreach.analytics.pages.status', 'all')
+  const [campaignFilter, setCampaignFilter] = usePortalState<string>('outreach.analytics.pages.campaign', '')
+  const [stateFilter, setStateFilter] = usePortalState('outreach.analytics.pages.state', '')
+  const [from, setFrom] = usePortalState('outreach.analytics.pages.from', '')
+  const [to, setTo] = usePortalState('outreach.analytics.pages.to', '')
   const [creating, setCreating] = useState(false)
 
   const states = useMemo(() => outreachStates(pages, []), [pages])
@@ -137,7 +138,7 @@ function PagesPerformance() {
       range.posts, range.reach, range.likes, range.comments, range.engRate.toFixed(1), m.status,
     ])
     const csv = toCsv([header, ...lines])
-    download(csv, `outreach-pages-${new Date().toISOString().slice(0, 10)}.csv`)
+    download(csv, `${portal === 'meme' ? 'meme' : 'outreach'}-pages-${new Date().toISOString().slice(0, 10)}.csv`)
   }
 
   return (
@@ -291,10 +292,10 @@ function CampaignsCompare() {
 
 function BestPosts() {
   const { posts, pages, campaigns } = useOutreachData()
-  const [tier, setTier] = usePersistedState<'all' | 'high' | 'moderate' | 'low'>('outreach.analytics.best.tier', 'high')
-  const [campaignFilter, setCampaignFilter] = usePersistedState<string>('outreach.analytics.best.campaign', '')
-  const [pageFilter, setPageFilter] = usePersistedState<string>('outreach.analytics.best.page', '')
-  const [dir, setDir] = usePersistedState<'desc' | 'asc'>('outreach.analytics.best.dir', 'desc')
+  const [tier, setTier] = usePortalState<'all' | 'high' | 'moderate' | 'low'>('outreach.analytics.best.tier', 'high')
+  const [campaignFilter, setCampaignFilter] = usePortalState<string>('outreach.analytics.best.campaign', '')
+  const [pageFilter, setPageFilter] = usePortalState<string>('outreach.analytics.best.page', '')
+  const [dir, setDir] = usePortalState<'desc' | 'asc'>('outreach.analytics.best.dir', 'desc')
 
   // Only operator-added live posts rank here — the Apify-synced backlog (a
   // page's lifetime feed) would otherwise flood the board with posts the team
@@ -444,8 +445,8 @@ function InventoryHeatmap() {
   const { pages, posts } = useOutreachData()
   // A top-up changes a page's inventory: Edit on All Pages, as the server decides.
   const canEditPages = useCanEditTab('pages')
-  const [geoFilter, setGeoFilter] = usePersistedState<string>('outreach.analytics.heatmap.geo', '')
-  const [typeFilter, setTypeFilter] = usePersistedState<PageType | ''>('outreach.analytics.heatmap.type', '')
+  const [geoFilter, setGeoFilter] = usePortalState<string>('outreach.analytics.heatmap.geo', '')
+  const [typeFilter, setTypeFilter] = usePortalState<PageType | ''>('outreach.analytics.heatmap.type', '')
   const [topUp, setTopUp] = useState<OutreachPage | null>(null)
 
   // One section per geography however it was typed — the same rule as All Pages.
@@ -623,6 +624,7 @@ export function AddPageModal({ onClose, defaultPlatform = 'instagram' }: { onClo
   // Accept either a bare username or a pasted profile URL — we store the
   // canonical handle either way. (parseInstagramHandle also strips a pasted
   // facebook.com/<page> URL down to its path segment well enough for FB pages.)
+  const portal = useOutreachPortal()
   const normalisedHandle = form.platform === 'facebook'
     ? form.handle.trim().replace(/^@/, '').replace(/^https?:\/\/(www\.)?(facebook\.com|fb\.com)\//i, '').replace(/[/?#].*$/, '')
     : parseInstagramHandle(form.handle)
@@ -637,6 +639,7 @@ export function AddPageModal({ onClose, defaultPlatform = 'instagram' }: { onClo
     try {
       await addPage({
         ...form,
+        portal,
         handle: normalisedHandle,
         geography: form.geography.trim(),
         state: form.state.trim(),
