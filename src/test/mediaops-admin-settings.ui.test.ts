@@ -47,13 +47,16 @@ describe("Media Ops admin settings from the ZIP", () => {
     input("st-random_sample_pct").value = "18";
     input("st-backfill_window").value = "Within 48 hours";
     input("st-task_progress_tracking").classList.remove("on");
-    input("st-whatsapp_notifications").classList.add("on");
+    // WhatsApp has its own page, and one switch: not a second one here.
+    expect(input("st-whatsapp_notifications")).toBeNull();
+    expect(settingsHtml).toContain("#/media/admin/whatsapp");
     h.ev("ACTIONS.saveSettings()");
     await new Promise((r) => setTimeout(r, 0));
     const write = h.writes.find((w) => w.url.endsWith("/settings"));
     expect(write?.body).toMatchObject({ department_name: "Media Studio", current_academic_year_id: 2,
       project_code_prefix: "NM", working_days: "Monday to Friday", random_sample_pct: 18,
-      backfill_window: "Within 48 hours", task_progress_tracking: false, whatsapp_notifications: true });
+      backfill_window: "Within 48 hours", task_progress_tracking: false });
+    expect(write?.body).not.toHaveProperty("whatsapp_notifications");
     expect(write?.body).not.toHaveProperty("academic_year_id");
     expect(write?.body).not.toHaveProperty("progress_before_after_on_tasks");
     expect(write?.body).not.toHaveProperty("whatsapp_enabled");

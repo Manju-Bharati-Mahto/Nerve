@@ -1498,6 +1498,9 @@ button.cal-more:hover{color:var(--primary-text);background:var(--surface-2)}
 .note.danger{border-left-color:var(--danger);background:var(--danger-bg)}
 .note.info{border-left-color:var(--info);background:var(--info-bg)}
 .note b{color:var(--text)}
+/* A WhatsApp message, as the person reading it sees it. */
+.wa-bubble{background:var(--success-bg);border-radius:4px 14px 14px 14px;padding:12px 14px;font-size:13.5px;line-height:1.5;
+  white-space:pre-line;overflow-wrap:anywhere}
 .ai-chip{display:inline-flex;align-items:center;gap:4px;font-size:10px;font-weight:700;
   background:linear-gradient(120deg,var(--cat-2),var(--cat-1));color:#fff;padding:1.5px 7px;border-radius:var(--r-pill);
   letter-spacing:.03em;text-transform:uppercase}
@@ -5680,7 +5683,8 @@ const NAV = [
     {r:'#/media/admin/settings',i:'settings',l:'Settings',    minRole:'admin', pfx:['#/media/admin/settings','#/media/admin']},
     {r:'#/media/admin/automations',i:'zap',l:'Automations',   minRole:'admin'},
     {r:'#/media/admin/audit',i:'shield',l:'Audit Logs', ml:'Audit', cap:'admin.audit'},
-    {r:'#/media/admin/users',i:'users',l:'Users & Roles', ml:'Users', mi:'usercog', minRole:'admin'}
+    {r:'#/media/admin/users',i:'users',l:'Users & Roles', ml:'Users', mi:'usercog', minRole:'admin'},
+    {r:'#/media/admin/whatsapp',i:'smartphone',l:'WhatsApp', minRole:'admin'}
   ]}
 ];
 const ROLE_RANK={employee:0,team_lead:1,admin:2};
@@ -11439,6 +11443,7 @@ function viewProject(id,tab){
           <span class="chip">${esc(aunitName(p.academic_unit_id))}${aunitIsRetired(p.academic_unit_id)?' · archived':''}</span>
           <span class="chip">${esc(ayear(p.academic_year_id))}</span>
           <span class="chip">${esc(projWhen(p))}</span>
+          ${p.venue?`<span class="chip">${ic('pin')} ${esc(p.venue)}</span>`:''}
           ${p.tags.map(tg=>{const g=DB.tags.find(x=>x.id===tg);return g?`<span class="tag" style="border-color:${g.color}">#${esc(g.name)}</span>`:'';}).join('')}
         </div>
       </div>
@@ -19870,7 +19875,7 @@ function adminSections(){
   return [['lookups','Lookups & categories','⚙'],['types','Deliverable types','◆'],['templates','Project templates','▤'],
     ['automations','Automation rules','⚡'],['inspection','Inspection policy','◷'],
     ['users','Users, roles & duties','⚇'],['permissions','Permission matrix','⛨'],
-    ['audit','Audit logs','⛨'],['settings','Settings','◧']];
+    ['audit','Audit logs','⛨'],['whatsapp','WhatsApp','✆'],['settings','Settings','◧']];
 }
 function viewAdmin(section){
   const secs=adminSections();
@@ -19881,7 +19886,7 @@ function viewAdmin(section){
     ${section==='lookups'?admInventoriesMoved()+viewCrudEngine():section==='types'?viewCrudEngine('deliverable_types'):section==='templates'?viewCrudEngine('project_templates'):
       section==='automations'?admAutomations():section==='inspection'?admInspectionPolicy():
       section==='users'?admUsers():section==='permissions'?admPermissions():
-      section==='audit'?admAudit():
+      section==='audit'?admAudit():section==='whatsapp'?admWhatsApp():
       section==='settings'?admSettings():admUnknownSection(section)}`;
 }
 /* The form. Scope is stated rather than selected, because there is only one
@@ -20014,6 +20019,208 @@ function admInspectionPolicy(){
          <i>no policy</i> on Physical Assurance. The facts are still there,
          but nothing is called due or overdue.</p></div>`}
   </div>`;
+}
+
+/* ══ WHATSAPP ═══════════════════════════════════════════════════════════════
+   Digital Communication's WhatsApp console, seen from Nerve: the forms the
+   crew filled in there, and the messages Nerve asked it to send.
+
+   Media Ops Admin only (the server refuses anyone else every part of it: it
+   holds the crew's phone numbers).
+
+   IT PAINTS ITSELF. render() returns the page to the top, so a list that
+   refreshed through it would lose your place. waPaint() replaces #wa-root and
+   nothing else, and every visit to the page asks the server again. */
+const WA={seq:0,at:0,err:null,d:null,tab:'',show:'',off:{messages:0,forms:0},messages:null,forms:null,crew:null};
+const WA_PAGE=25;
+const WA_TABS=[['messages','Messages sent'],['forms','Forms received'],['crew','Crew numbers'],['setup','Connection']];
+const WA_EVENT={work_assigned:'Work assigned',project_to_lead:'New project for a team',work_moved:'Work given to someone else',
+  dates_changed:'Dates or venue changed',test:'Test message'};
+const WA_FORM={new_project:'New project',add_work:'Add work',reassign:'Reassign',change_dates:'Change dates'};
+const WA_MSG_ST={queued:['Waiting','st-info'],sending:['Sending','st-info'],sent:['Sent','st-success'],delivered:['Delivered','st-success'],
+  read:['Read','st-success'],failed:['Failed','st-danger'],not_sent:['Not sent','st-warn']};
+const WA_FORM_ST={done:['Done','st-success'],refused:['Not accepted','st-warn'],failed:['Check in Nerve','st-danger'],received:['Working','st-info']};
+const waPill=m=>`<span class="status ${m[1]}">${m[0]}</span>`;
+const waReady=d=>d.enabled&&d.key.set&&!!d.console.url&&d.console.secret_ok;
+const waWhen=ts=>`<span class="nowrap" title="${esc(D.fmtAt(ts))}">${esc(D.since(ts))}</span>`;
+/* "919876543210" as a person reads it. */
+function waPhone(raw){
+  const n=String(raw||'').replace(/\D/g,''), m=/^(?:91|0)?(\d{5})(\d{5})$/.exec(n);
+  return m?`+91 ${m[1]} ${m[2]}`:raw?(n===String(raw)?'+'+n:String(raw)):'';
+}
+/* WhatsApp draws *this* bold. */
+const waText=body=>esc(body).replace(/\*([^*\n]+)\*/g,'<b>$1</b>');
+
+async function waLoad(){
+  const n=++WA.seq;
+  try{
+    const d=await MO_API.get('/whatsapp');
+    if(n!==WA.seq)return;
+    WA.d=d; if(!WA.tab)WA.tab=waReady(d)?'messages':'setup';
+    const t=WA.tab, list=t==='messages'||t==='forms';
+    const got=await MO_API.get(list?`/whatsapp/${t}?limit=${WA_PAGE}&offset=${WA.off[t]}${t==='messages'&&WA.show?'&show='+WA.show:''}`:'/whatsapp/crew');
+    if(n!==WA.seq)return;
+    if(list)WA[t]=got; else WA.crew=got.items;
+    WA.err=null;
+  }catch(e){ if(n!==WA.seq)return; WA.err=e.message; }
+  WA.at=Date.now(); waPaint();
+}
+function waPaint(){
+  const root=$('#wa-root'); if(!root)return;
+  root.innerHTML=waBody();
+  root.querySelectorAll('[data-act]').forEach(x=>x.onclick=e=>{e.stopPropagation();ACTIONS[x.dataset.act]&&ACTIONS[x.dataset.act](x.dataset,x,e);});
+}
+function admWhatsApp(){
+  if(!isAdmin())return roleDenied('Only a Media Ops Admin can open the WhatsApp page.');
+  if(Date.now()-WA.at>5000)waLoad();
+  return `<div id="wa-root">${waBody()}</div>`;
+}
+function waBody(){
+  const skel=`<div class="card"><div class="card-body">${[0,1,2].map(()=>'<div class="skel" style="height:14px;margin:10px 0"></div>').join('')}</div></div>`;
+  if(!WA.d)return WA.err
+    ?`<div class="card"><div class="empty" style="padding:36px"><div class="e-ico">⚠</div><h4>WhatsApp could not be loaded</h4><p>${esc(WA.err)}</p>
+       <button class="btn primary mt3" data-act="waRefresh">Retry</button></div></div>`
+    :skel;
+  const d=WA.d,m=d.last_30_days,none=d.crew.total-d.crew.with_number;
+  const stat=(icon,tone,label,val,meta)=>`<div class="stat"><span class="stat-ico ${tone}">${ic(icon)}</span><div class="stat-main">
+    <span class="stat-label">${label}</span><span class="stat-val">${val}</span><span class="stat-meta">${meta}</span></div></div>`;
+  return `${WA.err?`<div class="note danger mb4"><b>This could not be refreshed.</b> ${esc(WA.err)}</div>`:''}
+    ${waNotice(d)}
+    <div class="grid g4 mb4">
+      ${stat('send','','Messages sent',m.messages_sent,m.messages_waiting?`${m.messages_waiting} waiting to go`:'Last 30 days')}
+      ${stat('alert',m.messages_problem?'red':'','Not delivered',m.messages_problem,'Last 30 days')}
+      ${stat('file','blue','Forms completed',m.forms_done,m.forms_refused?`${m.forms_refused} not accepted`:'Last 30 days')}
+      ${stat('smartphone',none?'amber':'','Crew with a number',`${d.crew.with_number}<small>/ ${d.crew.total}</small>`,none?`${none} cannot be messaged`:'Everyone can be messaged')}
+    </div>
+    <div class="between wrap gap2 mb3">
+      <div style="max-width:100%;overflow-x:auto"><div class="seg" role="tablist" aria-label="WhatsApp">${WA_TABS.map(([k,l])=>
+        `<button role="tab" aria-selected="${WA.tab===k}" class="${WA.tab===k?'on':''}" data-act="waTab" data-t="${k}">${l}</button>`).join('')}</div></div>
+      <button class="btn sm" data-act="waRefresh">${ic('refresh')} Refresh</button></div>
+    ${WA.tab==='messages'?(WA.messages?waMessages():skel):WA.tab==='forms'?(WA.forms?waForms():skel)
+      :WA.tab==='crew'?(WA.crew?waCrew():skel):WA.tab==='setup'?waSetup(d):skel}`;
+}
+/* One notice at a time: the one thing to do next. */
+function waNotice(d){
+  const go=WA.tab==='setup'?'':` <button class="btn xs" data-act="waTab" data-t="setup">Open Connection</button>`;
+  if(!d.key.set||!d.console.url||!d.console.secret_ok)
+    return `<div class="note info mb4 f wrap ac gap2"><span><b>WhatsApp is not connected yet.</b> Digital Communication's console needs a key from here, and Nerve needs the console's address.</span>${go}</div>`;
+  if(!d.enabled)
+    return `<div class="note warn mb4 f wrap ac gap2"><span><b>WhatsApp is switched off.</b> Forms are turned away and no messages are sent.</span>${go}</div>`;
+  if(d.console.last_error)
+    return `<div class="note danger mb4"><b>The console did not take a message ${esc(D.since(d.console.last_error_at))}.</b> ${esc(d.console.last_error)}
+      Nerve tries again by itself for up to 80 minutes, then marks the message Failed.</div>`;
+  return '';
+}
+function waPager(t){
+  const r=WA[t],o=WA.off[t]; if(r.total<=WA_PAGE&&!o)return '';
+  return `<div class="card-foot f ac gap2"><span class="small mut3">${r.total?`${o+1} to ${Math.min(o+WA_PAGE,r.total)} of ${r.total}`:'No more'}</span>
+    <span class="ml-auto f gap2"><button class="btn xs" data-act="waPage" data-t="${t}" data-d="-1" ${o?'':'disabled'}>Newer</button>
+    <button class="btn xs" data-act="waPage" data-t="${t}" data-d="1" ${o+WA_PAGE<r.total?'':'disabled'}>Older</button></span></div>`;
+}
+const waProject=x=>x.project_id?`<a href="#/media/projects/${x.project_id}">${esc(x.project_name)}</a><div class="code">${esc(x.project_code)}</div>`:'<span class="mut3">—</span>';
+function waMessages(){
+  const r=WA.messages;
+  const f=[['','All'],['sent','Sent'],['waiting','Waiting'],['problem','Not delivered']];
+  return `<div class="card"><div class="card-head f wrap ac gap2"><div><h3>Messages sent</h3>
+      <p class="small mut3">Every WhatsApp message Nerve has asked the console to send, newest first.</p></div>
+      <div class="seg ml-auto" role="radiogroup" aria-label="Show">${f.map(([k,l])=>`<button role="radio" aria-checked="${WA.show===k}" class="${WA.show===k?'on':''}" data-act="waShow" data-k="${k}">${l}</button>`).join('')}</div></div>
+    ${r.items.length?`<div class="tbl-wrap"><table class="tbl m-cards"><thead><tr><th>To</th><th>Message</th><th>Project</th><th>When</th><th>Status</th><th></th></tr></thead><tbody>
+      ${r.items.map(x=>`<tr>
+        <td data-m="title"><div class="t-main">${esc(x.to_name)}</div><div class="t-sub nowrap">${esc(waPhone(x.to_phone))||'No number'}</div></td>
+        <td data-m="meta">${esc(WA_EVENT[x.event]||x.event)}</td>
+        <td data-m="meta" class="small">${waProject(x)}</td>
+        <td data-m="meta" class="small">${waWhen(x.created_at)}</td>
+        <td data-m="aside">${waPill(WA_MSG_ST[x.status]||[x.status,'st-neutral'])}${x.error?`<div class="t-sub" style="max-width:220px">${esc(x.error)}</div>`:''}</td>
+        <td data-m="actions"><span class="f gap2"><button class="btn xs" data-act="waMsg" data-id="${x.id}">View</button>
+          ${['failed','not_sent'].includes(x.status)?`<button class="btn xs primary" data-act="waResend" data-id="${x.id}">Send again</button>`:''}</span></td></tr>`).join('')}
+      </tbody></table></div>${waPager('messages')}`
+    :`<div class="empty" style="padding:32px"><h4>${WA.show?'Nothing here':'No messages yet'}</h4>
+       <p class="small mut3">${WA.show?'No message matches this filter.':'When somebody is given work through a WhatsApp form, the message they get is listed here.'}</p></div>`}</div>`;
+}
+function waForms(){
+  const r=WA.forms;
+  return `<div class="card"><div class="card-head"><div><h3>Forms received</h3>
+      <p class="small mut3">Every form filled in on WhatsApp, and what Nerve did with it, newest first.</p></div></div>
+    ${r.items.length?`<div class="tbl-wrap"><table class="tbl m-cards"><thead><tr><th>From</th><th>Form</th><th>About</th><th>When</th><th>Result</th><th></th></tr></thead><tbody>
+      ${r.items.map(x=>`<tr>
+        <td data-m="title"><div class="t-main">${esc(x.sender||'Unknown sender')}</div><div class="t-sub nowrap">${esc(waPhone(x.sender_phone))}</div></td>
+        <td data-m="meta">${esc(WA_FORM[x.kind]||x.kind)}</td>
+        <td data-m="meta" class="small">${x.project_id?waProject(x):x.summary?esc(x.summary):'<span class="mut3">—</span>'}</td>
+        <td data-m="meta" class="small">${waWhen(x.created_at)}</td>
+        <td data-m="aside">${waPill(WA_FORM_ST[x.status]||[x.status,'st-neutral'])}</td>
+        <td data-m="actions">${x.reply?`<button class="btn xs" data-act="waForm" data-id="${x.id}">View reply</button>`:''}</td></tr>`).join('')}
+      </tbody></table></div>${waPager('forms')}`
+    :`<div class="empty" style="padding:32px"><h4>No forms yet</h4>
+       <p class="small mut3">Forms filled in on WhatsApp by Admins, Team Leads and the Coordinator are listed here.</p></div>`}</div>`;
+}
+function waCrew(){
+  const roles={admin:'Admin',team_lead:'Team Lead',coordinator:'Coordinator',employee:'Crew'};
+  const list=WA.crew.slice().sort((a,b)=>(a.usable-b.usable)||a.name.localeCompare(b.name));
+  return `<div class="card"><div class="card-head"><div><h3>Crew numbers</h3>
+      <p class="small mut3">Nerve messages each person on this number, and knows who sent a form by it. People without one are listed first.</p></div></div>
+    <div class="tbl-wrap"><table class="tbl m-cards"><thead><tr><th>Name</th><th>WhatsApp number</th><th>Can fill in forms</th><th></th></tr></thead><tbody>
+      ${list.map(c=>`<tr>
+        <td data-m="title"><div class="t-main">${esc(c.name)}</div><div class="t-sub">${esc(roles[c.role]||'')}</div></td>
+        <td data-m="aside">${c.usable?`<span class="nowrap">${esc(waPhone(c.mobile))}</span>${c.shared?'<div class="t-sub" style="color:var(--danger)">Also on another account</div>':''}`
+          :`<span class="status st-warn">${c.mobile?'Not a usable number':'No number'}</span>${c.mobile?`<div class="t-sub">${esc(c.mobile)}</div>`:''}`}</td>
+        <td data-m="meta">${c.can_send_forms?'<span class="status st-success">Yes</span>':'<span class="mut3">Gets messages only</span>'}</td>
+        <td data-m="actions"><button class="btn xs${c.usable?'':' primary'}" data-act="waPhoneEdit" data-id="${esc(c.id)}">${c.usable?'Change':'Add number'}</button></td></tr>`).join('')}
+    </tbody></table></div></div>`;
+}
+function waSetup(d){
+  /* The words keep a readable width: on a phone the buttons go beneath them. */
+  const row=(t,s,v)=>`<div class="switch-row"><div class="sr-txt" style="min-width:min(230px,100%)"><b>${t}</b><span>${s}</span></div><div class="f wrap gap2">${v}</div></div>`;
+  const k=d.key,c=d.console,connected=c.url&&c.secret_ok,key_ok=k.set&&connected;
+  return `<div class="card"><div class="card-head"><div><h3>Connection</h3>
+      <p class="small mut3">The link between Nerve and Digital Communication's WhatsApp console.</p></div></div>
+    <div class="card-body">
+      ${row('WhatsApp',d.enabled?'On. Forms are accepted and messages are sent.':key_ok?'Off. Switch it on when Digital Communication is ready.':'Off. Connect the console below first.',
+        `<button class="switch ${d.enabled?'on':''}" role="switch" aria-checked="${d.enabled}" aria-label="WhatsApp" data-act="waSwitch"></button>`)}
+      ${row('1. Nerve’s address',`Give this to Digital Communication. Their console sends forms to <span class="mono" style="overflow-wrap:anywhere">${esc(d.api_url)}</span>`,
+        `<button class="btn sm" data-act="waCopy" data-text="${esc(d.api_url)}">${ic('copy')} Copy</button>`)}
+      ${row('2. Key for the console',k.set?`Ends in ${esc(k.hint)}. Made ${k.created_by?'by '+esc(k.created_by)+' ':''}${esc(D.since(k.created_at))}. ${k.last_used_at?'Last used '+esc(D.since(k.last_used_at))+'.':'Not used yet.'}`
+          :'Not made yet. The console proves who it is with this key.',
+        `<button class="btn sm${k.set?'':' primary'}" data-act="waKey">${ic('key')} ${k.set?'Replace key':'Make a key'}</button>`)}
+      ${row('3. Console’s address',c.url?(c.secret_ok?`Nerve sends messages to <span class="mono" style="overflow-wrap:anywhere">${esc(c.url)}</span>`:'Its signing secret can no longer be read. Save the address again.')
+          :'Not set yet. Digital Communication gives you this: the address Nerve sends messages to.',
+        `<button class="btn sm${c.url?'':' primary'}" data-act="waConsole">${c.url?'Change':'Set address'}</button>${c.url?`
+         <button class="btn sm" data-act="waSecret">New signing secret</button><button class="btn sm" data-act="waDisconnect">Remove</button>`:''}`)}
+      ${row('4. Crew numbers',`${d.crew.with_number} of ${d.crew.total} people have a WhatsApp number in Nerve.`,`<button class="btn sm" data-act="waTab" data-t="crew">Open</button>`)}
+      ${row('5. Test message',c.last_sent_at?`The last message went ${esc(D.since(c.last_sent_at))}.`:'Send one message to one person to see that it works.',
+        `<button class="btn sm" data-act="waTest" ${connected&&d.enabled?'':'disabled title="Connect the console and switch WhatsApp on first"'}>${ic('send')} Send a test</button>`)}
+    </div></div>`;
+}
+/* A key or secret, shown the one time it can be. Sticky: a stray click beside it must not lose it. */
+function waShowOnce(title,note,value){
+  modal(`<div class="mo-head"><div><h2>${title}</h2><p>Shown once. Copy it now.</p></div></div>
+    <div class="mo-body"><div class="field"><input class="inp mono" id="wa-once" readonly value="${esc(value)}" style="font-size:12px" aria-label="${title}"></div>
+      <div class="note warn">${note}</div></div>
+    <div class="mo-foot f gap2"><button class="btn" id="wa-once-copy">${ic('copy')} Copy</button>
+      <button class="btn primary ml-auto" id="wa-once-done">I have copied it</button></div>`,{size:'small',sticky:true,mobile:'sheet'});
+  $('#wa-once-copy').onclick=()=>ACTIONS.waCopy({text:value});
+  $('#wa-once-done').onclick=()=>closeModal();
+}
+/* A small form: run it, close on success, say what went wrong inside the box. */
+function waModal({title,sub='',body,go,danger,run}){
+  modal(`<div class="mo-head"><div><h2>${title}</h2>${sub?`<p>${sub}</p>`:''}</div>
+      <button class="icon-btn ml-auto" aria-label="Close" onclick="closeModal()">✕</button></div>
+    <div class="mo-body">${body}<div id="wa-err"></div></div>
+    <div class="mo-foot f gap2"><button class="btn" onclick="closeModal()">Cancel</button>
+      <button class="btn ${danger?'danger':'primary'} ml-auto" id="wa-go">${go}</button></div>`,{size:'small'});
+  const btn=$('#wa-go');
+  const submit=async()=>{
+    btn.disabled=true; $('#wa-err').innerHTML='';
+    try{ const after=await run(); closeModal(); if(after)after(); }
+    catch(e){ btn.disabled=false; const b=$('#wa-err'); if(b)b.innerHTML=`<div class="note danger mt3" role="alert">${esc(e.message)}</div>`; return; }
+    waLoad();
+  };
+  btn.onclick=submit;
+  $('#modal-layer').querySelectorAll('input').forEach(i=>i.onkeydown=e=>{if(e.key==='Enter'&&!btn.disabled){e.preventDefault();submit();}});
+}
+function waBubble(title,sub,text,extra=''){
+  modal(`<div class="mo-head"><div><h2>${title}</h2><p>${sub}</p></div>
+      <button class="icon-btn ml-auto" aria-label="Close" onclick="closeModal()">✕</button></div>
+    <div class="mo-body"><div class="wa-bubble">${waText(text)}</div>${extra}</div>`,{size:'small'});
 }
 
 /* ══════════════════════════════════════════════════════════════════════════
@@ -21054,7 +21261,7 @@ function admSettings(){
         ${row('Google Drive folder provisioning','Automated project folder creation on Drive',sw('drive_folder_provisioning',false))}
         ${row('ICS calendar feeds','A private, read-only feed per person',sw('ics_calendar_feeds',true))}
         ${row('Monthly leadership email','Sent on the 1st of each month at 02:00 (synced with AUTO-11)',sw('monthly_leadership_email',true))}
-        ${row('WhatsApp','System notification channel via WhatsApp',sw('whatsapp_notifications',false))}
+        ${row('WhatsApp','Forms the crew fill in, and messages to them',admin?'<a class="sec-link" href="#/media/admin/whatsapp">Open WhatsApp</a>':'On its own page')}
       </div></div>
     <div class="card"><div class="card-head"><h3>Default module access by role</h3></div>
       <div class="card-body">
@@ -24294,6 +24501,78 @@ const ACTIONS = {
     if(p) admIpForm(p);
   },
 
+  /* WhatsApp (Admin). */
+  waRefresh:()=>{ WA.err=null; waLoad(); },
+  waTab:(d)=>{ WA.tab=d.t; waPaint(); waLoad(); },
+  waShow:(d)=>{ WA.show=d.k; WA.off.messages=0; waLoad(); },
+  waPage:(d)=>{ WA.off[d.t]=Math.max(0,WA.off[d.t]+(+d.d)*WA_PAGE); waLoad(); },
+  waCopy:(d)=>{
+    /* The clipboard API exists only on a secure page; the old command is the fallback. */
+    const old=()=>{ const i=el('<textarea style="position:fixed;opacity:0"></textarea>'); i.value=d.text;
+      ($('#modal-layer .modal')||document.body).appendChild(i); i.select(); const ok=document.execCommand('copy'); i.remove();
+      toast(ok?'Copied':'Select the text and copy it yourself',ok?'ok':'warn'); };
+    if(navigator.clipboard)navigator.clipboard.writeText(d.text).then(()=>toast('Copied','ok')).catch(old); else old();
+  },
+  waSwitch:async()=>{
+    const on=!WA.d.enabled;
+    try{ await MO_API.patch('/whatsapp',{enabled:on}); toast(on?'WhatsApp is on':'WhatsApp is off','ok'); }catch(e){ toast(e.message,'bad'); }
+    waLoad();
+  },
+  waKey:()=>{
+    const make=async()=>{ const r=await MO_API.post('/whatsapp/key',{});
+      return ()=>waShowOnce('Key for the console','Give it only to Digital Communication, privately. Whoever holds it can send forms to Nerve as anyone who may fill them in.',r.new_key); };
+    const had=WA.d.key.set;
+    waModal({title:had?'Replace the key?':'Make a key',danger:had,go:had?'Replace key':'Make key',run:make,
+      body:had?'<p>The key in use stops working straight away. WhatsApp forms will fail until Digital Communication puts the new one in their console.</p>'
+        :'<p>Digital Communication puts this key in their console, so Nerve knows the forms are really from them.</p>'});
+  },
+  waConsole:()=>waModal({title:'Console’s address',sub:'Digital Communication gives you this',go:'Save',
+    body:`<div class="field"><label class="lbl" for="wa-url">Address</label>
+      <input class="inp" id="wa-url" type="url" placeholder="https://" value="${esc(WA.d.console.url||'')}">
+      <div class="hint">Nerve sends every message to this address. It must start with https.</div></div>`,
+    run:async()=>{ const r=await MO_API.put('/whatsapp/console',{url:$('#wa-url').value.trim()});
+      return ()=>r.new_secret?waShowOnce('Signing secret','Give it to Digital Communication, privately. Their console checks each message with it, to know the message is really from Nerve.',r.new_secret):toast('Address saved','ok'); }}),
+  waSecret:()=>waModal({title:'Make a new signing secret?',danger:true,go:'Make new secret',
+    body:'<p>The console will reject messages from Nerve until Digital Communication puts the new secret in.</p>',
+    run:async()=>{ const r=await MO_API.put('/whatsapp/console',{url:WA.d.console.url,new_secret:true});
+      return ()=>waShowOnce('Signing secret','Give it to Digital Communication, privately.',r.new_secret); }}),
+  waDisconnect:()=>waModal({title:'Remove the console’s address?',danger:true,go:'Remove',
+    body:'<p>Nerve stops sending WhatsApp messages. Forms still work.</p>',
+    run:async()=>{ await MO_API.del('/whatsapp/console'); return ()=>toast('Address removed','ok'); }}),
+  waTest:()=>{
+    const can=(WA.crew||[]).filter(c=>c.usable);
+    if(!can.length)return toast('Nobody has a WhatsApp number yet. Add one under Crew numbers.','warn');
+    const mine=(me()||{}).real_id;
+    waModal({title:'Send a test message',go:'Send',
+      body:`<div class="field"><label class="lbl" for="wa-to">To</label><select class="inp" id="wa-to">${can.map(c=>`<option value="${esc(c.id)}" ${c.id===mine?'selected':''}>${esc(c.name)} (${esc(waPhone(c.mobile))})</option>`).join('')}</select></div>`,
+      run:async()=>{ await MO_API.post('/whatsapp/test',{user_id:$('#wa-to').value});
+        return ()=>{ WA.tab='messages'; WA.show=''; WA.off.messages=0; toast('Sending. Its status shows in the list','ok'); setTimeout(waLoad,2500); }; }});
+  },
+  waPhoneEdit:(d)=>{
+    const c=(WA.crew||[]).find(x=>x.id===d.id); if(!c)return;
+    waModal({title:'WhatsApp number',sub:esc(c.name),go:'Save',
+      body:`<div class="field"><label class="lbl" for="wa-mob">Mobile number</label>
+        <input class="inp" id="wa-mob" type="tel" inputmode="tel" placeholder="98765 43210" value="${esc(c.usable?waPhone(c.mobile):c.mobile||'')}">
+        <div class="hint">The number they use WhatsApp on. Leave it empty to stop messages to them.${c.can_send_forms?' Nerve also knows a form is from them by this number.':''}</div></div>`,
+      run:async()=>{ await MO_API.patch('/whatsapp/crew/'+encodeURIComponent(c.id),{mobile:$('#wa-mob').value.trim()}); return ()=>toast('Number saved','ok'); }});
+  },
+  waMsg:(d)=>{
+    const x=WA.messages&&WA.messages.items.find(i=>String(i.id)===d.id); if(!x)return;
+    const step=(l,ts)=>ts?`<dt>${l}</dt><dd>${esc(D.fmtAt(ts))}</dd>`:'';
+    waBubble(`To ${esc(x.to_name)}`,esc(waPhone(x.to_phone)||'No number'),x.body,
+      `<dl class="kv mt4"><dt>Status</dt><dd>${waPill(WA_MSG_ST[x.status]||[x.status,'st-neutral'])}${x.error?` <span class="small">${esc(x.error)}</span>`:''}</dd>
+        ${step('Asked for',x.created_at)}${step('Sent',x.sent_at)}${step('Delivered',x.delivered_at)}${step('Read',x.read_at)}</dl>`);
+  },
+  waResend:async(d)=>{
+    try{ await MO_API.post('/whatsapp/messages/'+d.id+'/resend',{}); toast('Sending it again','ok'); setTimeout(waLoad,1500); }
+    catch(e){ toast(e.message,'bad'); }
+  },
+  waForm:(d)=>{
+    const x=WA.forms&&WA.forms.items.find(i=>String(i.id)===d.id); if(!x)return;
+    waBubble(`${esc(WA_FORM[x.kind]||x.kind)} form`,`From ${esc(x.sender||waPhone(x.sender_phone)||'an unknown sender')}, ${esc(D.fmtAt(x.created_at))}`,x.reply||'',
+      '<p class="small mut3 mt3">What Nerve answered, for the console to show the sender.</p>');
+  },
+
   /* Phase 17N — physical assurance. Every control asks the server again. */
   eqPhysView:(d)=>{ EQ_PHYS.view=d.v; render(); },
   eqPaRetry:()=>{ EQ_PA.err=null; EQ_PA.loaded=false; eqPaLoad(); },
@@ -25571,7 +25850,7 @@ const ACTIONS = {
     if(bfEl&&bfEl.value) payload.backfill_window=bfEl.value;
     ['exception_based_review','employee_projects_need_approval','task_progress_tracking',
      'nerve_sso','drive_link_validation','drive_folder_provisioning','ics_calendar_feeds',
-     'monthly_leadership_email','whatsapp_notifications'].forEach(k=>{
+     'monthly_leadership_email'].forEach(k=>{
       const swEl=$('#st-'+k);
       if(swEl) payload[k]=swEl.classList.contains('on');
     });
@@ -27727,6 +28006,7 @@ const ACTIONS = {
         <div class="row">
           <div class="field"><label class="lbl">End date</label><input class="inp" type="date" id="ep-end" value="${p.end_date||''}"></div>
           <div class="field"><label class="lbl" for="ep-etime">End time</label><input class="inp" type="time" id="ep-etime" value="${esc(p.end_time||'')}"></div></div>
+        <div class="field"><label class="lbl" for="ep-venue">Venue</label><input class="inp" id="ep-venue" maxlength="160" value="${esc(p.venue||'')}"></div>
         <div class="field"><label class="lbl">Description</label><textarea class="inp" id="ep-desc">${esc(p.description||'')}</textarea></div></div>
       <div class="mo-foot"><button class="btn" onclick="closeModal()">Cancel</button>
         <button class="btn primary" data-act="saveProjectEdit" data-pid="${p.id}">Save changes</button></div>`);
@@ -27737,11 +28017,12 @@ const ACTIONS = {
     const name=$('#ep-name').value.trim(), pri=$('#ep-pri').value,
       unit=$('#ep-unit').value?+$('#ep-unit').value:null,
       start=$('#ep-start').value, end=$('#ep-end').value, desc=$('#ep-desc').value.trim(),
-      stime=$('#ep-stime').value||null, etime=$('#ep-etime').value||null;
+      stime=$('#ep-stime').value||null, etime=$('#ep-etime').value||null,
+      venue=$('#ep-venue').value.trim()||null;
     if(name.length<3||name.length>120){toast('name must be 3–120 characters','bad');return;}
     const when=projWhenError(start,end,stime,etime,'ep');
     if(when)return fieldError(when[0],when[1]);
-    const body={name,priority:pri,academic_unit_id:unit,start_date:start,end_date:end,start_time:stime,end_time:etime,description:desc};
+    const body={name,priority:pri,academic_unit_id:unit,start_date:start,end_date:end,start_time:stime,end_time:etime,venue,description:desc};
     const teamSel=$('#ep-team'), team=teamSel&&teamSel.value?+teamSel.value:null;
     const rerouted=!!teamSel&&team!=null&&String(team)!==String(p.team_id);
     if(rerouted){
@@ -27749,7 +28030,7 @@ const ACTIONS = {
       const t=activeTeams().find(x=>String(x.id)===String(team));
       p.team_id=team; if(t&&t.lead_user_id)p.owner_id=t.lead_user_id;
     }
-    Object.assign(p,{name,priority:pri,academic_unit_id:unit,start_date:start,end_date:end,start_time:stime,end_time:etime,description:desc});
+    Object.assign(p,{name,priority:pri,academic_unit_id:unit,start_date:start,end_date:end,start_time:stime,end_time:etime,venue,description:desc});
     closeModal();render();
     moSync(MO_API.patch('/projects/'+p.id,body),()=>{render();
       toast(rerouted?"Project moved. The new team's lead now owns it and has been told":'Project updated','ok');});

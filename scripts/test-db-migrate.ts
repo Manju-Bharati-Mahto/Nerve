@@ -43,6 +43,7 @@ const { bootstrapOutreach } = await import("../server/outreach-db.js");
 const designDb = await import("../server/design-db.js");
 const { bootstrapMediaOpsDatabase } = await import("../server/mediaops-db.js");
 const { bootstrapMcpDatabase } = await import("../server/mcp-db.js");
+const { bootstrapWhatsAppDatabase } = await import("../server/mediaops-whatsapp-db.js");
 
 /* Same order as server/index.ts. A failure in one of the peripheral modules
    should not stop the Media Ops schema being created, because that is the one
@@ -67,6 +68,7 @@ await step("outreach", bootstrapOutreach);
 await step("design", designDb.bootstrapDesignDatabase);
 await step("media ops (+ creator network, asset foundation)", bootstrapMediaOpsDatabase, true);
 await step("connected applications (MCP)", bootstrapMcpDatabase, true);
+await step("WhatsApp forms and messages", bootstrapWhatsAppDatabase, true);
 
 const tables = Number((await pool.query(
   `SELECT count(*)::int c FROM information_schema.tables WHERE table_schema='public'`)).rows[0].c);

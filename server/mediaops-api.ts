@@ -64,6 +64,8 @@ import {
 import { promises as fsp } from "node:fs";
 import { Readable } from "node:stream";
 import { registerMediaOpsMcpApi } from "./mediaops-mcp-api.js";
+import { registerWhatsAppConsoleApi } from "./mediaops-whatsapp-api.js";
+import { registerWhatsAppAdminApi } from "./mediaops-whatsapp-admin.js";
 
 type Handlers = {
   asyncHandler: (fn: (req: express.Request, res: express.Response, next: express.NextFunction) => Promise<unknown>) =>
@@ -826,6 +828,21 @@ export function registerMediaOpsApi(app: express.Express, h: Handlers) {
   const kioskPinLimiter: RequestHandler =
     h.kioskPinLimiter ?? ((_req, _res, next) => next());
   const P = "/api/v1/media";
+  /* ── WhatsApp forms (Digital Communication's console) ──────────────────────
+     FIRST, before every route below, and that order is the mechanism: a form is
+     checked here and then handed on, by next(), to the very route the browser
+     uses (see mediaops-whatsapp-api.ts). Registered any later it would have
+     nothing to be handed to. The console proves itself with its own key; the
+     /api sign-in gate lets /v1/whatsapp/ through for that reason. */
+  registerWhatsAppConsoleApi(app, {
+    asyncHandler, moRoleOf, isCoordinator, nerveToday,
+    assignableMemberIds: (u) => assignableMemberIds(u),
+  });
+  registerWhatsAppAdminApi(app, {
+    P, asyncHandler, sendError, isMoAdmin, isCoordinator, moRoleOf,
+    requireMedia: (res) => requireMedia(res),
+    audit: (...a) => audit(...a),
+  });
   /* A question, not a document. Long enough for a real operational question and
      short enough that a pasted spreadsheet cannot become an expensive prompt. */
   const AI_QUESTION_MAX_CHARS = 1000;
@@ -1197,6 +1214,8 @@ export function registerMediaOpsApi(app: express.Express, h: Handlers) {
          The bearer gate sets res.locals.mcp; a browser request has none and
          writes NULL in both, exactly as every row did before these columns. */
       const mcp = (req.res?.locals?.mcp ?? null) as { clientId?: string } | null;
+      // A form sent on WhatsApp is the sender's own act too; 'whatsapp' is only the door.
+      const via = mcp ? "mcp" : req.res?.locals?.whatsapp ? "whatsapp" : null;
       await pool.query(
         `INSERT INTO mo_audit_logs (actor_id, actor_role, action, entity_type, entity_id, before, after, ip, user_agent, entity_uid, via, client_id)
          VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)`,
@@ -1208,7 +1227,7 @@ export function registerMediaOpsApi(app: express.Express, h: Handlers) {
         [actor.id, moRoleOf(actor) ?? (actor.team === "creator" ? "creator" : null), action, entityType, entityId,
          before ? JSON.stringify(before) : null, after ? JSON.stringify(after) : null,
          req.ip ?? null, (req.headers["user-agent"] as string) ?? null, entityUid,
-         mcp ? "mcp" : null, mcp?.clientId ?? null],
+         via, mcp?.clientId ?? null],
       );
     } catch (e) {
       /* audit must never break the request. One case is worth a second try:
@@ -2030,11 +2049,12 @@ export function registerMediaOpsApi(app: express.Express, h: Handlers) {
     const ins = await pool.query(
       `INSERT INTO mo_projects (department_id, campus_id, academic_year_id, project_type_id, code, name, description,
          academic_unit_id, status, priority, owner_id, created_by, start_date, end_date, type_meta, source, team_id,
-         start_time, end_time)
-       VALUES (1,1,$1,$2,${PENDING_CODE},$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,'app',$13,$14,$15) RETURNING id`,
+         start_time, end_time, venue)
+       VALUES (1,1,$1,$2,${PENDING_CODE},$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,'app',$13,$14,$15,$16) RETURNING id`,
       [ayId, typeId, name, String(b.description ?? ""), unitId,
        gated ? "proposed" : "planning", (b.priority as string) || "normal", ownerId, u.id, start, end,
-       JSON.stringify(b.type_meta ?? {}), teamId, times.start_time, times.end_time]);
+       JSON.stringify(b.type_meta ?? {}), teamId, times.start_time, times.end_time,
+       String(b.venue ?? "").trim().slice(0, 160) || null]);
     const id = Number(ins.rows[0].id); // pg returns BIGINT as a string — coerce before arithmetic
     const stPrefix2 = String((await getMoSettings()).project_code_prefix || "MC").toUpperCase();
     const code = `${stPrefix2}-2627-${100 + id}`;
@@ -10074,7 +10094,7 @@ async function allocateInternalCode(
       await pool.query(
         `UPDATE mo_user_profiles SET allowed_modules = (
            SELECT COALESCE(jsonb_agg(m), '[]'::jsonb) FROM jsonb_array_elements_text(allowed_modules) m
-            WHERE m NOT IN ('admin/settings','admin/automations','admin/audit','admin/users',
+            WHERE m NOT IN ('admin/settings','admin/automations','admin/audit','admin/users','admin/whatsapp',
                             'spec','team','analytics','boards'))
          WHERE user_id=$1 AND allowed_modules IS NOT NULL`, [realId]);
     await audit(u, "crew.role_changed", "user", null, null, { id: realId, role }, req);
@@ -13006,8 +13026,8 @@ ${ok ? "setTimeout(function(){window.close()},1500);" : ""}</script></body></htm
     }
 
     const fields: string[] = [], vals: unknown[] = []; let i = 1;
-    for (const k of ["name", "description", "academic_unit_id", "priority", "start_date", "end_date", "cover_image_url", "academic_year_id", "team_id"])
-      if (k in b) { fields.push(`${k}=$${i++}`); vals.push(b[k]); }
+    for (const k of ["name", "description", "academic_unit_id", "priority", "start_date", "end_date", "cover_image_url", "academic_year_id", "team_id", "venue"])
+      if (k in b) { fields.push(`${k}=$${i++}`); vals.push(k === "venue" ? String(b[k] ?? "").trim().slice(0, 160) || null : b[k]); }
     for (const k of ["start_time", "end_time"] as const)
       if (k in b) { fields.push(`${k}=$${i++}`); vals.push(times[k]); }
     if (newLead) { fields.push(`owner_id=$${i++}`); vals.push(newLead); }
