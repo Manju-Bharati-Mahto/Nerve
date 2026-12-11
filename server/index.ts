@@ -194,6 +194,8 @@ import { registerBrandOpsApi } from "./brandops-api.js";
 import { acceptUpload, imageFileFilter, safeImageName, jsonErrorHandler } from "./upload-guard.js";
 import { runCreatorNetworkAutomations } from "./creator-automations.js";
 import { bootstrapMcpDatabase, pruneMcpStorageIfDue } from "./mcp-db.js";
+import { bootstrapWhatsAppDatabase } from "./mediaops-whatsapp-db.js";
+import { startWhatsAppDelivery } from "./mediaops-whatsapp-outbox.js";
 import { bearerTokenOf, createMcpBearerGate } from "./mcp-access.js";
 import { registerMcpOAuthApi } from "./mcp-oauth-routes.js";
 import { protectedResourceMetadataUrl } from "./mcp-oauth-metadata.js";
@@ -768,6 +770,10 @@ app.use("/api", asyncHandler(async (req, res, next) => {
   // NERVE account (§7). Identity is proven per-request by a verified Google token
   // inside the handler — never by a session — so these routes bypass the guard.
   if (req.path.startsWith("/v1/public/")) return next();
+  /* The WhatsApp console is a program, not a person: it has a key of its own,
+     checked by its own routes (server/mediaops-whatsapp-api.ts), which then act
+     as the crew member whose WhatsApp number sent the form. */
+  if (req.path.startsWith("/v1/whatsapp/")) return next();
   /* A bearer token is never combined with a session: if one is presented, it
      alone decides, under the token's narrower rules. A browser tab that is
      signed in cannot widen what a token may reach. */
@@ -3576,6 +3582,7 @@ bootstrapDatabase()
   .then(() => designDb.bootstrapDesignDatabase())
   .then(() => bootstrapMediaOpsDatabase())
   .then(() => bootstrapMcpDatabase())
+  .then(() => bootstrapWhatsAppDatabase())
   .then(() => bootstrapQrDatabase())
   .then(() => bootstrapContentDesk())
   .then(async () => {
@@ -3647,6 +3654,7 @@ bootstrapDatabase()
     setTimeout(() => { runMediaOpsAutomations().catch(e => console.error('Media Ops automations (boot) failed:', e)); }, 8000).unref();
     setTimeout(() => { runCreatorNetworkAutomations().catch(e => console.error('Creator Network automations (boot) failed:', e)); }, 9000).unref();
     setTimeout(runContentDeskJobs, 10000).unref();
+    startWhatsAppDelivery();
 
     app.listen(config.apiPort, () => {
       console.log(`Nerve API listening on ${config.apiPort}`);

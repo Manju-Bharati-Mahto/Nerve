@@ -3451,7 +3451,7 @@ export const MODULE_DEFAULT_SEED: Record<string, string[]> = {
   admin: ["home", "my-day", "smc", "requests", "dispatch", "projects", "pipeline",
     "reports", "boards", "casting", "casting-admin", "library", "equipment", "calendar", "team",
     "leave", "analytics", "kra", "performance", "ai", "admin/settings", "admin/automations",
-    "admin/audit", "admin/users", "kiosk"],
+    "admin/audit", "admin/users", "admin/whatsapp", "kiosk"],
   team_lead: ["home", "my-day", "requests", "dispatch", "projects", "pipeline",
     "reports", "boards", "casting", "library", "equipment", "calendar", "team",
     "leave", "analytics", "kra", "performance", "ai", "kiosk"],
